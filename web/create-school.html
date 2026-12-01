@@ -3,56 +3,73 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Create School | VIC LMS</title>
-  <style>html, body { background: #f4f1f1 !important; }</style>
+  <title>Create School | VIC systems</title>
+  <meta name="description" content="Create a VIC school space shaped around your organization." />
   <link rel="stylesheet" href="/styles/main.css" />
   <script src="/Code/Modules/introVideoModule.js"></script>
 </head>
-<body class="auth-page sign-in public-vic">
-  <div class="auth-card">
-    <h1>Create School</h1>
-    <p style="opacity:0.9; margin-bottom:18px;">
-      Only signed-in users can create a school.
-    </p>
+<body class="auth-page public-vic school-create-page">
+  <header class="auth-topbar">
+    <a class="auth-brand" href="vic-home.html" aria-label="VIC systems home">
+      <span>VIC</span><sub>systems</sub>
+    </a>
+    <a class="auth-home-link" href="vic-home.html">VIC Home <span aria-hidden="true">↗</span></a>
+  </header>
 
-    <form id="create-school-form">
-      <label>
-        School name
-        <input type="text" name="schoolName" required />
-      </label>
+  <main class="auth-layout school-action-layout">
+    <section class="auth-intro" aria-labelledby="create-intro-title">
+      <p class="auth-eyebrow"><span aria-hidden="true"></span> CREATE YOUR SCHOOL SPACE</p>
+      <h1 id="create-intro-title">A better fit<br> for your school.</h1>
+      <p class="auth-intro-copy">Set up a VIC space for your organization. Add the details that matter now, then shape your tools and workflows over time.</p>
+      <div class="auth-principles" aria-label="About your VIC school space">
+        <div><span>01</span><strong>Start with the essentials</strong></div>
+        <div><span>02</span><strong>Make it your own</strong></div>
+        <div><span>03</span><strong>Grow at your pace</strong></div>
+      </div>
+    </section>
 
-      <label>
-        Logo URL (optional)
-        <input type="text" name="logoUrl" placeholder="https://... or blank" />
-      </label>
+    <section class="auth-card school-action-card" aria-labelledby="create-school-title">
+      <p class="auth-card-eyebrow">SET UP YOUR SPACE</p>
+      <h2 id="create-school-title">Create a school</h2>
+      <p class="auth-card-copy">Enter your school name and any optional details you want to configure.</p>
+      <form id="create-school-form">
+        <div class="school-form-grid">
+          <label class="auth-field school-field-wide">
+            School name
+            <input type="text" name="schoolName" autocomplete="organization" required />
+          </label>
+          <label class="auth-field">
+            Logo URL <span class="school-field-optional">Optional</span>
+            <input type="text" name="logoUrl" placeholder="https://... or blank" />
+          </label>
+          <label class="auth-field">
+            Address <span class="school-field-optional">Optional</span>
+            <input type="text" name="location" autocomplete="address-level2" placeholder="City, region, country" />
+          </label>
+          <label class="auth-field">
+            Primary color <span class="school-field-optional">Optional · hex</span>
+            <input type="text" name="themePrimary" placeholder="#3498db" />
+          </label>
+          <label class="auth-field">
+            Secondary color <span class="school-field-optional">Optional · hex</span>
+            <input type="text" name="themeSecondary" placeholder="#2c3e50" />
+          </label>
+          <label class="auth-field school-field-wide">
+            Grade fields <span class="school-field-optional">Optional · separate with commas</span>
+            <textarea name="gradeFields" rows="2" placeholder="Test, Test1, Test2, Exam"></textarea>
+          </label>
+        </div>
+        <button class="auth-submit" type="submit">Create School <span aria-hidden="true">→</span></button>
+      </form>
+      <p id="create-school-message" class="message auth-message" role="status" aria-live="polite"></p>
+      <p class="school-sign-in-note">Only signed-in users can create a school. <a href="sign-in.html">Sign in</a></p>
+    </section>
+  </main>
 
-      <label>
-        Address (optional)
-        <input type="text" name="location" placeholder="City, region, country" />
-      </label>
-
-      <label>
-        Theme primary color (hex)
-        <input type="text" name="themePrimary" placeholder="#3498db" />
-      </label>
-
-      <label>
-        Theme secondary color (hex)
-        <input type="text" name="themeSecondary" placeholder="#2c3e50" />
-      </label>
-
-      <label>
-        Grade fields (comma separated)
-        <textarea name="gradeFields" rows="3" placeholder="Test, Test1, Test2, Test3, Exam"></textarea>
-      </label>
-
-      <button type="submit">Create School</button>
-    </form>
-
-    <div id="create-school-message" class="message"></div>
-
-    <p class="helper">Back to <a href="vic-home.html">VIC Home</a></p>
-  </div>
+  <footer class="auth-footer">
+    <span>VIC systems <span aria-hidden="true">·</span> Software designed around organizations</span>
+    <a href="mailto:peters.matthewjay@gmail.com">peters.matthewjay@gmail.com</a>
+  </footer>
 
   <script src="/Code/Modules/storageModule.js"></script>
   <script src="/Code/Modules/authModule.js"></script>
@@ -161,4 +178,3 @@
   </script>
 </body>
 </html>
-

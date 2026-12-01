@@ -4,30 +4,59 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sign In | VIC systems</title>
-  <style>html, body { background: #f4f1f1 !important; }</style>
+  <meta name="description" content="Sign in to your VIC systems account." />
+  <style>html, body { background: var(--vic-background, #f4f1f1); }</style>
   <link rel="stylesheet" href="/styles/main.css">
   <script src="/Code/Modules/introVideoModule.js"></script>
 </head>
 <body class="auth-page sign-in public-vic">
-  <div class="auth-card">
-    <h1>Sign In</h1>
-    <form id="sign-in-form">
-      <label>
-        Email Address
-        <input type="email" name="email" autocomplete="username" required />
-      </label>
-      <label>
-        Password
-        <input type="password" name="password" autocomplete="current-password" required />
-      </label>
-      <div class="checkbox-row">
-        <label><input type="checkbox" name="remember" checked /> Keep me signed in</label>
+  <header class="auth-topbar">
+    <a class="auth-brand" href="vic-home.html" aria-label="VIC systems home">
+      <span>VIC</span><sub>systems</sub>
+    </a>
+    <a class="auth-home-link" href="vic-home.html">Back to VIC Home <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main class="auth-layout">
+    <section class="auth-intro" aria-labelledby="auth-intro-title">
+      <p class="auth-eyebrow"><span aria-hidden="true"></span> SOFTWARE DESIGNED AROUND YOU</p>
+      <h1 id="auth-intro-title">Good to have<br> you back.</h1>
+      <p class="auth-intro-copy">Sign in to continue with the systems and school spaces that help your organization do its best work.</p>
+      <div class="auth-principles" aria-label="How VIC works">
+        <div><span>01</span><strong>Understand your needs</strong></div>
+        <div><span>02</span><strong>Design what fits</strong></div>
+        <div><span>03</span><strong>Support real work</strong></div>
       </div>
-      <button type="submit">Sign In</button>
-    </form>
-    <div id="sign-in-message" class="message"></div>
-    <p class="helper">New here? <a href="sign-up.html">Create an account</a></p>
-  </div>
+    </section>
+
+    <section class="auth-card" aria-labelledby="sign-in-title">
+      <p class="auth-card-eyebrow">WELCOME BACK</p>
+      <h2 id="sign-in-title">Sign in to VIC</h2>
+      <p class="auth-card-copy">Use your email address and password to continue.</p>
+      <form id="sign-in-form">
+        <label class="auth-field">
+          Email address
+          <input type="email" name="email" autocomplete="username" required />
+        </label>
+        <label class="auth-field">
+          Password
+          <input type="password" name="password" autocomplete="current-password" required />
+        </label>
+        <label class="auth-checkbox">
+          <input type="checkbox" name="remember" checked />
+          <span>Keep me signed in</span>
+        </label>
+        <button class="auth-submit" type="submit">Sign In <span aria-hidden="true">→</span></button>
+      </form>
+      <p id="sign-in-message" class="message auth-message" role="status" aria-live="polite"></p>
+      <p class="auth-switch">New to VIC? <a href="sign-up.html">Create an account</a></p>
+    </section>
+  </main>
+
+  <footer class="auth-footer">
+    <span>VIC systems <span aria-hidden="true">·</span> Software designed around organizations</span>
+    <a href="mailto:peters.matthewjay@gmail.com">peters.matthewjay@gmail.com</a>
+  </footer>
 
   <script src="/Code/Modules/storageModule.js"></script>
   <script src="/Code/Modules/authModule.js"></script>
@@ -36,7 +65,6 @@
   <script>
     (function () {
       const signInForm = document.getElementById('sign-in-form');
-      const message = document.getElementById('sign-in-message');
 
       window.addEventListener('DOMContentLoaded', async () => {
         const submitBtn = signInForm?.querySelector('button[type="submit"]');

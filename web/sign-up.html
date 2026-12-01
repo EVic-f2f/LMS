@@ -4,89 +4,84 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sign Up | VIC systems</title>
-  <style>html, body { background: #f4f1f1 !important; }</style>
+  <meta name="description" content="Create an account to get started with VIC systems." />
+  <style>html, body { background: var(--vic-background, #f4f1f1); }</style>
   <link rel="stylesheet" href="/styles/main.css">
   <script src="/Code/Modules/introVideoModule.js"></script>
 </head>
 <body class="auth-page sign-up public-vic">
-  <div class="auth-card">
-    <h1>Create Account</h1>
-    <form id="sign-up-form">
-      <label>
-        Full Name
-        <input type="text" name="name" autocomplete="name" required />
-      </label>
-      <label>
-        Email Address
-        <input type="email" name="email" autocomplete="username" required />
-      </label>
-      <label>
-        Password
-        <input type="password" name="password" autocomplete="new-password" required />
-      </label>
-      <label>
-        Confirm Password
-        <input type="password" name="confirmPassword" autocomplete="new-password" required />
-      </label>
-      <label>
-        Choose your role
-        <select id="status" name="status"></select>
-      </label>
+  <header class="auth-topbar">
+    <a class="auth-brand" href="vic-home.html" aria-label="VIC systems home">
+      <span>VIC</span><sub>systems</sub>
+    </a>
+    <a class="auth-home-link" href="vic-home.html">Back to VIC Home <span aria-hidden="true">↗</span></a>
+  </header>
 
-      <label>
-        School name
-        <input type="text" name="schoolName" id="schoolName" autocomplete="organization" />
-        <span style="font-weight:500; opacity:0.8; font-size:0.9rem; margin-top:-6px;">Optional. You can create or join a school from VIC Home later.</span>
-      </label>
+  <main class="auth-layout">
+    <section class="auth-intro" aria-labelledby="auth-intro-title">
+      <p class="auth-eyebrow"><span aria-hidden="true"></span> A BETTER FIT STARTS HERE</p>
+      <h1 id="auth-intro-title">Make room<br> for what’s next.</h1>
+      <p class="auth-intro-copy">Create your VIC account to get started. Join or create a school from VIC Home whenever you’re ready.</p>
+      <div class="auth-principles" aria-label="How VIC works">
+        <div><span>01</span><strong>Understand your needs</strong></div>
+        <div><span>02</span><strong>Design what fits</strong></div>
+        <div><span>03</span><strong>Support real work</strong></div>
+      </div>
+    </section>
 
-      <label class="checkbox-row">
-        <input type="checkbox" name="notifications" checked /> Receive grade notifications
-      </label>
-      <label class="checkbox-row">
-        <input type="checkbox" name="remember" checked /> Keep me signed in
-      </label>
-      <button type="submit">Create Account</button>
-    </form>
-    <div id="sign-up-message" class="message"></div>
-    <p class="helper">Already registered? <a href="sign-in.html">Sign in here</a></p>
-  </div>
+    <section class="auth-card" aria-labelledby="sign-up-title">
+      <p class="auth-card-eyebrow">GET STARTED</p>
+      <h2 id="sign-up-title">Create your account</h2>
+      <p class="auth-card-copy">A few details and you’ll be on your way.</p>
+      <form id="sign-up-form">
+        <div class="auth-form-grid">
+          <label class="auth-field">
+            Full name
+            <input type="text" name="name" autocomplete="name" required />
+          </label>
+          <label class="auth-field">
+            Email address
+            <input type="email" name="email" autocomplete="username" required />
+          </label>
+          <label class="auth-field">
+            Password
+            <input type="password" name="password" autocomplete="new-password" required />
+          </label>
+          <label class="auth-field">
+            Confirm password
+            <input type="password" name="confirmPassword" autocomplete="new-password" required />
+          </label>
+          <label class="auth-field auth-field-wide">
+            Choose your role
+            <select id="status" name="status"></select>
+          </label>
+        </div>
+        <div class="auth-options">
+          <label class="auth-checkbox">
+            <input type="checkbox" name="notifications" checked />
+            <span>Receive grade notifications</span>
+          </label>
+          <label class="auth-checkbox">
+            <input type="checkbox" name="remember" checked />
+            <span>Keep me signed in</span>
+          </label>
+        </div>
+        <button class="auth-submit" type="submit">Create Account <span aria-hidden="true">→</span></button>
+      </form>
+      <p id="sign-up-message" class="message auth-message" role="status" aria-live="polite"></p>
+      <p class="auth-note">You can join a school or create one from VIC Home after creating your account.</p>
+      <p class="auth-switch">Already registered? <a href="sign-in.html">Sign in</a></p>
+    </section>
+  </main>
+
+  <footer class="auth-footer">
+    <span>VIC systems <span aria-hidden="true">·</span> Software designed around organizations</span>
+    <a href="mailto:peters.matthewjay@gmail.com">peters.matthewjay@gmail.com</a>
+  </footer>
 
   <script src="/Code/Modules/storageModule.js"></script>
   <script src="/Code/Modules/authModule.js"></script>
   <script src="/Code/Modules/authPage.js"></script>
   <script src="/Code/Modules/vicThemeModule.js"></script>
-  <script>
-    (function () {
-      async function getSchoolStatusForCurrentUser() {
-        try {
-          const currentUser = JSON.parse(localStorage.getItem('lmsCurrentUser') || 'null');
-          if (!currentUser?.email) return { ok: true };
-          const url = `/api/schools/by-user?email=${encodeURIComponent(currentUser.email)}`;
-          const res = await fetch(url);
-          if (res.ok) {
-            const json = await res.json();
-            return { ok: true, hasSchool: !!json?.config_json };
-          }
-          return { ok: false, hasSchool: false };
-        } catch (e) {
-          return { ok: true };
-        }
-      }
-
-      window.addEventListener('DOMContentLoaded', async () => {
-        const form = document.getElementById('sign-up-form');
-        if (!form) return;
-        const submitBtn = form.querySelector('button[type="submit"]');
-        if (!submitBtn) return;
-
-        const status = await getSchoolStatusForCurrentUser();
-        if (status && status.hasSchool === false) {
-          submitBtn.disabled = true;
-          submitBtn.style.opacity = '0.55';
-          submitBtn.style.cursor = 'not-allowed';
-        }
-      });
-    })();
-  </script>
 </body>
 </html>

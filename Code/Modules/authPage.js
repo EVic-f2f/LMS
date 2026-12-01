@@ -69,12 +69,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       try {
         const user = await Auth.registerUser(profile);
 
-        // Create/assign school for the new user.
-        const schoolName = form.schoolName?.value?.trim();
-        if (schoolName) {
-          await Auth.createOrAssignSchoolForUser({ schoolName });
-        }
-
         Auth.saveCurrentUser(user);
         // School assignment is optional; new accounts always start at VIC Home.
         if (typeof IntroVideo !== "undefined") IntroVideo.navigate("vic-home.html");
