@@ -464,42 +464,54 @@ const Classes = {
           <div><div class="section-eyebrow">CLASS ASSESSMENT</div><h2 id="quiz-editor-title">Create quiz</h2></div>
           <button type="button" class="app-secondary-button" data-quiz-close>Close</button>
         </header>
-        <div class="quiz-dialog-body">
-          <label class="quiz-form-field">
-            <span>Quiz title</span>
-            <input name="title" maxlength="160" required placeholder="e.g. Fractions check-in">
-          </label>
-          <div class="quiz-form-grid">
-            <label class="quiz-form-field">
-              <span>Grade field</span>
-              <select name="gradeField" required></select>
-              <small>Submitted quizzes combine by total points earned divided by total possible.</small>
-            </label>
-            <label class="quiz-form-field">
-              <span>Open at <small>Leave blank to open now</small></span>
-              <input name="openAt" type="datetime-local">
-            </label>
-            <label class="quiz-form-field">
-              <span>Close at <small>Optional</small></span>
-              <input name="closeAt" type="datetime-local">
-            </label>
-          </div>
-          <label class="quiz-grade-visibility">
-            <input name="showGrades" type="checkbox" checked>
-            <span><strong>Display grades to students</strong><small>When disabled, the linked grade field is hidden from students.</small></span>
-          </label>
-          <div class="quiz-question-list-heading">
-            <div><div class="section-eyebrow">MULTIPLE CHOICE</div><h3>Questions</h3></div>
+        <div class="quiz-editor-ribbon" role="toolbar" aria-label="Quiz editing tools">
+          <nav class="quiz-editor-ribbon-nav" aria-label="Quiz sections">
+            <button type="button" class="quiz-ribbon-tab" data-quiz-jump="details">Details</button>
+            <button type="button" class="quiz-ribbon-tab" data-quiz-jump="questions">Questions</button>
+          </nav>
+          <div class="quiz-editor-ribbon-actions">
+            <p class="quiz-editor-status" data-quiz-editor-status aria-live="polite"></p>
             <button type="button" class="app-secondary-button" data-add-question>Add question</button>
+            <button type="submit" class="app-secondary-button" name="action" value="draft" data-save-draft>Save draft</button>
+            <button type="submit" class="app-primary-button" name="action" value="publish" data-publish-quiz>Publish quiz</button>
           </div>
-          <div class="quiz-question-list" data-quiz-question-list></div>
-          <p class="quiz-editor-status" data-quiz-editor-status aria-live="polite"></p>
         </div>
-        <footer class="quiz-dialog-actions">
-          <button type="button" class="app-secondary-button" data-quiz-close>Cancel</button>
-          <button type="submit" class="app-secondary-button" name="action" value="draft" data-save-draft>Save draft</button>
-          <button type="submit" class="app-primary-button" name="action" value="publish" data-publish-quiz>Publish quiz</button>
-        </footer>
+        <div class="quiz-dialog-body">
+          <section class="quiz-editor-section" data-quiz-section="details" aria-label="Quiz details">
+            <div class="quiz-editor-section-heading">
+              <div><div class="section-eyebrow">SETUP</div><h3>Quiz details</h3></div>
+            </div>
+            <label class="quiz-form-field">
+              <span>Quiz title</span>
+              <input name="title" maxlength="160" required placeholder="e.g. Fractions check-in">
+            </label>
+            <div class="quiz-form-grid">
+              <label class="quiz-form-field">
+                <span>Grade field</span>
+                <select name="gradeField" required></select>
+                <small>Submitted quizzes combine by total points earned divided by total possible.</small>
+              </label>
+              <label class="quiz-form-field">
+                <span>Open at <small>Leave blank to open now</small></span>
+                <input name="openAt" type="datetime-local">
+              </label>
+              <label class="quiz-form-field">
+                <span>Close at <small>Optional</small></span>
+                <input name="closeAt" type="datetime-local">
+              </label>
+            </div>
+            <label class="quiz-grade-visibility">
+              <input name="showGrades" type="checkbox" checked>
+              <span><strong>Display grades to students</strong><small>When disabled, the linked grade field is hidden from students.</small></span>
+            </label>
+          </section>
+          <section class="quiz-editor-section" data-quiz-section="questions" aria-label="Multiple-choice questions">
+            <div class="quiz-question-list-heading">
+              <div><div class="section-eyebrow">MULTIPLE CHOICE</div><h3>Questions</h3></div>
+            </div>
+            <div class="quiz-question-list" data-quiz-question-list></div>
+          </section>
+        </div>
       </form>
     `;
     document.body.appendChild(dialog);
@@ -511,6 +523,15 @@ const Classes = {
     });
     dialog.querySelector('[data-add-question]').addEventListener('click', () => {
       questionList.insertAdjacentHTML('beforeend', this.renderQuizQuestionEditor({}, questionList.children.length));
+      const newQuestion = questionList.lastElementChild;
+      newQuestion?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      newQuestion?.querySelector('[data-question-prompt]')?.focus({ preventScroll: true });
+    });
+    dialog.querySelectorAll('[data-quiz-jump]').forEach((button) => {
+      button.addEventListener('click', () => {
+        dialog.querySelector(`[data-quiz-section="${button.dataset.quizJump}"]`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     });
     questionList.addEventListener('click', (event) => {
       if (!event.target.closest('[data-remove-question]')) return;
