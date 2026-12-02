@@ -18,7 +18,7 @@
   const schoolSettingsNav = document.getElementById('school-settings-nav');
   const schoolThemeFields = document.getElementById('school-theme-fields');
   const vicThemeFields = document.getElementById('vic-theme-fields');
-  const roleOptions = ['Student', 'Teacher', 'School Administrator', 'Administrator', 'Admin', 'Guest'];
+  const roleOptions = ['Student', 'Teacher', 'School Administrator', 'Administrator', 'Guest'];
   const schoolThemeKeys = ['primary', 'secondary', 'accent', 'success', 'warning', 'background', 'text'];
   const vicThemeKeys = ['primary', 'secondary', 'accent', 'background', 'surface', 'text'];
   let selectedSchool = null;
@@ -400,7 +400,7 @@
   document.getElementById('delete-school').addEventListener('click', deleteSchool);
   document.getElementById('save-vic-theme').addEventListener('click', saveVicTheme);
 
-  if (!admin?.email || !['Administrator', 'Admin'].includes(admin.status) || !token) {
+  if (!admin?.email || admin.status !== 'Administrator' || !token) {
     setStatus('Sign in with a global administrator account to open Web Administrator.', true);
     identity.textContent = 'Access restricted';
     renderTableMessage(schoolsBody, 4, 'Global administrator access is required.');

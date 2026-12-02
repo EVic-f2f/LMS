@@ -44,7 +44,8 @@ const Auth = {
     const hasLegacyClassFields = Object.prototype.hasOwnProperty.call(user, "enrolledClasses")
       || Object.prototype.hasOwnProperty.call(user, "taughtClasses");
     const sanitized = this.withoutLegacyClassFields(user);
-    if (hasLegacyClassFields) this.saveCurrentUser(sanitized);
+    if (sanitized.status === "Admin") sanitized.status = "Administrator";
+    if (hasLegacyClassFields || sanitized.status !== user.status) this.saveCurrentUser(sanitized);
     return sanitized;
   },
 
@@ -58,8 +59,8 @@ const Auth = {
 
   getAllowedStatuses() {
     const user = this.getCurrentUser();
-    if (user && ["Administrator", "Admin"].includes(user.status)) {
-      return ["Student", "Teacher", "School Administrator", "Administrator", "Admin", "Guest"];
+    if (user && user.status === "Administrator") {
+      return ["Student", "Teacher", "School Administrator", "Administrator", "Guest"];
     }
     if (user && user.status === "School Administrator") {
       return ["Student", "Teacher", "Guest"];
@@ -68,15 +69,15 @@ const Auth = {
   },
 
   isTeacherOrHigher(user = this.getCurrentUser()) {
-    return user && ["Teacher", "School Administrator", "Administrator", "Admin"].includes(user.status);
+    return user && ["Teacher", "School Administrator", "Administrator"].includes(user.status);
   },
 
   isAdministrator(user = this.getCurrentUser()) {
-    return user && ["Administrator", "Admin"].includes(user.status);
+    return user && user.status === "Administrator";
   },
 
   isSchoolAdministrator(user = this.getCurrentUser()) {
-    return user && ["School Administrator", "Administrator", "Admin"].includes(user.status);
+    return user && ["School Administrator", "Administrator"].includes(user.status);
   },
 
   async registerUser(profile) {

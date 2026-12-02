@@ -2,6 +2,7 @@
 -- DO NOT run this file as a table-creation migration.
 -- The normalized tables already exist and use UUID foreign keys.
 -- Run Code/Database/class_join_requests.sql first if that table is not present,
+-- run Code/Database/class_quizzes.sql to enable teacher-created quizzes,
 -- run Code/Database/backup_and_drop_legacy_class_columns.sql to preserve and
 -- remove legacy class fields, then run Code/Helpers/migrate_normalized_data.js.
 
@@ -19,6 +20,10 @@
 --                      created_by uuid, created_at, updated_at
 -- classwork: id uuid, class_id uuid, title, description, due_at, created_by uuid
 -- grades: id uuid, classwork_id uuid, student_id uuid, score, updated_at
+-- quizzes: id uuid, class_id uuid, title, grade_field, questions, open_at, close_at,
+--          show_grades, published, version, created_by, created_at, updated_at
+-- quiz_attempts: quiz_id uuid, student_id uuid, version, answers, points_earned,
+--                points_possible, score, submitted_at
 -- files: id uuid, school_id uuid, class_id uuid, uploaded_by uuid,
 --        filename, storage_path, created_at
 -- global_settings: key, value, updated_at

@@ -59,6 +59,10 @@
   <script>
     (() => {
       const user = JSON.parse(localStorage.getItem('lmsCurrentUser') || 'null');
+      if (user?.status === 'Admin') {
+        user.status = 'Administrator';
+        localStorage.setItem('lmsCurrentUser', JSON.stringify(user));
+      }
       const sessionToken = localStorage.getItem('lmsSessionToken');
       const list = document.getElementById('school-list');
       const search = document.getElementById('school-search');
@@ -83,7 +87,7 @@
         signInLink.hidden = true;
         accountLink.hidden = false;
       }
-      if (['Administrator', 'Admin', 'School Administrator'].includes(user?.status)) {
+      if (['Administrator', 'School Administrator'].includes(user?.status)) {
         joinButton.textContent = 'Join School';
       }
 

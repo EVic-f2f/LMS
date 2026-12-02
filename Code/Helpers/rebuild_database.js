@@ -2,10 +2,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
+require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
 const storageFolder = path.join(__dirname, '..', 'Storage');
 const databaseFolder = path.join(storageFolder, 'database');
 const dbPath = path.join(databaseFolder, 'lms.db');
+const adminEmail = String(process.env.LMS_SEED_ADMIN_EMAIL || '').trim().toLowerCase();
+const adminPassword = String(process.env.LMS_SEED_ADMIN_PASSWORD || '');
+
+if (!adminEmail || !adminPassword) {
+  throw new Error('LMS_SEED_ADMIN_EMAIL and LMS_SEED_ADMIN_PASSWORD are required before rebuilding the database.');
+}
 
 fs.mkdirSync(databaseFolder, { recursive: true });
 
@@ -38,14 +45,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS users (
 )`);
 
 const now = new Date().toISOString();
-const adminHash = crypto.createHash('sha256').update('Admin@123').digest('hex');
+const adminHash = crypto.createHash('sha256').update(adminPassword).digest('hex');
 const teacherHash = crypto.createHash('sha256').update('Teacher@123').digest('hex');
 const studentHash = crypto.createHash('sha256').update('Student@123').digest('hex');
 
 const users = [
   {
     name: 'Web Admin',
-    email: 'webadmin@lms.local',
+    email: adminEmail,
     status: 'Administrator',
     preferences: { autoLogin: true, notifications: true },
     passwordHash: adminHash,
@@ -188,6 +195,6 @@ fs.writeFileSync(studentJsonPath, JSON.stringify({ student: students }, null, 4)
 
 console.log(`Rebuilt database at ${dbPath}`);
 console.log(`Seeded ${users.length} users and ${students.length} student records.`);
-console.log('Admin login: webadmin@lms.local / Admin@123');
+console.log(`Administrator login email: ${adminEmail}`);
 console.log('Teacher login: teacher@lms.local / Teacher@123');
 console.log('Student login: mare.l@test.com / Student@123');

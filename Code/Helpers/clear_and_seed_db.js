@@ -2,11 +2,18 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 const crypto = require('crypto');
+require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
 const rootDir = path.join(__dirname, '..', '..');
 const storageFolder = path.join(rootDir, 'Storage');
 const databaseFolder = path.join(storageFolder, 'database');
 const dbPath = path.join(databaseFolder, 'lms.db');
+const email = String(process.env.LMS_SEED_ADMIN_EMAIL || '').trim().toLowerCase();
+const password = String(process.env.LMS_SEED_ADMIN_PASSWORD || '');
+
+if (!email || !password) {
+  throw new Error('LMS_SEED_ADMIN_EMAIL and LMS_SEED_ADMIN_PASSWORD are required before rebuilding the database.');
+}
 
 function sha256(input) {
   return crypto.createHash('sha256').update(String(input)).digest('hex');
@@ -44,11 +51,9 @@ try {
   `);
 
   // Seed single webadmin
-  const email = 'webadmin@lms.local';
   const name = 'Web Admin';
   const status = 'Administrator';
   const preferences = JSON.stringify({ autoLogin: true, notifications: true });
-  const password = 'Admin@123';
   const passwordHash = sha256(password);
   const createdAt = new Date().toISOString();
   const lastSignedIn = new Date().toISOString();
@@ -75,7 +80,7 @@ try {
   const insert = db.prepare(`INSERT OR REPLACE INTO users (email, name, status, preferences, passwordHash, createdAt, lastSignedIn, enrolledClasses, taughtClasses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   insert.run(email, name, status, preferences, passwordHash, createdAt, lastSignedIn, enrolledClasses, taughtClasses);
 
-  console.log('Seeded user:', email, '(password: Admin@123)');
+  console.log('Seeded administrator:', email);
   db.close();
   process.exit(0);
 } catch (err) {

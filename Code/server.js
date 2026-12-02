@@ -79,7 +79,7 @@ async function getVicTheme() {
 
 async function requireAdministrator(req) {
     const user = await getAuthenticatedUser(req);
-    if (!["Administrator", "Admin"].includes(String(user.status))) {
+    if (String(user.status) !== "Administrator") {
         throw httpError("Administrator access required.", 403);
     }
     return user;
@@ -205,37 +205,31 @@ async function getAllRows(table, columns, orderColumns) {
 async function getAdminUserData(req) {
     const user = await getAuthenticatedUser(req);
     const columns = "id, email, name, status, school_id, createdAt, lastSignedIn";
-    if (["Administrator", "Admin"].includes(String(user.status))) {
-        return getAllRows("users", columns, ["id"]);
+    if (String(user.status) === "Administrator") {
+        const users = await getAllRows("users", columns, ["id"]);
+        return users.map((account) => ({ ...account, status: normalizeUserStatus(account.status) }));
     }
     if (String(user.status) !== "School Administrator") {
         throw httpError("Administrator access required.", 403);
     }
 
     const schoolId = await getAuthorizedSchoolId(req, user, req.headers["x-school-id"]);
-    const [memberships, schoolUsers] = await Promise.all([
-        getPagedRows(
-            () => requireSupabase().from("school_memberships")
-                .select("user_id")
-                .eq("school_id", schoolId)
-                .eq("status", "active"),
-            ["user_id"]
-        ),
-        getPagedRows(
-            () => requireSupabase().from("users").select("id").eq("school_id", schoolId),
-            ["id"]
-        )
-    ]);
-    const userIds = [...new Set([
-        ...memberships.map((membership) => String(membership.user_id)),
-        ...schoolUsers.map((schoolUser) => String(schoolUser.id))
-    ])];
+    await requireSchoolAdministratorMembership(user, schoolId);
+    const memberships = await getPagedRows(
+        () => requireSupabase().from("school_memberships")
+            .select("user_id")
+            .eq("school_id", schoolId)
+            .eq("status", "active"),
+        ["user_id"]
+    );
+    const userIds = [...new Set(memberships.map((membership) => String(membership.user_id)))];
     if (!userIds.length) return [];
 
-    return getPagedRows(
+    const users = await getPagedRows(
         () => requireSupabase().from("users").select(columns).in("id", userIds),
         ["id"]
     );
+    return users.map((account) => ({ ...account, status: normalizeUserStatus(account.status) }));
 }
 
 function httpError(message, statusCode) {
@@ -257,7 +251,42 @@ async function getAuthenticatedUser(req) {
         .maybeSingle();
     if (error) throw error;
     if (!user) throw httpError("User account not found.", 401);
+    user.status = normalizeUserStatus(user.status);
     return user;
+}
+
+function normalizeUserStatus(status) {
+    const value = String(status || "Student");
+    return value === "Admin" ? "Administrator" : value;
+}
+
+function isGlobalAdministratorUser(user) {
+    return String(user?.status || "") === "Administrator";
+}
+
+async function getActiveSchoolMembership(userId, schoolId) {
+    const { data: membership, error } = await requireSupabase()
+        .from("school_memberships")
+        .select("school_id, role")
+        .eq("user_id", userId)
+        .eq("school_id", schoolId)
+        .eq("status", "active")
+        .maybeSingle();
+    if (error) throw error;
+    return membership;
+}
+
+async function hasSchoolAdministratorAccess(user, schoolId) {
+    if (isGlobalAdministratorUser(user)) return true;
+    if (String(user.status) !== "School Administrator") return false;
+    const membership = await getActiveSchoolMembership(user.id, schoolId);
+    return String(membership?.role || "") === "school_admin";
+}
+
+async function requireSchoolAdministratorMembership(user, schoolId) {
+    if (!await hasSchoolAdministratorAccess(user, schoolId)) {
+        throw httpError("School Administrator access is required for this school.", 403);
+    }
 }
 
 async function getAuthorizedSchoolId(req, user, requestedSchoolId) {
@@ -276,14 +305,7 @@ async function getAuthorizedSchoolId(req, user, requestedSchoolId) {
     }
     if (!schoolId) throw httpError("Join a school before using classes.", 403);
 
-    const { data: membership, error } = await requireSupabase()
-        .from("school_memberships")
-        .select("school_id")
-        .eq("user_id", user.id)
-        .eq("school_id", schoolId)
-        .eq("status", "active")
-        .maybeSingle();
-    if (error) throw error;
+    const membership = await getActiveSchoolMembership(user.id, schoolId);
     if (!membership) throw httpError("You do not have access to this school.", 403);
     return schoolId;
 }
@@ -299,7 +321,7 @@ async function readJsonBody(req) {
 
 async function listClassesForUser(user, schoolId) {
     const isStudent = String(user.status) === "Student";
-    const isAdministrator = ["Admin", "Administrator", "School Administrator"].includes(String(user.status));
+    const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
     const classRows = await getPagedRows(() => {
         let query = requireSupabase()
             .from("classes")
@@ -387,7 +409,7 @@ async function listClassesForUser(user, schoolId) {
 }
 
 async function getClassDetails(classRow, viewer) {
-    const [members, classwork] = await Promise.all([
+    const [members, classwork, quizzes] = await Promise.all([
         getPagedRows(
             () => requireSupabase().from("class_members").select("user_id, role").eq("class_id", classRow.id),
             ["user_id"]
@@ -395,10 +417,17 @@ async function getClassDetails(classRow, viewer) {
         getPagedRows(
             () => requireSupabase().from("classwork").select("id, title").eq("class_id", classRow.id),
             ["title", "id"]
+        ),
+        getPagedRows(
+            () => requireSupabase().from("quizzes")
+                .select("id, grade_field, show_grades, published, version, created_at")
+                .eq("class_id", classRow.id)
+                .eq("published", true),
+            ["created_at", "id"]
         )
     ]);
     const isOwner = String(classRow.created_by) === String(viewer.id);
-    const isAdministrator = ["Admin", "Administrator", "School Administrator"].includes(String(viewer.status));
+    const isAdministrator = await hasSchoolAdministratorAccess(viewer, classRow.school_id);
     const canManage = isOwner || isAdministrator;
     const viewerMembership = members.find((member) => String(member.user_id) === String(viewer.id));
     if (!canManage && !viewerMembership) throw httpError("You do not have access to this class.", 403);
@@ -412,7 +441,7 @@ async function getClassDetails(classRow, viewer) {
         if (!canManage) query = query.eq("student_id", viewer.id);
         return query;
     };
-    const [requests, grades] = await Promise.all([
+    const [requests, grades, quizAttempts] = await Promise.all([
         getPagedRows(requestQuery, ["requested_at", "id"]),
         classwork.length
             ? getPagedRows(() => {
@@ -423,6 +452,15 @@ async function getClassDetails(classRow, viewer) {
                 if (!canManage) query = query.eq("student_id", viewer.id);
                 return query;
             }, ["student_id", "classwork_id"])
+            : Promise.resolve([]),
+        quizzes.length
+            ? getPagedRows(() => {
+                let query = requireSupabase()
+                    .from("quiz_attempts")
+                    .select("quiz_id, student_id, version, points_earned, points_possible");
+                if (!canManage) query = query.eq("student_id", viewer.id);
+                return query.in("quiz_id", quizzes.map((quiz) => quiz.id));
+            }, ["quiz_id", "student_id", "version"])
             : Promise.resolve([])
     ]);
 
@@ -448,6 +486,42 @@ async function getClassDetails(classRow, viewer) {
         studentGrades[email][work.title] = grade.score === null || grade.score === undefined ? "" : String(grade.score);
     }
 
+    const currentQuizzes = new Map(quizzes.map((quiz) => [String(quiz.id), quiz]));
+    const quizGradeFields = [...new Set(quizzes.map((quiz) => String(quiz.grade_field)))];
+    const quizTotals = new Map();
+    for (const member of members.filter((item) => String(item.role).toLowerCase() === "student")) {
+        const student = usersById.get(String(member.user_id));
+        if (!student?.email) continue;
+        const email = String(student.email).toLowerCase();
+        if (!studentGrades[email]) studentGrades[email] = {};
+        quizGradeFields.forEach((field) => delete studentGrades[email][field]);
+    }
+    for (const attempt of quizAttempts) {
+        const quiz = currentQuizzes.get(String(attempt.quiz_id));
+        if (!quiz || Number(attempt.version) !== Number(quiz.version) || (!canManage && !quiz.show_grades)) continue;
+        const key = `${attempt.student_id}:${quiz.grade_field}`;
+        const total = quizTotals.get(key) || { studentId: attempt.student_id, field: quiz.grade_field, earned: 0, possible: 0 };
+        total.earned += Number(attempt.points_earned);
+        total.possible += Number(attempt.points_possible);
+        quizTotals.set(key, total);
+    }
+    for (const total of quizTotals.values()) {
+        const student = usersById.get(String(total.studentId));
+        if (!student?.email || total.possible <= 0) continue;
+        const email = String(student.email).toLowerCase();
+        if (!studentGrades[email]) studentGrades[email] = {};
+        studentGrades[email][total.field] = String(Number(((total.earned / total.possible) * 100).toFixed(2)));
+    }
+    const hiddenQuizGradeFields = canManage
+        ? []
+        : [...new Set(quizzes.filter((quiz) => !quiz.show_grades).map((quiz) => String(quiz.grade_field)))];
+    if (!canManage) {
+        const email = String(viewer.email).toLowerCase();
+        hiddenQuizGradeFields.forEach((field) => {
+            if (studentGrades[email]) delete studentGrades[email][field];
+        });
+    }
+
     return {
         id: classRow.id,
         school_id: classRow.school_id,
@@ -455,11 +529,14 @@ async function getClassDetails(classRow, viewer) {
         subject: classRow.subject || "",
         createdAt: classRow.created_at,
         teacher: teacher ? { id: teacher.id, email: teacher.email, name: teacher.name } : null,
-        students: members
+        canManage,
+        quizGradeFields,
+        hiddenQuizGradeFields,
+        students: canManage ? members
             .filter((member) => String(member.role).toLowerCase() === "student")
             .map((member) => usersById.get(String(member.user_id)))
             .filter(Boolean)
-            .map((student) => ({ id: student.id, email: student.email, name: student.name })),
+            .map((student) => ({ id: student.id, email: student.email, name: student.name })) : [],
         pendingRequests: canManage ? requests.filter((request) => request.status === "pending").map((request) => {
             const student = usersById.get(String(request.student_id));
             return { id: request.id, studentEmail: student?.email || "", studentName: student?.name || "Student", requestedAt: request.requested_at };
@@ -467,6 +544,79 @@ async function getClassDetails(classRow, viewer) {
         isEnrolled: Boolean(viewerMembership && String(viewerMembership.role).toLowerCase() === "student"),
         studentGrades
     };
+}
+
+async function getQuizAccess(user, classRow) {
+    const isOwner = String(classRow.created_by) === String(user.id);
+    const canManage = isOwner || await hasSchoolAdministratorAccess(user, classRow.school_id);
+    const { data: membership, error } = await requireSupabase()
+        .from("class_members")
+        .select("role")
+        .eq("class_id", classRow.id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+    if (error) throw error;
+    const isStudent = String(membership?.role || "").toLowerCase() === "student"
+        && String(user.status) === "Student";
+    if (!canManage && !isStudent) throw httpError("You do not have access to this class's quizzes.", 403);
+    return { canManage, isStudent };
+}
+
+async function getSchoolGradeFields(schoolId) {
+    const [{ data: school, error: schoolError }, { data: settings, error: settingsError }] = await Promise.all([
+        requireSupabase().from("schools").select("config_json").eq("id", schoolId).maybeSingle(),
+        requireSupabase().from("school_settings").select("grade_fields").eq("school_id", schoolId).maybeSingle()
+    ]);
+    if (schoolError) throw schoolError;
+    if (settingsError) throw settingsError;
+    const storedFields = school?.config_json?.gradeFields;
+    const rawFields = Array.isArray(settings?.grade_fields) && settings.grade_fields.length
+        ? settings.grade_fields
+        : Array.isArray(storedFields) && storedFields.length
+            ? storedFields
+            : ["Test", "Test1", "Test2", "Test3", "Exam"];
+    return [...new Set(rawFields.map((field) => String(field || "").trim()).filter(Boolean))];
+}
+
+function normalizeQuizQuestions(questions) {
+    if (!Array.isArray(questions) || questions.length < 1 || questions.length > 50) {
+        throw httpError("A quiz must contain between 1 and 50 questions.", 400);
+    }
+    return questions.map((question, index) => {
+        const prompt = typeof question?.prompt === "string" ? question.prompt.trim() : "";
+        const options = Array.isArray(question?.options)
+            ? question.options.map((option) => typeof option === "string" ? option.trim() : "")
+            : [];
+        const correctIndex = question?.correctIndex;
+        const points = question?.points;
+        if (!prompt || prompt.length > 1000) {
+            throw httpError(`Question ${index + 1} needs a prompt of 1 to 1000 characters.`, 400);
+        }
+        if (options.length !== 4 || options.some((option) => !option || option.length > 500)) {
+            throw httpError(`Question ${index + 1} needs four answer choices, each no longer than 500 characters.`, 400);
+        }
+        if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) {
+            throw httpError(`Choose the correct answer for question ${index + 1}.`, 400);
+        }
+        if (!Number.isFinite(points) || points <= 0 || points > 10000) {
+            throw httpError(`Question ${index + 1} must be worth more than 0 and no more than 10,000 points.`, 400);
+        }
+        return { id: crypto.randomUUID(), prompt, options, correctIndex, points };
+    });
+}
+
+function normalizeQuizDate(value, label) {
+    if (value === null || value === undefined || String(value).trim() === "") return null;
+    if (typeof value !== "string") throw httpError(`${label} must be a valid date and time.`, 400);
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw httpError(`${label} must be a valid date and time.`, 400);
+    return date.toISOString();
+}
+
+function isQuizOpen(quiz, now = Date.now()) {
+    const opensAt = quiz.open_at ? new Date(quiz.open_at).getTime() : null;
+    const closesAt = quiz.close_at ? new Date(quiz.close_at).getTime() : null;
+    return (!opensAt || now >= opensAt) && (!closesAt || now <= closesAt);
 }
 
 
@@ -544,7 +694,7 @@ async function getStorageScope(req) {
     const schoolId = await getAuthorizedSchoolId(req, user, req.headers["x-school-id"]);
 
     const classId = String(req.headers["x-class-id"] || "").trim();
-    const isAdministrator = ["Admin", "Administrator", "School Administrator"].includes(String(user.status));
+    const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
     if (!classId) {
         return { user, schoolId, prefix: `schools/${schoolId}/users/${user.id}`, canWrite: true };
     }
@@ -666,10 +816,9 @@ function getSchoolMembershipRole(status) {
         Student: "student",
         Teacher: "teacher",
         "School Administrator": "school_admin",
-        Administrator: "administrator",
-        Admin: "administrator"
+        Administrator: "administrator"
     };
-    return roleMap[String(status || "")] || null;
+    return roleMap[normalizeUserStatus(status)] || null;
 }
 
 function sanitizeUserForClient(user) {
@@ -677,7 +826,7 @@ function sanitizeUserForClient(user) {
     const sanitized = {
         email: String(user.email || "").toLowerCase(),
         name: String(user.name || ""),
-        status: String(user.status || "Student"),
+        status: normalizeUserStatus(user.status),
         school_id: user.school_id || null,
         preferences: typeof user.preferences === 'object' ? user.preferences : {},
         createdAt: String(user.createdAt || ""),
@@ -968,7 +1117,8 @@ function handleRequest(req, res) {
     }
 
     const classApiMatch = pathname === "/api/classes"
-        || /^\/api\/classes\/[^/]+(?:\/join-requests(?:\/[^/]+\/respond)?|\/grades)?$/.test(pathname);
+        || /^\/api\/classes\/[^/]+(?:\/join-requests(?:\/[^/]+\/respond)?|\/grades)?$/.test(pathname)
+        || /^\/api\/classes\/[^/]+\/quizzes(?:\/[^/]+(?:\/submit)?)?$/.test(pathname);
     if (classApiMatch) {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -988,15 +1138,19 @@ function handleRequest(req, res) {
 
             if (req.method === "POST" && segments.length === 2) {
                 const user = await getAuthenticatedUser(req);
-                if (!["Teacher", "School Administrator", "Administrator", "Admin"].includes(String(user.status))) {
-                    throw httpError("Only teachers and administrators can create classes.", 403);
-                }
                 const body = await readJsonBody(req);
                 const name = String(body.name || "").trim();
                 const subject = String(body.subject || "").trim();
                 if (!name || !subject) throw httpError("Class name and subject are required.", 400);
                 if (name.length > 120 || subject.length > 120) throw httpError("Class name and subject must be 120 characters or fewer.", 400);
                 const schoolId = await getAuthorizedSchoolId(req, user, body.schoolId);
+                const membership = await getActiveSchoolMembership(user.id, schoolId);
+                const canCreateClass = isGlobalAdministratorUser(user)
+                    || await hasSchoolAdministratorAccess(user, schoolId)
+                    || (String(user.status) === "Teacher" && String(membership?.role || "") === "teacher");
+                if (!canCreateClass) {
+                    throw httpError("Only a teacher or school administrator for this school can create classes.", 403);
+                }
                 const classId = crypto.randomUUID();
                 const supabaseClient = requireSupabase();
                 const { error: classError } = await supabaseClient.from("classes").insert({
@@ -1033,6 +1187,244 @@ function handleRequest(req, res) {
             if (classError) throw classError;
             if (!classRow) throw httpError("Class not found.", 404);
             await getAuthorizedSchoolId(req, user, classRow.school_id);
+
+            if (segments[3] === "quizzes") {
+                if (!SUPABASE_SERVICE_ROLE_KEY) {
+                    throw httpError("Quiz features require SUPABASE_SERVICE_ROLE_KEY on the server.", 503);
+                }
+                const { canManage, isStudent } = await getQuizAccess(user, classRow);
+                const quizId = segments[4];
+                const isSubmitRequest = segments.length === 6 && segments[5] === "submit";
+
+                if (segments.length === 4 && req.method === "GET") {
+                    const quizzes = await getPagedRows(() => {
+                        let query = supabaseClient.from("quizzes")
+                            .select("id, title, grade_field, open_at, close_at, show_grades, published, version, created_at, updated_at")
+                            .eq("class_id", classId);
+                        if (!canManage) query = query.eq("published", true);
+                        return query;
+                    }, ["created_at", "id"]);
+                    const quizIds = quizzes.map((quiz) => quiz.id);
+                    const attempts = isStudent && quizIds.length
+                        ? await getPagedRows(
+                            () => supabaseClient.from("quiz_attempts")
+                                .select("quiz_id, version, score, points_earned, points_possible, submitted_at")
+                                .eq("student_id", user.id)
+                                .in("quiz_id", quizIds),
+                            ["quiz_id", "version"]
+                        )
+                        : [];
+                    const quizzesById = new Map(quizzes.map((quiz) => [String(quiz.id), quiz]));
+                    const attemptsByQuiz = new Map();
+                    attempts.forEach((attempt) => {
+                        const quiz = quizzesById.get(String(attempt.quiz_id));
+                        if (quiz && Number(attempt.version) === Number(quiz.version)) {
+                            attemptsByQuiz.set(String(attempt.quiz_id), attempt);
+                        }
+                    });
+                    const now = Date.now();
+                    sendJson(res, 200, {
+                        success: true,
+                        quizzes: quizzes.map((quiz) => {
+                            const attempt = attemptsByQuiz.get(String(quiz.id));
+                            const hasAttempt = Boolean(attempt && Number(attempt.version) === Number(quiz.version));
+                            let state = quiz.published ? "available" : "draft";
+                            if (quiz.published && quiz.open_at && now < new Date(quiz.open_at).getTime()) state = "upcoming";
+                            else if (quiz.published && quiz.close_at && now > new Date(quiz.close_at).getTime()) state = "closed";
+                            if (hasAttempt) state = "completed";
+                            return {
+                                id: quiz.id,
+                                title: quiz.title,
+                                gradeField: quiz.grade_field,
+                                openAt: quiz.open_at,
+                                closeAt: quiz.close_at,
+                                showGrades: Boolean(quiz.show_grades),
+                                published: Boolean(quiz.published),
+                                state,
+                                canTake: isStudent && quiz.published && !hasAttempt && isQuizOpen(quiz, now),
+                                submittedAt: hasAttempt ? attempt.submitted_at : null,
+                                score: hasAttempt && quiz.show_grades ? Number(attempt.score) : null,
+                                pointsEarned: hasAttempt && quiz.show_grades ? Number(attempt.points_earned) : null,
+                                pointsPossible: hasAttempt && quiz.show_grades ? Number(attempt.points_possible) : null
+                            };
+                        })
+                    });
+                    return;
+                }
+
+                if (segments.length === 4 && req.method === "POST") {
+                    if (!canManage) throw httpError("Only the class teacher or a school administrator can create quizzes.", 403);
+                    const body = await readJsonBody(req);
+                    const title = typeof body.title === "string" ? body.title.trim() : "";
+                    const gradeField = typeof body.gradeField === "string" ? body.gradeField.trim() : "";
+                    if (!title || title.length > 160) throw httpError("Quiz title must be between 1 and 160 characters.", 400);
+                    if (body.showGrades !== undefined && typeof body.showGrades !== "boolean") {
+                        throw httpError("Choose whether quiz grades are visible to students.", 400);
+                    }
+                    if (body.published !== undefined && typeof body.published !== "boolean") {
+                        throw httpError("Choose whether to publish this quiz.", 400);
+                    }
+                    const gradeFields = await getSchoolGradeFields(classRow.school_id);
+                    if (!gradeFields.includes(gradeField)) throw httpError("Choose a valid grade field for this school.", 400);
+                    const questions = normalizeQuizQuestions(body.questions);
+                    const openAt = normalizeQuizDate(body.openAt, "Open time");
+                    const closeAt = normalizeQuizDate(body.closeAt, "Close time");
+                    if (openAt && closeAt && new Date(closeAt) <= new Date(openAt)) {
+                        throw httpError("Close time must be after open time.", 400);
+                    }
+                    const { data: createdQuiz, error: createError } = await supabaseClient.from("quizzes")
+                        .insert({
+                            id: crypto.randomUUID(),
+                            class_id: classId,
+                            title,
+                            grade_field: gradeField,
+                            questions,
+                            open_at: openAt,
+                            close_at: closeAt,
+                            show_grades: body.showGrades === undefined ? true : body.showGrades,
+                            published: body.published === true,
+                            version: 1,
+                            created_by: user.id
+                        })
+                        .select("id")
+                        .single();
+                    if (createError) throw createError;
+                    sendJson(res, 201, { success: true, id: createdQuiz.id });
+                    return;
+                }
+
+                if (!isUuid(quizId)) throw httpError("Invalid quiz identifier.", 400);
+                const { data: quiz, error: quizError } = await supabaseClient.from("quizzes")
+                    .select("id, class_id, title, grade_field, questions, open_at, close_at, show_grades, published, version, created_by, created_at, updated_at")
+                    .eq("id", quizId)
+                    .eq("class_id", classId)
+                    .maybeSingle();
+                if (quizError) throw quizError;
+                if (!quiz) throw httpError("Quiz not found.", 404);
+
+                if (req.method === "GET" && segments.length === 5 && canManage) {
+                    sendJson(res, 200, { success: true, quiz });
+                    return;
+                }
+
+                if (req.method === "GET" && segments.length === 5 && isStudent) {
+                    if (!quiz.published) throw httpError("This quiz is not available.", 404);
+                    if (!isQuizOpen(quiz)) {
+                        throw httpError(quiz.open_at && Date.now() < new Date(quiz.open_at).getTime()
+                            ? "This quiz has not opened yet."
+                            : "This quiz is closed.", 403);
+                    }
+                    const { data: existingAttempt, error: attemptError } = await supabaseClient
+                        .from("quiz_attempts")
+                        .select("quiz_id")
+                        .eq("quiz_id", quiz.id)
+                        .eq("student_id", user.id)
+                        .eq("version", quiz.version)
+                        .maybeSingle();
+                    if (attemptError) throw attemptError;
+                    if (existingAttempt) throw httpError("You have already submitted this quiz.", 409);
+                    sendJson(res, 200, {
+                        success: true,
+                        quiz: {
+                            id: quiz.id,
+                            title: quiz.title,
+                            showGrades: Boolean(quiz.show_grades),
+                            questions: quiz.questions.map(({ id, prompt, options, points }) => ({ id, prompt, options, points }))
+                        }
+                    });
+                    return;
+                }
+
+                if (req.method === "PUT" && segments.length === 5 && canManage) {
+                    const body = await readJsonBody(req);
+                    const title = typeof body.title === "string" ? body.title.trim() : "";
+                    const gradeField = typeof body.gradeField === "string" ? body.gradeField.trim() : "";
+                    if (!title || title.length > 160) throw httpError("Quiz title must be between 1 and 160 characters.", 400);
+                    if (body.showGrades !== undefined && typeof body.showGrades !== "boolean") {
+                        throw httpError("Choose whether quiz grades are visible to students.", 400);
+                    }
+                    if (body.published !== undefined && typeof body.published !== "boolean") {
+                        throw httpError("Choose whether to publish this quiz.", 400);
+                    }
+                    const gradeFields = await getSchoolGradeFields(classRow.school_id);
+                    if (!gradeFields.includes(gradeField)) throw httpError("Choose a valid grade field for this school.", 400);
+                    const questions = normalizeQuizQuestions(body.questions);
+                    const openAt = normalizeQuizDate(body.openAt, "Open time");
+                    const closeAt = normalizeQuizDate(body.closeAt, "Close time");
+                    if (openAt && closeAt && new Date(closeAt) <= new Date(openAt)) {
+                        throw httpError("Close time must be after open time.", 400);
+                    }
+                    const { data: updatedQuiz, error: updateError } = await supabaseClient.from("quizzes")
+                        .update({
+                            title,
+                            grade_field: gradeField,
+                            questions,
+                            open_at: openAt,
+                            close_at: closeAt,
+                            show_grades: body.showGrades === undefined ? Boolean(quiz.show_grades) : body.showGrades,
+                            published: body.published === undefined ? quiz.published : body.published === true,
+                            version: Number(quiz.version) + 1,
+                            updated_at: new Date().toISOString()
+                        })
+                        .eq("id", quiz.id)
+                        .eq("version", quiz.version)
+                        .select("id, version")
+                        .maybeSingle();
+                    if (updateError) throw updateError;
+                    if (!updatedQuiz) throw httpError("This quiz changed in another session. Reload and try again.", 409);
+                    sendJson(res, 200, { success: true, id: updatedQuiz.id, version: updatedQuiz.version });
+                    return;
+                }
+
+                if (req.method === "POST" && isSubmitRequest && isStudent) {
+                    if (!quiz.published) throw httpError("This quiz is not available.", 404);
+                    if (!isQuizOpen(quiz)) {
+                        throw httpError(quiz.open_at && Date.now() < new Date(quiz.open_at).getTime()
+                            ? "This quiz has not opened yet."
+                            : "This quiz is closed.", 403);
+                    }
+                    const body = await readJsonBody(req);
+                    const answers = body.answers;
+                    if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+                        throw httpError("Submit one answer for every question.", 400);
+                    }
+                    const questionIds = quiz.questions.map((question) => String(question.id));
+                    if (Object.keys(answers).length !== questionIds.length
+                        || questionIds.some((questionId) => !Object.prototype.hasOwnProperty.call(answers, questionId))) {
+                        throw httpError("Answer every question before submitting.", 400);
+                    }
+                    let pointsEarned = 0;
+                    const pointsPossible = quiz.questions.reduce((total, question) => total + Number(question.points), 0);
+                    for (const question of quiz.questions) {
+                        const selected = Number(answers[String(question.id)]);
+                        if (!Number.isInteger(selected) || selected < 0 || selected >= question.options.length) {
+                            throw httpError("One or more answers are invalid.", 400);
+                        }
+                        if (selected === Number(question.correctIndex)) pointsEarned += Number(question.points);
+                    }
+                    const score = Number(((pointsEarned / pointsPossible) * 100).toFixed(2));
+                    const { error: submitError } = await supabaseClient.from("quiz_attempts").insert({
+                        quiz_id: quiz.id,
+                        student_id: user.id,
+                        version: quiz.version,
+                        answers,
+                        points_earned: pointsEarned,
+                        points_possible: pointsPossible,
+                        score
+                    });
+                    if (submitError) {
+                        if (submitError.code === "23505") throw httpError("You have already submitted this quiz.", 409);
+                        throw submitError;
+                    }
+                    sendJson(res, 201, {
+                        success: true,
+                        ...(quiz.show_grades ? { score, pointsEarned, pointsPossible } : {})
+                    });
+                    return;
+                }
+
+                throw httpError("Method not allowed.", 405);
+            }
 
             if (req.method === "GET" && segments.length === 3) {
                 sendJson(res, 200, await getClassDetails(classRow, user));
@@ -1078,7 +1470,7 @@ function handleRequest(req, res) {
                 const action = String(body.action || "").toLowerCase();
                 if (action !== "accept" && action !== "reject") throw httpError("Choose accept or reject.", 400);
                 const isOwner = String(classRow.created_by) === String(user.id);
-                const isAdministrator = ["Admin", "Administrator", "School Administrator"].includes(String(user.status));
+                const isAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
                 if (!isOwner && !isAdministrator) throw httpError("Only the class teacher or a school administrator can review requests.", 403);
 
                 const requestId = segments[4];
@@ -1128,7 +1520,7 @@ function handleRequest(req, res) {
 
             if (req.method === "PUT" && segments.length === 4 && segments[3] === "grades") {
                 const isOwner = String(classRow.created_by) === String(user.id);
-                const isAdministrator = ["Admin", "Administrator", "School Administrator"].includes(String(user.status));
+                const isAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
                 if (!isOwner && !isAdministrator) throw httpError("Only the class teacher or a school administrator can save grades.", 403);
 
                 const body = await readJsonBody(req);
@@ -1143,6 +1535,18 @@ function handleRequest(req, res) {
                 ))];
                 if (fields.some((field) => !field.trim() || field.length > 120)) {
                     throw httpError("Grade field names must be 1 to 120 characters.", 400);
+                }
+                const quizGradeFields = await getPagedRows(
+                    () => supabaseClient.from("quizzes")
+                        .select("grade_field")
+                        .eq("class_id", classId)
+                        .eq("published", true),
+                    ["grade_field"]
+                );
+                const lockedQuizFields = new Set(quizGradeFields.map((quiz) => String(quiz.grade_field)));
+                const attemptedLockedField = fields.find((field) => lockedQuizFields.has(field));
+                if (attemptedLockedField) {
+                    throw httpError(`The ${attemptedLockedField} grade field is calculated from quiz scores.`, 400);
                 }
                 const [members, existingWork] = await Promise.all([
                     getPagedRows(
@@ -1254,20 +1658,14 @@ function handleRequest(req, res) {
         }
 
         if (req.method === "POST") {
-            // Back-compat endpoint (local config.json). Supabase-backed config should be used via /api/schools/update-config.
-            let body = "";
-            req.on("data", (chunk) => {
-                body += chunk.toString();
-            });
-            req.on("end", () => {
-                try {
-                    const updatedConfig = JSON.parse(body);
-                    const configPath = path.join(__dirname, "config.json");
-                    fs.writeFileSync(configPath, JSON.stringify(updatedConfig, null, 2));
-                    sendJson(res, 200, { success: true, message: "Config saved" });
-                } catch (err) {
-                    sendJson(res, 400, { success: false, error: err.message });
-                }
+            (async () => {
+                await requireAdministrator(req);
+                const updatedConfig = await readJsonBody(req);
+                const configPath = path.join(__dirname, "config.json");
+                fs.writeFileSync(configPath, JSON.stringify(updatedConfig, null, 2));
+                sendJson(res, 200, { success: true, message: "Config saved" });
+            })().catch((error) => {
+                sendJson(res, error.statusCode || 500, { success: false, error: error.message });
             });
             return;
         }
@@ -1528,7 +1926,7 @@ function handleRequest(req, res) {
                         sendJson(res, 400, { success: false, error: "Guest accounts cannot join a school" });
                         return;
                     }
-                    const isGlobalAdministrator = ["Administrator", "Admin"].includes(String(user.status));
+                    const isGlobalAdministrator = isGlobalAdministratorUser(user);
                     const { data: school, error: schoolError } = await supabase.from("schools").select("id, config_json").eq("id", schoolId).maybeSingle();
                     if (schoolError) throw schoolError;
                     if (!school) {
@@ -1619,7 +2017,7 @@ function handleRequest(req, res) {
         const handleRequests = async (payload) => {
             requireSupabase();
             const approver = await getAuthenticatedUser(req);
-            const isGlobalAdministrator = ["Administrator", "Admin"].includes(String(approver.status));
+            const isGlobalAdministrator = isGlobalAdministratorUser(approver);
             const isSchoolAdministrator = String(approver.status) === "School Administrator";
             if (!isGlobalAdministrator && !isSchoolAdministrator) {
                 throw httpError("School Administrator access required.", 403);
@@ -1628,18 +2026,7 @@ function handleRequest(req, res) {
             let schoolId = requestedSchoolId || approver.school_id;
             if (isSchoolAdministrator) {
                 schoolId = await getAuthorizedSchoolId(req, approver, schoolId);
-                const { data: membership, error: membershipError } = await supabase
-                    .from("school_memberships")
-                    .select("school_id, role, status")
-                    .eq("user_id", approver.id)
-                    .eq("school_id", schoolId)
-                    .eq("status", "active")
-                    .maybeSingle();
-                if (membershipError) throw membershipError;
-                if (String(approver.school_id || "") !== schoolId
-                    && (!membership || !["school_admin", "administrator"].includes(String(membership.role)))) {
-                    throw httpError("School Administrator access required for this school.", 403);
-                }
+                await requireSchoolAdministratorMembership(approver, schoolId);
             } else if (!schoolId) {
                 throw httpError("Select a school to manage.", 400);
             }
@@ -1820,73 +2207,36 @@ function handleRequest(req, res) {
         }
 
         if (req.method === "POST") {
-            let body = "";
-            req.on("data", (chunk) => {
-                body += chunk.toString();
-            });
-
-            req.on("end", async () => {
+            (async () => {
                 try {
-                    const payload = JSON.parse(body || "{}");
-                    const email = getSessionEmail(req);
+                    const payload = await readJsonBody(req);
                     const config_json = payload.config_json;
-
                     if (!config_json || typeof config_json !== "object" || Array.isArray(config_json)) {
-                        sendJson(res, 400, { success: false, error: "A valid config_json object is required" });
-                        return;
+                        throw httpError("A valid config_json object is required", 400);
                     }
 
-                    requireSupabase();
-                    const normalizedEmail = email;
-
-                    // fetch user's status + school_id
-                    const { data: userRow, error: userErr } = await supabase
-                        .from("users")
-                        .select("id, email, status, school_id")
-                        .ilike("email", normalizedEmail)
-                        .maybeSingle();
-
-                    if (userErr) throw userErr;
-                    if (!userRow) {
-                        sendJson(res, 404, { success: false, error: "User not found" });
-                        return;
-                    }
-
-                    const status = String(userRow.status || "");
-                    const canUpdate = status === "Administrator" || status === "Teacher" || status === "School Administrator" || status === "Admin";
-                    if (!canUpdate) {
-                        sendJson(res, 403, { success: false, error: "Forbidden: requires Admin/Teacher" });
-                        return;
-                    }
-
-                    let schoolId = String(payload.schoolId || userRow.school_id || "");
-                    if (payload.schoolId && String(payload.schoolId) !== String(userRow.school_id)) {
-                        const { data: membership, error: membershipError } = await supabase
-                            .from("school_memberships")
-                            .select("school_id, role, status")
-                            .eq("user_id", userRow.id)
-                            .eq("school_id", payload.schoolId)
-                            .eq("status", "active")
-                            .maybeSingle();
-                        if (membershipError) throw membershipError;
-                        if (!membership || !["administrator", "school_admin", "teacher"].includes(String(membership.role))) {
-                            sendJson(res, 403, { success: false, error: "No settings access for this school" });
-                            return;
+                    const user = await getAuthenticatedUser(req);
+                    let schoolId = String(payload.schoolId || user.school_id || "").trim();
+                    if (!isGlobalAdministratorUser(user)) {
+                        schoolId = await getAuthorizedSchoolId(req, user, schoolId);
+                        const membership = await getActiveSchoolMembership(user.id, schoolId);
+                        const allowedRole = user.status === "Teacher"
+                            ? "teacher"
+                            : user.status === "School Administrator"
+                                ? "school_admin"
+                                : null;
+                        if (!allowedRole || String(membership?.role || "") !== allowedRole) {
+                            throw httpError("Teacher or School Administrator access is required for this school.", 403);
                         }
-                        schoolId = membership.school_id;
                     }
-                    if (!schoolId) {
-                        sendJson(res, 400, { success: false, error: "User has no school_id" });
-                        return;
-                    }
+                    if (!schoolId) throw httpError("A school is required.", 400);
 
                     await saveSchoolConfiguration(schoolId, config_json);
-
                     sendJson(res, 200, { success: true });
-                } catch (err) {
-                    sendJson(res, err.statusCode || 500, { success: false, error: err.message });
+                } catch (error) {
+                    sendJson(res, error.statusCode || 500, { success: false, error: error.message });
                 }
-            });
+            })();
 
             return;
         }
@@ -2134,19 +2484,31 @@ function handleRequest(req, res) {
                 try {
                     requireSupabase();
                     const admin = await getAuthenticatedUser(req);
-                    const isGlobalAdministrator = ["Administrator", "Admin"].includes(String(admin.status));
+                    const isGlobalAdministrator = isGlobalAdministratorUser(admin);
                     const isSchoolAdministrator = String(admin.status) === "School Administrator";
                     if (!isGlobalAdministrator && !isSchoolAdministrator) {
                         throw httpError("Administrator access required.", 403);
                     }
                     const query = String(url.searchParams.get("q") || "").trim().toLowerCase();
-                    const schoolId = isSchoolAdministrator
-                        ? await getAuthorizedSchoolId(req, admin, url.searchParams.get("schoolId"))
-                        : null;
+                    let schoolId = null;
+                    let schoolMemberIds = null;
+                    if (isSchoolAdministrator) {
+                        schoolId = await getAuthorizedSchoolId(req, admin, url.searchParams.get("schoolId"));
+                        await requireSchoolAdministratorMembership(admin, schoolId);
+                        const { data: memberships, error: membershipsError } = await supabase
+                            .from("school_memberships")
+                            .select("user_id")
+                            .eq("school_id", schoolId)
+                            .eq("status", "active");
+                        if (membershipsError) throw membershipsError;
+                        schoolMemberIds = (memberships || []).map((membership) => membership.user_id);
+                    }
                     const [users, schools] = await Promise.all([
-                        getPagedRows(() => {
+                        schoolMemberIds && schoolMemberIds.length === 0
+                            ? Promise.resolve([])
+                            : getPagedRows(() => {
                             let userQuery = supabase.from("users").select("email, name, status, school_id, lastSignedIn");
-                            if (schoolId) userQuery = userQuery.eq("school_id", schoolId);
+                            if (schoolMemberIds) userQuery = userQuery.in("id", schoolMemberIds);
                             return userQuery;
                         }, ["id"]),
                         getPagedRows(() => {
@@ -2156,13 +2518,17 @@ function handleRequest(req, res) {
                         }, ["id"])
                     ]);
 
-                    const userRows = (users || []).filter((user) => {
+                    const normalizedUsers = (users || []).map((user) => ({
+                        ...user,
+                        status: normalizeUserStatus(user.status)
+                    }));
+                    const userRows = normalizedUsers.filter((user) => {
                         if (!query) return true;
                         return [user.email, user.name, user.status, user.school_id]
                             .some((value) => String(value || "").toLowerCase().includes(query));
                     });
                     const schoolRows = schools.map((school) => {
-                        const creator = (users || []).find((user) => user.school_id === school.id) || null;
+                        const creator = normalizedUsers.find((user) => user.school_id === school.id) || null;
                         return { ...school, creator };
                     }).filter((school) => {
                         if (!query) return true;
@@ -2203,7 +2569,7 @@ function handleRequest(req, res) {
                 const admin = await requireAdministrator(req);
                 const email = String(payload.email || "").trim().toLowerCase();
                 const status = String(payload.status || "").trim();
-                const validGlobalRoles = ["Student", "Teacher", "School Administrator", "Administrator", "Guest", "Admin"];
+                const validGlobalRoles = ["Student", "Teacher", "School Administrator", "Administrator", "Guest"];
                 if (!email || !validGlobalRoles.includes(status)) {
                     throw httpError("Valid email and role are required.", 400);
                 }

@@ -27,7 +27,7 @@ const HD = {
   },
 
   buildDashboard(users, currentUser) {
-    const globalAdmin = ["Administrator", "Admin"].includes(currentUser.status);
+    const globalAdmin = currentUser.status === "Administrator";
     const students = users.filter((user) => user.status === "Student").length;
     const teachers = users.filter((user) => user.status === "Teacher").length;
     const onlineUsers = users.filter((user) => this.isOnline(user.lastSignedIn)).length;
@@ -246,7 +246,7 @@ const HD = {
   },
 
   async changeRole(email, role, currentUser) {
-    if (!["Administrator", "Admin"].includes(currentUser.status)) {
+    if (currentUser.status !== "Administrator") {
       await AppDialogs.alert('Only global administrators may change account roles.');
       return;
     }
@@ -262,7 +262,7 @@ const HD = {
   },
 
   async deleteUser(email, currentUser) {
-    if (!["Administrator", "Admin"].includes(currentUser.status)) {
+    if (currentUser.status !== "Administrator") {
       await AppDialogs.alert('Only Web Administrators may delete accounts.');
       return;
     }

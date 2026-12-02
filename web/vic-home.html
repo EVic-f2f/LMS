@@ -160,6 +160,10 @@
 
       try {
         const currentUser = JSON.parse(localStorage.getItem('lmsCurrentUser') || 'null');
+        if (currentUser?.status === 'Admin') {
+          currentUser.status = 'Administrator';
+          localStorage.setItem('lmsCurrentUser', JSON.stringify(currentUser));
+        }
         if (currentUser?.email) {
           const sessionToken = localStorage.getItem('lmsSessionToken');
           if (!sessionToken) {
@@ -206,7 +210,7 @@
               console.warn('Could not load school memberships:', error);
               msg.textContent = `Could not load your schools: ${error.message}`;
             });
-          if (!['Administrator', 'Admin'].includes(currentUser.status)) {
+          if (currentUser.status !== 'Administrator') {
             hdButton.remove();
           }
           const name = currentUser.name ? `, ${currentUser.name}` : '';

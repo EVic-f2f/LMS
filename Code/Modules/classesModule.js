@@ -246,6 +246,8 @@ const Classes = {
     }
 
     const classInfo = await this.apiRequest(`/api/classes/${encodeURIComponent(this.selectedClassId)}`);
+    this.canManageSelectedClass = Boolean(classInfo.canManage);
+    this.quizGradeFields = new Set(classInfo.quizGradeFields || []);
     const teacher = classInfo.teacher || { name: 'Unknown' };
     const enrolledStudents = classInfo.students || [];
 
@@ -270,7 +272,7 @@ const Classes = {
         <button type="button" onclick="Classes.switchClassTab('classwork')" class="class-tab-btn" data-tab="classwork" role="tab" aria-selected="false">Files &amp; resources</button>
       </div>
     `;
-    const classworkTabContent = this.renderClassworkTab(currentUser);
+    const classworkTabContent = this.renderClassworkTab(classInfo.canManage);
 
     if (Auth.isTeacherOrHigher(currentUser)) {
       const rows = enrolledStudents.length > 0
@@ -279,9 +281,10 @@ const Classes = {
             return `
               <tr data-email="${this.escapeHtml(student.email)}">
                 <td>${this.escapeHtml(student.name)}</td>
-                ${Table.gradeFields.map(field => `
-                  <td contenteditable="true" class="grade-cell" data-field="${this.escapeHtml(field)}" aria-label="${this.escapeHtml(`${student.name} ${field}`)}">${this.escapeHtml(studentGrades[field] ?? '')}</td>
-                `).join('')}
+                ${Table.gradeFields.map(field => {
+                  const quizField = this.quizGradeFields.has(field);
+                  return `<td contenteditable="${quizField ? 'false' : 'true'}" class="grade-cell${quizField ? ' quiz-grade-cell' : ''}" data-field="${this.escapeHtml(field)}" aria-label="${this.escapeHtml(`${student.name} ${field}`)}"${quizField ? ' title="Calculated from submitted quizzes"' : ''}>${this.escapeHtml(studentGrades[field] ?? '')}</td>`;
+                }).join('')}
               </tr>
             `;
           }).join('')
@@ -300,15 +303,17 @@ const Classes = {
                   <thead>
                     <tr>
                       <th>Student</th>
-                      ${Table.gradeFields.map(field => `<th>${this.escapeHtml(field)}</th>`).join('')}
+                      ${Table.gradeFields.map(field => `<th>${this.escapeHtml(field)}${this.quizGradeFields.has(field) ? '<small class="quiz-grade-indicator">Quiz average</small>' : ''}</th>`).join('')}
                     </tr>
                   </thead>
                   <tbody>${rows}</tbody>
                 </table>
               </div>
-              <div class="class-detail-actions">
-                <button type="button" onclick="Classes.saveClassGrades()" class="app-primary-button">Save grades</button>
-              </div>
+              ${Table.gradeFields.some((field) => !this.quizGradeFields.has(field)) ? `
+                <div class="class-detail-actions">
+                  <button type="button" onclick="Classes.saveClassGrades()" class="app-primary-button">Save grades</button>
+                </div>
+              ` : ''}
             ` : '<p class="class-detail-empty">No students are currently enrolled in this class.</p>'}
           </div>
         </section>
@@ -329,10 +334,13 @@ const Classes = {
         String(email).toLowerCase() === String(currentUser.email).toLowerCase()
       );
       const studentGrades = emailKey ? allGrades[emailKey] : {};
-      const gradeRows = Table.gradeFields.map((field) => `
+      const visibleGradeFields = Table.gradeFields.filter((field) =>
+        !(classInfo.hiddenQuizGradeFields || []).includes(field)
+      );
+      const gradeRows = visibleGradeFields.map((field) => `
         <tr><th>${this.escapeHtml(field)}</th><td>${this.escapeHtml(studentGrades[field] ?? '')}</td></tr>
       `).join('');
-      const hasGrades = Table.gradeFields.some((field) =>
+      const hasGrades = visibleGradeFields.some((field) =>
         studentGrades[field] !== undefined && studentGrades[field] !== null && String(studentGrades[field]).trim() !== ''
       );
       content.innerHTML = `
@@ -343,7 +351,7 @@ const Classes = {
             <div class="class-detail-section-heading">
               <div><div class="section-eyebrow">ASSESSMENT</div><h3>Your grades</h3></div>
             </div>
-            ${hasGrades ? `
+            ${visibleGradeFields.length && hasGrades ? `
               <div class="class-table-wrap">
                 <table class="class-grade-table student-grades-table">
                   <thead><tr><th>Assessment</th><th>Grade</th></tr></thead>
@@ -358,32 +366,443 @@ const Classes = {
     }
 
     const uploadInput = content.querySelector('#classwork-upload-input');
-    const uploadButton = content.querySelector('#classwork-upload-button');
-    uploadButton?.addEventListener('click', () => uploadInput?.click());
+    const addSelect = content.querySelector('#classwork-add-select');
+    addSelect?.addEventListener('change', () => {
+      const action = addSelect.value;
+      addSelect.value = '';
+      if (action === 'quiz') this.openQuizEditor();
+      if (action === 'file') uploadInput?.click();
+    });
     uploadInput?.addEventListener('change', () => this.uploadClassFiles(uploadInput.files));
   },
 
-  renderClassworkTab(user) {
-    const canUpload = Auth.isTeacherOrHigher(user);
+  renderClassworkTab(canManage) {
     return `
       <section id="class-tab-classwork" class="class-tab-content" hidden>
         <div class="class-detail-card">
           <div class="class-detail-section-heading">
             <div><div class="section-eyebrow">SHARED MATERIALS</div><h3>Files &amp; resources</h3></div>
-            ${canUpload ? `
+            ${canManage ? `
               <div class="class-upload-controls">
                 <input id="classwork-upload-input" type="file" multiple hidden>
-                <button id="classwork-upload-button" type="button" class="app-primary-button">Upload files</button>
+                <select id="classwork-add-select" class="class-resource-add" aria-label="Add to class resources">
+                  <option value="">Add…</option>
+                  <option value="quiz">Quiz</option>
+                  <option value="file">File</option>
+                </select>
               </div>
             ` : ''}
           </div>
           <p id="classwork-upload-status" class="class-upload-status" aria-live="polite"></p>
-          <div id="classwork-files-list" class="class-file-list" aria-live="polite">
-            <p class="class-detail-empty">Loading files…</p>
-          </div>
+          <section class="class-resource-section" aria-labelledby="class-quizzes-heading">
+            <h4 id="class-quizzes-heading">Quizzes</h4>
+            <div id="classwork-quizzes-list" class="class-quiz-list" aria-live="polite">
+              <p class="class-detail-empty">Loading quizzes…</p>
+            </div>
+          </section>
+          <section class="class-resource-section" aria-labelledby="class-files-heading">
+            <h4 id="class-files-heading">Files</h4>
+            <div id="classwork-files-list" class="class-file-list" aria-live="polite">
+              <p class="class-detail-empty">Loading files…</p>
+            </div>
+          </section>
         </div>
       </section>
     `;
+  },
+
+  renderQuizQuestionEditor(question = {}, index = 0) {
+    const options = Array.isArray(question.options) ? question.options : [];
+    return `
+      <article class="quiz-question-editor">
+        <div class="quiz-question-editor-heading">
+          <strong>Question ${index + 1}</strong>
+          <button type="button" class="quiz-remove-question" data-remove-question aria-label="Remove question ${index + 1}">Remove</button>
+        </div>
+        <label class="quiz-form-field">
+          <span>Question</span>
+          <textarea data-question-prompt maxlength="1000" required>${this.escapeHtml(question.prompt || '')}</textarea>
+        </label>
+        <div class="quiz-choice-editor-grid">
+          ${[0, 1, 2, 3].map((choiceIndex) => `
+            <label class="quiz-form-field">
+              <span>Choice ${String.fromCharCode(65 + choiceIndex)}</span>
+              <input data-question-option="${choiceIndex}" maxlength="500" required value="${this.escapeHtml(options[choiceIndex] || '')}">
+            </label>
+          `).join('')}
+        </div>
+        <div class="quiz-question-settings">
+          <label class="quiz-form-field">
+            <span>Correct answer</span>
+            <select data-question-correct>
+              ${[0, 1, 2, 3].map((choiceIndex) => `
+                <option value="${choiceIndex}" ${Number(question.correctIndex || 0) === choiceIndex ? 'selected' : ''}>
+                  Choice ${String.fromCharCode(65 + choiceIndex)}
+                </option>
+              `).join('')}
+            </select>
+          </label>
+          <label class="quiz-form-field">
+            <span>Points</span>
+            <input data-question-points type="number" min="0.01" max="10000" step="0.01" required value="${this.escapeHtml(question.points ?? 1)}">
+          </label>
+        </div>
+      </article>
+    `;
+  },
+
+  createQuizEditorDialog() {
+    let dialog = document.getElementById('quiz-editor-dialog');
+    if (dialog) return dialog;
+    dialog = document.createElement('dialog');
+    dialog.id = 'quiz-editor-dialog';
+    dialog.className = 'quiz-dialog';
+    dialog.setAttribute('aria-labelledby', 'quiz-editor-title');
+    dialog.innerHTML = `
+      <form id="quiz-editor-form" class="quiz-dialog-shell">
+        <header class="quiz-dialog-header">
+          <div><div class="section-eyebrow">CLASS ASSESSMENT</div><h2 id="quiz-editor-title">Create quiz</h2></div>
+          <button type="button" class="app-secondary-button" data-quiz-close>Close</button>
+        </header>
+        <div class="quiz-dialog-body">
+          <label class="quiz-form-field">
+            <span>Quiz title</span>
+            <input name="title" maxlength="160" required placeholder="e.g. Fractions check-in">
+          </label>
+          <div class="quiz-form-grid">
+            <label class="quiz-form-field">
+              <span>Grade field</span>
+              <select name="gradeField" required></select>
+              <small>Submitted quizzes combine by total points earned divided by total possible.</small>
+            </label>
+            <label class="quiz-form-field">
+              <span>Open at <small>Leave blank to open now</small></span>
+              <input name="openAt" type="datetime-local">
+            </label>
+            <label class="quiz-form-field">
+              <span>Close at <small>Optional</small></span>
+              <input name="closeAt" type="datetime-local">
+            </label>
+          </div>
+          <label class="quiz-grade-visibility">
+            <input name="showGrades" type="checkbox" checked>
+            <span><strong>Display grades to students</strong><small>When disabled, the linked grade field is hidden from students.</small></span>
+          </label>
+          <div class="quiz-question-list-heading">
+            <div><div class="section-eyebrow">MULTIPLE CHOICE</div><h3>Questions</h3></div>
+            <button type="button" class="app-secondary-button" data-add-question>Add question</button>
+          </div>
+          <div class="quiz-question-list" data-quiz-question-list></div>
+          <p class="quiz-editor-status" data-quiz-editor-status aria-live="polite"></p>
+        </div>
+        <footer class="quiz-dialog-actions">
+          <button type="button" class="app-secondary-button" data-quiz-close>Cancel</button>
+          <button type="submit" class="app-secondary-button" name="action" value="draft" data-save-draft>Save draft</button>
+          <button type="submit" class="app-primary-button" name="action" value="publish" data-publish-quiz>Publish quiz</button>
+        </footer>
+      </form>
+    `;
+    document.body.appendChild(dialog);
+
+    const form = dialog.querySelector('#quiz-editor-form');
+    const questionList = dialog.querySelector('[data-quiz-question-list]');
+    dialog.querySelectorAll('[data-quiz-close]').forEach((button) => {
+      button.addEventListener('click', () => dialog.close());
+    });
+    dialog.querySelector('[data-add-question]').addEventListener('click', () => {
+      questionList.insertAdjacentHTML('beforeend', this.renderQuizQuestionEditor({}, questionList.children.length));
+    });
+    questionList.addEventListener('click', (event) => {
+      if (!event.target.closest('[data-remove-question]')) return;
+      if (questionList.children.length <= 1) return;
+      event.target.closest('.quiz-question-editor').remove();
+      this.renumberQuizQuestions(questionList);
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const publish = event.submitter?.value === 'publish';
+      this.saveQuizEditor(publish);
+    });
+    return dialog;
+  },
+
+  renumberQuizQuestions(container) {
+    Array.from(container.children).forEach((question, index) => {
+      question.querySelector('.quiz-question-editor-heading strong').textContent = `Question ${index + 1}`;
+      question.querySelector('[data-remove-question]').setAttribute('aria-label', `Remove question ${index + 1}`);
+    });
+  },
+
+  toDateTimeInput(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return localDate.toISOString().slice(0, 16);
+  },
+
+  async openQuizEditor(quizId = null) {
+    if (!this.canManageSelectedClass) return;
+    const dialog = this.createQuizEditorDialog();
+    const form = dialog.querySelector('#quiz-editor-form');
+    const questionList = dialog.querySelector('[data-quiz-question-list]');
+    const status = dialog.querySelector('[data-quiz-editor-status]');
+    let quiz = null;
+    if (quizId) {
+      try {
+        const result = await this.apiRequest(`/api/classes/${encodeURIComponent(this.selectedClassId)}/quizzes/${encodeURIComponent(quizId)}`);
+        quiz = result.quiz;
+      } catch (error) {
+        await AppDialogs.alert(error.message || 'Unable to load this quiz.', { title: 'Could not open quiz', danger: true });
+        return;
+      }
+    }
+
+    dialog.dataset.quizId = quiz?.id || '';
+    dialog.dataset.published = String(Boolean(quiz?.published));
+    dialog.querySelector('#quiz-editor-title').textContent = quiz ? 'Edit quiz' : 'Create quiz';
+    form.elements.title.value = quiz?.title || '';
+    const configuredGradeFields = Table.gradeFields.length ? Table.gradeFields : ["Test", "Test1", "Test2", "Test3", "Exam"];
+    const gradeFields = [...new Set([...configuredGradeFields, ...(quiz?.grade_field ? [quiz.grade_field] : [])])];
+    form.elements.gradeField.innerHTML = gradeFields.map((field) =>
+      `<option value="${this.escapeHtml(field)}">${this.escapeHtml(field)}</option>`
+    ).join('');
+    form.elements.gradeField.value = quiz?.grade_field || gradeFields[0] || '';
+    form.elements.openAt.value = this.toDateTimeInput(quiz?.open_at);
+    form.elements.closeAt.value = this.toDateTimeInput(quiz?.close_at);
+    form.elements.showGrades.checked = quiz ? Boolean(quiz.show_grades) : true;
+    questionList.innerHTML = (quiz?.questions?.length ? quiz.questions : [{}])
+      .map((question, index) => this.renderQuizQuestionEditor(question, index)).join('');
+    status.textContent = '';
+    dialog.querySelector('[data-save-draft]').hidden = Boolean(quiz?.published);
+    dialog.querySelector('[data-publish-quiz]').textContent = quiz?.published ? 'Save changes' : 'Publish quiz';
+    if (dialog.open) dialog.close();
+    dialog.showModal();
+  },
+
+  async saveQuizEditor(publish) {
+    const dialog = document.getElementById('quiz-editor-dialog');
+    const form = dialog?.querySelector('#quiz-editor-form');
+    const status = dialog?.querySelector('[data-quiz-editor-status]');
+    if (!dialog || !form || !status || !this.canManageSelectedClass) return;
+    if (!form.reportValidity()) return;
+
+    const quizId = dialog.dataset.quizId;
+    const wasPublished = dialog.dataset.published === 'true';
+    if (quizId && wasPublished && !await AppDialogs.confirm(
+      'Saving changes resets submitted scores for this quiz. Students may take the updated version once it is available.',
+      { title: 'Reset quiz scores', confirmText: 'Save changes', danger: true }
+    )) return;
+
+    const questions = Array.from(form.querySelectorAll('.quiz-question-editor')).map((question) => ({
+      prompt: question.querySelector('[data-question-prompt]').value,
+      options: [0, 1, 2, 3].map((index) => question.querySelector(`[data-question-option="${index}"]`).value),
+      correctIndex: Number(question.querySelector('[data-question-correct]').value),
+      points: Number(question.querySelector('[data-question-points]').value)
+    }));
+    const dateValue = (value) => value ? new Date(value).toISOString() : null;
+    let payload;
+    try {
+      payload = {
+        title: form.elements.title.value,
+        gradeField: form.elements.gradeField.value,
+        openAt: dateValue(form.elements.openAt.value),
+        closeAt: dateValue(form.elements.closeAt.value),
+        showGrades: form.elements.showGrades.checked,
+        published: wasPublished || publish,
+        questions
+      };
+    } catch {
+      status.textContent = 'Enter valid opening and closing times.';
+      return;
+    }
+
+    const submitButtons = form.querySelectorAll('button[type="submit"]');
+    submitButtons.forEach((button) => { button.disabled = true; });
+    status.textContent = quizId ? 'Saving quiz changes…' : publish ? 'Publishing quiz…' : 'Saving draft…';
+    try {
+      const endpoint = `/api/classes/${encodeURIComponent(this.selectedClassId)}/quizzes${quizId ? `/${encodeURIComponent(quizId)}` : ''}`;
+      await this.apiRequest(endpoint, { method: quizId ? 'PUT' : 'POST', body: payload });
+      dialog.close();
+      const message = quizId && wasPublished
+        ? 'Quiz updated. Existing submissions were reset.'
+        : publish ? 'Quiz published.' : 'Quiz saved as a draft.';
+      await this.renderClassDetail();
+      this.switchClassTab('classwork');
+      const uploadStatus = document.getElementById('classwork-upload-status');
+      if (uploadStatus) uploadStatus.textContent = message;
+    } catch (error) {
+      status.textContent = error.message || 'Unable to save this quiz.';
+    } finally {
+      submitButtons.forEach((button) => { button.disabled = false; });
+    }
+  },
+
+  createStudentQuizDialog() {
+    let dialog = document.getElementById('student-quiz-dialog');
+    if (dialog) return dialog;
+    dialog = document.createElement('dialog');
+    dialog.id = 'student-quiz-dialog';
+    dialog.className = 'quiz-dialog';
+    dialog.setAttribute('aria-labelledby', 'student-quiz-title');
+    dialog.innerHTML = `
+      <form class="quiz-dialog-shell" data-student-quiz-form>
+        <header class="quiz-dialog-header">
+          <div><div class="section-eyebrow">CLASS ASSESSMENT</div><h2 id="student-quiz-title">Quiz</h2></div>
+          <button type="button" class="app-secondary-button" data-quiz-close>Close</button>
+        </header>
+        <div class="quiz-dialog-body" data-student-quiz-questions></div>
+        <p class="quiz-editor-status" data-student-quiz-status aria-live="polite"></p>
+        <footer class="quiz-dialog-actions">
+          <button type="button" class="app-secondary-button" data-quiz-close>Cancel</button>
+          <button type="submit" class="app-primary-button">Submit quiz</button>
+        </footer>
+      </form>
+    `;
+    document.body.appendChild(dialog);
+    dialog.querySelectorAll('[data-quiz-close]').forEach((button) => {
+      button.addEventListener('click', () => dialog.close());
+    });
+    dialog.querySelector('[data-student-quiz-form]').addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.submitStudentQuiz(event.currentTarget);
+    });
+    return dialog;
+  },
+
+  async openStudentQuiz(quizId) {
+    const dialog = this.createStudentQuizDialog();
+    const status = dialog.querySelector('[data-student-quiz-status]');
+    status.textContent = '';
+    try {
+      const result = await this.apiRequest(`/api/classes/${encodeURIComponent(this.selectedClassId)}/quizzes/${encodeURIComponent(quizId)}`);
+      const quiz = result.quiz;
+      dialog.dataset.quizId = quiz.id;
+      dialog.dataset.showGrades = String(Boolean(quiz.showGrades));
+      dialog.querySelector('#student-quiz-title').textContent = quiz.title;
+      dialog.querySelector('[data-student-quiz-questions]').innerHTML = quiz.questions.map((question, index) => `
+        <fieldset class="quiz-attempt-question">
+          <legend><span>Question ${index + 1}</span><strong>${this.escapeHtml(question.points)} pts</strong></legend>
+          <p>${this.escapeHtml(question.prompt)}</p>
+          ${question.options.map((option, choiceIndex) => `
+            <label class="quiz-attempt-choice">
+              <input type="radio" name="answer-${this.escapeHtml(question.id)}" value="${choiceIndex}" data-question-id="${this.escapeHtml(question.id)}" required>
+              <span>${this.escapeHtml(option)}</span>
+            </label>
+          `).join('')}
+        </fieldset>
+      `).join('');
+      if (dialog.open) dialog.close();
+      dialog.showModal();
+    } catch (error) {
+      await AppDialogs.alert(error.message || 'This quiz is not available.', { title: 'Could not open quiz', danger: true });
+      await this.loadClassQuizzes(this.selectedClassId);
+    }
+  },
+
+  async submitStudentQuiz(form) {
+    const dialog = document.getElementById('student-quiz-dialog');
+    const status = dialog?.querySelector('[data-student-quiz-status]');
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (!dialog || !status || !submitButton || !form.reportValidity()) return;
+    const answers = {};
+    form.querySelectorAll('input[type="radio"]:checked').forEach((input) => {
+      answers[input.dataset.questionId] = Number(input.value);
+    });
+    submitButton.disabled = true;
+    status.textContent = 'Submitting your answers…';
+    try {
+      const result = await this.apiRequest(
+        `/api/classes/${encodeURIComponent(this.selectedClassId)}/quizzes/${encodeURIComponent(dialog.dataset.quizId)}/submit`,
+        { method: 'POST', body: { answers } }
+      );
+      dialog.close();
+      const scoreMessage = dialog.dataset.showGrades === 'true' && Number.isFinite(Number(result.score))
+        ? ` Your score is ${Number(result.score)}%.`
+        : '';
+      await AppDialogs.alert(`Your answers have been submitted and the quiz is now locked.${scoreMessage}`, { title: 'Quiz submitted' });
+      await this.renderClassDetail();
+      this.switchClassTab('classwork');
+    } catch (error) {
+      status.textContent = error.message || 'Unable to submit your answers.';
+    } finally {
+      submitButton.disabled = false;
+    }
+  },
+
+  formatQuizDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  },
+
+  async loadClassQuizzes(classId) {
+    const container = document.getElementById('classwork-quizzes-list');
+    if (!container || !classId) return;
+    try {
+      const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/quizzes`);
+      if (!container.isConnected || classId !== this.selectedClassId) return;
+      container.replaceChildren();
+      if (!result.quizzes?.length) {
+        container.innerHTML = '<p class="class-detail-empty">No quizzes have been created for this class yet.</p>';
+        return;
+      }
+      result.quizzes.forEach((quiz) => {
+        const card = document.createElement('article');
+        card.className = 'class-quiz-card';
+        const details = [];
+        if (quiz.gradeField) details.push(`Grade field: ${quiz.gradeField}`);
+        if (quiz.questionCount) details.push(`${quiz.questionCount} question${quiz.questionCount === 1 ? '' : 's'}`);
+        if (quiz.openAt) details.push(`Opens ${this.formatQuizDate(quiz.openAt)}`);
+        if (quiz.closeAt) details.push(`Closes ${this.formatQuizDate(quiz.closeAt)}`);
+        const stateLabels = {
+          draft: 'Draft',
+          upcoming: 'Scheduled',
+          available: 'Available',
+          closed: 'Closed',
+          completed: 'Submitted'
+        };
+        const info = document.createElement('div');
+        info.className = 'class-quiz-info';
+        const title = document.createElement('strong');
+        title.textContent = quiz.title;
+        const metadata = document.createElement('small');
+        metadata.textContent = details.join(' · ');
+        info.append(title, metadata);
+        const actions = document.createElement('div');
+        actions.className = 'class-quiz-actions';
+        const state = document.createElement('span');
+        state.className = 'class-quiz-state';
+        state.textContent = stateLabels[quiz.state] || 'Unavailable';
+        actions.appendChild(state);
+        if (quiz.score !== null && quiz.score !== undefined) {
+          const grade = document.createElement('strong');
+          grade.className = 'class-quiz-score';
+          grade.textContent = `Grade ${Number(quiz.score)}%`;
+          actions.appendChild(grade);
+        }
+        if (this.canManageSelectedClass) {
+          const editButton = document.createElement('button');
+          editButton.type = 'button';
+          editButton.className = 'app-secondary-button';
+          editButton.textContent = 'Edit quiz';
+          editButton.addEventListener('click', () => this.openQuizEditor(quiz.id));
+          actions.appendChild(editButton);
+        } else if (quiz.canTake) {
+          const takeButton = document.createElement('button');
+          takeButton.type = 'button';
+          takeButton.className = 'app-primary-button';
+          takeButton.textContent = 'Take quiz';
+          takeButton.addEventListener('click', () => this.openStudentQuiz(quiz.id));
+          actions.appendChild(takeButton);
+        }
+        card.append(info, actions);
+        container.appendChild(card);
+      });
+    } catch (error) {
+      if (!container.isConnected || classId !== this.selectedClassId) return;
+      container.textContent = error.message || 'Unable to load quizzes.';
+    }
   },
 
   async loadClassFiles(classId) {
@@ -429,6 +848,14 @@ const Classes = {
         downloadButton.textContent = 'Download';
         downloadButton.addEventListener('click', () => this.downloadClassFile(file.path, file.filename));
         actions.appendChild(downloadButton);
+        if (this.canManageSelectedClass) {
+          const deleteButton = document.createElement('button');
+          deleteButton.type = 'button';
+          deleteButton.className = 'app-secondary-button class-file-delete';
+          deleteButton.textContent = 'Delete';
+          deleteButton.addEventListener('click', () => this.deleteClassFile(file));
+          actions.appendChild(deleteButton);
+        }
         item.appendChild(actions);
         list.appendChild(item);
       });
@@ -443,7 +870,7 @@ const Classes = {
     const files = Array.from(fileList || []);
     if (!files.length) return;
     const input = document.getElementById('classwork-upload-input');
-    const button = document.getElementById('classwork-upload-button');
+    const addSelect = document.getElementById('classwork-add-select');
     const status = document.getElementById('classwork-upload-status');
     if (!this.ensureTeacherAccess(Auth.getCurrentUser())) return;
 
@@ -453,7 +880,7 @@ const Classes = {
       return;
     }
 
-    if (button) button.disabled = true;
+    if (addSelect) addSelect.disabled = true;
     if (status) status.textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}...`;
     try {
       for (const file of files) {
@@ -464,7 +891,7 @@ const Classes = {
     } catch (error) {
       if (status) status.textContent = error.message || 'Upload failed.';
     } finally {
-      if (button) button.disabled = false;
+      if (addSelect) addSelect.disabled = false;
       if (input) input.value = '';
     }
   },
@@ -598,6 +1025,23 @@ const Classes = {
     }
   },
 
+  async deleteClassFile(file) {
+    if (!this.canManageSelectedClass || !file?.path) return;
+    if (!await AppDialogs.confirm(`Delete "${file.filename}" from this class?`, {
+      title: 'Delete class file',
+      confirmText: 'Delete file',
+      danger: true
+    })) return;
+    const status = document.getElementById('classwork-upload-status');
+    try {
+      await FileTransferService.deleteFile(file.path, this.selectedClassId);
+      if (status) status.textContent = `${file.filename} was deleted.`;
+      await this.loadClassFiles(this.selectedClassId);
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Unable to delete this file.';
+    }
+  },
+
   formatFileSize(size) {
     const bytes = Number(size) || 0;
     if (bytes < 1024) return `${bytes} B`;
@@ -615,7 +1059,10 @@ const Classes = {
     });
     const selectedTab = content.querySelector(`#class-tab-${tabName}`);
     if (selectedTab) selectedTab.hidden = false;
-    if (tabName === 'classwork') this.loadClassFiles(this.selectedClassId);
+    if (tabName === 'classwork') {
+      this.loadClassFiles(this.selectedClassId);
+      this.loadClassQuizzes(this.selectedClassId);
+    }
 
     const allButtons = content.querySelectorAll('.class-tab-btn');
     allButtons.forEach(btn => {
@@ -643,6 +1090,7 @@ const Classes = {
       if (!email) return;
       studentGrades[email] = {};
       row.querySelectorAll('[data-field]').forEach(cell => {
+        if (cell.classList.contains('quiz-grade-cell')) return;
         const field = cell.dataset.field;
         studentGrades[email][field] = this.validateGradeValue(cell.textContent);
       });
