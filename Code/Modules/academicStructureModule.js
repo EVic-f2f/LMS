@@ -150,6 +150,13 @@ const AcademicStructure = {
       const removeButton = event.target.closest("[data-academic-remove]");
       if (removeButton) removeButton.closest("tr").remove();
     });
+    container.querySelector("[data-academic-rows]").addEventListener("change", (event) => {
+      if (event.target.matches("[data-academic-template-select]")) {
+        const customInput = event.target.closest("tr").querySelector("[data-academic-template-custom]");
+        customInput.hidden = event.target.value !== "__custom__";
+        if (!customInput.hidden) customInput.focus();
+      }
+    });
     container.querySelector("[data-academic-save]").addEventListener("click", () => this.save(container, key, fields));
   },
 
@@ -235,6 +242,21 @@ const AcademicStructure = {
               `<option value="${option}" ${String(value || "") === option ? "selected" : ""}>${option || "Choose boundary"}</option>`
             ).join("")}</select></td>`;
           }
+          if (field === "calendar_template") {
+            const templates = ["Standard 3-Term", "Two Semesters", "Four Quarters", "Christmas Term"];
+            const isPreset = templates.includes(value);
+            const isCustom = Boolean(value) && !isPreset;
+            return `<td>
+              <select data-academic-field="calendar_template" data-academic-template-select aria-label="${this.escapeHtml(label)}">
+                <option value="" ${!value ? "selected" : ""}>Choose calendar template</option>
+                ${templates.map((template) =>
+                  `<option value="${this.escapeHtml(template)}" ${value === template ? "selected" : ""}>${this.escapeHtml(template)}</option>`
+                ).join("")}
+                <option value="__custom__" ${isCustom ? "selected" : ""}>Custom</option>
+              </select>
+              <input type="text" maxlength="100" data-academic-template-custom value="${isCustom ? this.escapeHtml(value) : ""}" aria-label="Custom calendar template" placeholder="Enter custom template" ${isCustom ? "" : "hidden"}>
+            </td>`;
+          }
           if (typeof value === "boolean" || ["active","allow_overlapping_periods"].includes(field)) {
             return `<td><select data-academic-field="${field}"><option value="true" ${value === true ? "selected" : ""}>Yes</option><option value="false" ${value !== true ? "selected" : ""}>No</option></select></td>`;
           }
@@ -247,12 +269,39 @@ const AcademicStructure = {
   },
 
   async save(container, key, fields) {
+    const missingTemplate = [...container.querySelectorAll("[data-academic-template-select]")].some((select) => {
+      const row = select.closest("tr");
+      const hasOtherValues = [...row.querySelectorAll("[data-academic-field]")]
+        .some((input) => input !== select && input.dataset.academicField !== "school_id" && input.value.trim());
+      return hasOtherValues && !select.value;
+    });
+    if (missingTemplate) {
+      await AppDialogs.alert("Choose a calendar template for each academic year.", {
+        title: "Academic structure",
+        danger: true
+      });
+      return;
+    }
+    const missingCustomTemplate = [...container.querySelectorAll("[data-academic-template-select]")].some((select) =>
+      select.value === "__custom__"
+      && !select.closest("tr").querySelector("[data-academic-template-custom]").value.trim()
+    );
+    if (missingCustomTemplate) {
+      await AppDialogs.alert("Enter a name for each custom calendar template.", {
+        title: "Academic structure",
+        danger: true
+      });
+      return;
+    }
     const rows = [...container.querySelectorAll("[data-academic-row]")].map((row) => {
       const result = {};
       if (row.dataset.academicId) result.id = row.dataset.academicId;
       row.querySelectorAll("[data-academic-field]").forEach((input) => {
         const field = input.dataset.academicField;
         let value = input.value.trim();
+        if (field === "calendar_template" && value === "__custom__") {
+          value = row.querySelector("[data-academic-template-custom]").value.trim();
+        }
         if (["active","allow_overlapping_periods"].includes(field)) value = value === "true";
         else if (["maximum_students","sort_order","sequence","minimum_average","default_section_capacity"].includes(field)) value = value === "" ? null : Number(value);
         result[field] = value;
