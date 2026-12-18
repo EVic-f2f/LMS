@@ -2424,7 +2424,7 @@ function handleRequest(req, res) {
                         const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
                         const { data: claim, error: claimError } = await supabase
                             .from("roster_claim_codes")
-                            .select("id, email, full_name, expires_at, used_at")
+                            .select("id, email, expires_at, used_at")
                             .eq("school_id", school.id)
                             .eq("email", email)
                             .eq("code_hash", codeHash)
@@ -2433,9 +2433,6 @@ function handleRequest(req, res) {
                         if (!claim) throw httpError("Invalid claim code for this school.", 400);
                         if (claim.used_at) throw httpError("This claim code has already been used.", 400);
                         if (new Date(claim.expires_at).getTime() <= Date.now()) throw httpError("This claim code has expired.", 400);
-                        if (String(claim.full_name || "").trim().toLowerCase() !== String(user.name || "").trim().toLowerCase()) {
-                            throw httpError("Your account name does not match the imported roster record.", 400);
-                        }
 
                         const { error: membershipError } = await supabase
                             .from("school_memberships")
