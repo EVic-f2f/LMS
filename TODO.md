@@ -6,6 +6,18 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 
 ## 1. Academic School Structure
 
+- [x] Create the normalized academic database migration.
+- [x] Add the School Settings academic structure API.
+- [x] Add vertical academic structure navigation.
+- [x] Add editable academic years.
+- [x] Add editable reporting periods.
+- [x] Add editable forms and streams.
+- [x] Add subject catalog editing.
+- [x] Add subject pool editing.
+- [x] Add grade bucket editing.
+- [ ] Add complete grade-weight rule editing.
+- [ ] Run the academic structure SQL migration in Supabase.
+
 - [ ] Add configurable academic years.
 - [ ] Add reporting periods and term dates.
 - [ ] Add Jamaican form streams, including 1B–2C.

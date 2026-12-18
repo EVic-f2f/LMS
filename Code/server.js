@@ -2299,6 +2299,93 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/schools/academic/structure") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (!["GET", "POST"].includes(req.method)) {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            let schoolId = "";
+            let payload = null;
+            if (req.method === "GET") {
+                schoolId = String(url.searchParams.get("schoolId") || user.school_id || "").trim();
+            } else {
+                payload = await readJsonBody(req);
+                schoolId = String(payload.schoolId || user.school_id || "").trim();
+            }
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+            if (!isGlobalAdministratorUser(user)) {
+                await requireSchoolAdministratorMembership(user, schoolId);
+            }
+
+            if (req.method === "GET") {
+                const tableNames = {
+                    academicYears: "academic_years",
+                    reportingPeriods: "reporting_periods",
+                    forms: "school_forms",
+                    streams: "school_form_streams",
+                    subjects: "school_subjects",
+                    pools: "school_subject_pools",
+                    buckets: "school_grade_buckets",
+                    weightRules: "school_grade_weight_rules"
+                };
+                const structure = {};
+                for (const [key, table] of Object.entries(tableNames)) {
+                    let query = supabase.from(table).select("*");
+                    if (table === "school_form_streams") {
+                        const { data: formRows } = await supabase
+                            .from("school_forms")
+                            .select("id")
+                            .eq("school_id", schoolId);
+                        const formIds = (formRows || []).map((row) => row.id);
+                        query = formIds.length
+                            ? query.in("form_id", formIds)
+                            : query.eq("form_id", "00000000-0000-0000-0000-000000000000");
+                    } else {
+                        query = query.eq("school_id", schoolId);
+                    }
+                    const { data, error } = await query;
+                    if (error) throw error;
+                    structure[key] = data || [];
+                }
+                sendJson(res, 200, { success: true, structure });
+                return;
+            }
+
+            const structure = payload.structure && typeof payload.structure === "object" ? payload.structure : {};
+            const tableConfig = {
+                academicYears: "academic_years",
+                reportingPeriods: "reporting_periods",
+                forms: "school_forms",
+                subjects: "school_subjects",
+                pools: "school_subject_pools",
+                buckets: "school_grade_buckets",
+                weightRules: "school_grade_weight_rules"
+            };
+            for (const [key, table] of Object.entries(tableConfig)) {
+                if (!Array.isArray(structure[key])) continue;
+                const rows = structure[key].map((row) => ({ ...row, school_id: schoolId }));
+                if (rows.length) {
+                    const { error } = await supabase.from(table).upsert(rows);
+                    if (error) throw error;
+                }
+            }
+            sendJson(res, 200, { success: true });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     if (url.pathname === "/api/schools/list") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {

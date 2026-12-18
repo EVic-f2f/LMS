@@ -95,6 +95,7 @@ const Settings = {
         </div>
         <nav class="settings-tabs" aria-label="Settings sections">
           <button type="button" class="settings-tab ${this.activeTab === "info" ? "active" : ""}" data-settings-tab="info">School info</button>
+          <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
           <button type="button" class="settings-tab ${this.activeTab === "theme" ? "active" : ""}" data-settings-tab="theme">Theme</button>
           <button type="button" class="settings-tab ${this.activeTab === "fields" ? "active" : ""}" data-settings-tab="fields">Grade fields</button>
           <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API</button>
@@ -104,6 +105,9 @@ const Settings = {
             <div class="settings-panel-heading"><h3>School information</h3><p>These details appear across your school workspace.</p></div>
             ${this.settingInput("School Name", "schoolName", config.schoolName || "")}
             ${this.settingInput("Location", "location", config.location || "")}
+          </section>
+          <section class="settings-panel ${this.activeTab === "academic" ? "active" : ""}" data-settings-panel="academic">
+            <div id="academic-structure-content"></div>
           </section>
           <section class="settings-panel ${this.activeTab === "theme" ? "active" : ""}" data-settings-panel="theme">
             <div class="settings-panel-heading"><h3>School theme</h3>
@@ -158,6 +162,10 @@ const Settings = {
     });
     container.querySelector("#settings-save").onclick = () => this.save();
     container.querySelector("#settings-reload").onclick = () => this.load();
+    const academicContent = container.querySelector("#academic-structure-content");
+    if (academicContent && typeof AcademicStructure !== "undefined") {
+      AcademicStructure.load(academicContent);
+    }
     if (typeof RosterImport !== "undefined") {
       RosterImport.attachEntry(container.querySelector(".settings-intro"), "Import student roster");
     }

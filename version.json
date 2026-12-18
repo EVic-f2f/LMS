@@ -1,7 +1,7 @@
 {
   "name": "Vic",
   "major": 1,
-  "heavy": 0,
-  "patch": 13,
-  "version": "Vic_1.0.13"
+  "heavy": 1,
+  "patch": 0,
+  "version": "Vic_1.1.0"
 }
