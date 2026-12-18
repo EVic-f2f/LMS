@@ -276,7 +276,9 @@ async function getAuthenticatedUser(req) {
 
 function normalizeUserStatus(status) {
     const value = String(status || "Student");
-    return value === "Admin" ? "Administrator" : value;
+    if (value === "Admin" || value === "Global Administrator") return "Administrator";
+    if (value === "SA" || value === "School Admin") return "School Administrator";
+    return value;
 }
 
 function isGlobalAdministratorUser(user) {
@@ -2619,6 +2621,46 @@ function handleRequest(req, res) {
                 if (!target) throw httpError("User account not found.", 404);
                 const { error: updateError } = await supabase.from("users").update({ status }).eq("id", target.id);
                 if (updateError) throw updateError;
+
+                if (target.school_id) {
+                    const membershipRole = getSchoolMembershipRole(status);
+                    const membershipQuery = supabase
+                        .from("school_memberships")
+                        .select("user_id")
+                        .eq("user_id", target.id)
+                        .eq("school_id", target.school_id)
+                        .maybeSingle();
+                    const { data: existingMembership, error: membershipLookupError } = await membershipQuery;
+                    if (membershipLookupError) throw membershipLookupError;
+
+                    if (membershipRole) {
+                        if (existingMembership) {
+                            const { error: membershipUpdateError } = await supabase
+                                .from("school_memberships")
+                                .update({ role: membershipRole, status: "active" })
+                                .eq("user_id", target.id)
+                                .eq("school_id", target.school_id);
+                            if (membershipUpdateError) throw membershipUpdateError;
+                        } else {
+                            const { error: membershipInsertError } = await supabase
+                                .from("school_memberships")
+                                .insert({
+                                    user_id: target.id,
+                                    school_id: target.school_id,
+                                    role: membershipRole,
+                                    status: "active"
+                                });
+                            if (membershipInsertError) throw membershipInsertError;
+                        }
+                    } else {
+                        const { error: membershipUpdateError } = await supabase
+                            .from("school_memberships")
+                            .update({ status: "inactive" })
+                            .eq("user_id", target.id)
+                            .eq("school_id", target.school_id);
+                        if (membershipUpdateError) throw membershipUpdateError;
+                    }
+                }
             } else if (url.pathname === "/api/admin/users/delete") {
                 const adminUser = await requireAdministrator(req);
                 const email = String(payload.email || "").trim().toLowerCase();

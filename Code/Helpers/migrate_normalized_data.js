@@ -25,6 +25,8 @@ function getSchoolMembershipRole(status) {
   const roleMap = {
     Student: 'student',
     Teacher: 'teacher',
+    SA: 'school_admin',
+    'School Admin': 'school_admin',
     'School Administrator': 'school_admin',
     Administrator: 'administrator',
     Admin: 'administrator'

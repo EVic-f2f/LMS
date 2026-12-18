@@ -45,6 +45,9 @@ const Auth = {
       || Object.prototype.hasOwnProperty.call(user, "taughtClasses");
     const sanitized = this.withoutLegacyClassFields(user);
     if (sanitized.status === "Admin") sanitized.status = "Administrator";
+    if (["SA", "School Admin", "Global Administrator"].includes(sanitized.status)) {
+      sanitized.status = sanitized.status === "Global Administrator" ? "Administrator" : "School Administrator";
+    }
     if (hasLegacyClassFields || sanitized.status !== user.status) this.saveCurrentUser(sanitized);
     return sanitized;
   },
