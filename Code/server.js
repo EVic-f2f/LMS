@@ -427,13 +427,28 @@ function encryptClaimCode(code) {
 function decryptClaimCode(encryptedCode) {
     const buffer = Buffer.from(String(encryptedCode || ""), "base64");
     if (buffer.length < 28) throw httpError("The stored claim code is invalid.", 500);
-    const key = crypto.createHash("sha256").update(getSessionSecret()).digest();
+    const candidates = [
+        process.env.CLAIM_CODE_ENCRYPTION_KEY,
+        process.env.SESSION_SECRET,
+        SUPABASE_SECRET_KEY,
+        process.env.SUPABASE_SERVICE_ROLE_KEY
+    ].filter(Boolean);
     const iv = buffer.subarray(0, 12);
     const authTag = buffer.subarray(12, 28);
     const encrypted = buffer.subarray(28);
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(authTag);
-    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+    let lastError = null;
+    for (const secret of [...new Set(candidates)]) {
+        try {
+            const key = crypto.createHash("sha256").update(String(secret)).digest();
+            const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+            decipher.setAuthTag(authTag);
+            return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    console.error("Claim code decryption failed:", lastError?.message || "Unknown key mismatch");
+    throw httpError("The claim code could not be decrypted. The server encryption key changed.", 500);
 }
 
 async function listClassesForUser(user, schoolId) {

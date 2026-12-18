@@ -207,6 +207,9 @@ const HD = {
         </div>`;
       container.querySelectorAll("[data-reveal-claim]").forEach((button) => {
         button.addEventListener("click", async () => {
+          if (button.dataset.revealed === "true") {
+            return;
+          }
           const claimId = button.dataset.revealClaim;
           try {
             const token = localStorage.getItem(Auth.SESSION_KEY);
@@ -227,9 +230,11 @@ const HD = {
             const codeElement = button.previousElementSibling;
             codeElement.textContent = result.claimCode;
             button.textContent = "Hide";
+            button.dataset.revealed = "true";
             button.onclick = () => {
               codeElement.textContent = "••••••••••";
               button.textContent = "Reveal";
+              delete button.dataset.revealed;
             };
           } catch (error) {
             const message = /sign in|invalid sign-in|sign-in session|authenticate/i.test(error.message)
