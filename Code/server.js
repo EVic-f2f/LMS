@@ -340,6 +340,81 @@ async function readJsonBody(req) {
     }
 }
 
+function parseCsvText(csvText) {
+    const text = String(csvText || "").replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+
+    for (let index = 0; index < text.length; index += 1) {
+        const character = text[index];
+        if (character === "\"") {
+            if (inQuotes && text[index + 1] === "\"") {
+                field += "\"";
+                index += 1;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (character === "," && !inQuotes) {
+            row.push(field);
+            field = "";
+        } else if ((character === "\n" || character === "\r") && !inQuotes) {
+            if (character === "\r" && text[index + 1] === "\n") index += 1;
+            row.push(field);
+            if (row.some((value) => String(value).trim())) rows.push(row);
+            row = [];
+            field = "";
+        } else {
+            field += character;
+        }
+    }
+
+    if (inQuotes) throw httpError("The CSV contains an unterminated quoted field.", 400);
+    row.push(field);
+    if (row.some((value) => String(value).trim())) rows.push(row);
+    if (!rows.length) throw httpError("The CSV is empty.", 400);
+
+    const headers = rows.shift().map((header, index) =>
+        String(header || `column_${index + 1}`).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")
+    );
+    if (new Set(headers).size !== headers.length) {
+        throw httpError("The CSV contains duplicate column names.", 400);
+    }
+
+    return rows.map((values, index) => {
+        const record = { __rowNumber: index + 2 };
+        headers.forEach((header, columnIndex) => {
+            record[header] = String(values[columnIndex] || "").trim();
+        });
+        return record;
+    });
+}
+
+function normalizeRosterRow(record, columnMap = {}) {
+    const get = (canonicalName) => {
+        const sourceName = columnMap[canonicalName] || canonicalName;
+        return String(record[sourceName] || "").trim();
+    };
+    return {
+        full_name: get("full_name"),
+        email: get("email").toLowerCase(),
+        student_id: get("student_id"),
+        form: get("form"),
+        stream: get("stream"),
+        subjects: get("subjects").split(",").map((value) => value.trim()).filter(Boolean),
+        class_code: get("class_code"),
+        phone: get("phone"),
+        preferred_name: get("preferred_name")
+    };
+}
+
+function generateClaimCode() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = crypto.randomBytes(10);
+    return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+}
+
 async function listClassesForUser(user, schoolId) {
     const isStudent = String(user.status) === "Student";
     const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
@@ -1908,6 +1983,229 @@ function handleRequest(req, res) {
             return;
         }
         sendJson(res, 405, { error: "Method not allowed" });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/roster-import") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+
+        (async () => {
+            requireSupabase();
+            const payload = await readJsonBody(req);
+            const action = String(payload.action || "preview").toLowerCase();
+            const user = await getAuthenticatedUser(req);
+            const isGlobalAdministrator = isGlobalAdministratorUser(user);
+            const isSchoolAdministrator = String(user.status) === "School Administrator";
+            if (!isGlobalAdministrator && !isSchoolAdministrator) {
+                throw httpError("Only global or school administrators can import rosters.", 403);
+            }
+
+            let schoolId = String(payload.schoolId || user.school_id || "").trim();
+            if (isSchoolAdministrator) {
+                schoolId = await getAuthorizedSchoolId(req, user, schoolId);
+                await requireSchoolAdministratorMembership(user, schoolId);
+            }
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+
+            if (action === "list") {
+                const { data, error } = await supabase
+                    .from("roster_imports")
+                    .select("id, filename, status, accepted_count, rejected_count, duplicate_count, claim_count, created_at, completed_at")
+                    .eq("school_id", schoolId)
+                    .order("created_at", { ascending: false })
+                    .limit(100);
+                if (error) throw error;
+                sendJson(res, 200, { success: true, imports: data || [] });
+                return;
+            }
+
+            if (action === "preview") {
+                const records = parseCsvText(payload.csv);
+                const columnMap = payload.columnMap && typeof payload.columnMap === "object"
+                    ? payload.columnMap
+                    : {};
+                const [existingUsersResult, classesResult] = await Promise.all([
+                    supabase.from("users").select("id, email, name").limit(10000),
+                    supabase.from("classes").select("id, name, subject").eq("school_id", schoolId)
+                ]);
+                if (existingUsersResult.error) throw existingUsersResult.error;
+                if (classesResult.error) throw classesResult.error;
+
+                const existingEmails = new Map(
+                    (existingUsersResult.data || []).map((account) => [
+                        String(account.email || "").trim().toLowerCase(),
+                        account
+                    ])
+                );
+                const classMatches = new Set((classesResult.data || []).flatMap((classRow) => [
+                    String(classRow.id || "").trim().toLowerCase(),
+                    String(classRow.name || "").trim().toLowerCase(),
+                    String(classRow.subject || "").trim().toLowerCase()
+                ]));
+
+                const rows = records.map((record) => {
+                    const normalized = normalizeRosterRow(record, columnMap);
+                    const errors = [];
+                    const warnings = [];
+                    if (!normalized.full_name) errors.push("Full name is required.");
+                    if (!normalized.email || !normalized.email.includes("@")) errors.push("A valid email is required.");
+                    if (!normalized.subjects.length) warnings.push("No subjects were listed.");
+                    if (normalized.class_code && !classMatches.has(normalized.class_code.toLowerCase())) {
+                        warnings.push("Class code must be reviewed by the School Administrator.");
+                    }
+
+                    const existing = normalized.email ? existingEmails.get(normalized.email) : null;
+                    return {
+                        rowNumber: record.__rowNumber,
+                        raw: record,
+                        normalized,
+                        errors,
+                        warnings,
+                        duplicate: existing
+                            ? { id: existing.id, name: existing.name, email: existing.email }
+                            : null,
+                        status: errors.length ? "rejected" : existing ? "duplicate" : "accepted"
+                    };
+                });
+
+                sendJson(res, 200, {
+                    success: true,
+                    filename: String(payload.filename || "roster.csv").trim(),
+                    rows,
+                    summary: {
+                        total: rows.length,
+                        accepted: rows.filter((row) => row.status === "accepted").length,
+                        rejected: rows.filter((row) => row.status === "rejected").length,
+                        duplicates: rows.filter((row) => row.status === "duplicate").length
+                    }
+                });
+                return;
+            }
+
+            if (action !== "confirm") {
+                throw httpError("Choose preview or confirm.", 400);
+            }
+            const sourceRows = Array.isArray(payload.rows) ? payload.rows : [];
+            if (!sourceRows.length) throw httpError("No roster rows were provided.", 400);
+
+            const importRow = await supabase
+                .from("roster_imports")
+                .insert({
+                    school_id: schoolId,
+                    uploaded_by: user.id,
+                    filename: String(payload.filename || "roster.csv").trim(),
+                    status: "processing",
+                    duplicate_count: sourceRows.filter((row) => row.status === "duplicate").length
+                })
+                .select("id")
+                .single();
+            if (importRow.error) throw importRow.error;
+            const importId = importRow.data.id;
+
+            let acceptedCount = 0;
+            let rejectedCount = 0;
+            let claimCount = 0;
+            const claims = [];
+            for (const source of sourceRows) {
+                const normalized = source.normalized && typeof source.normalized === "object"
+                    ? source.normalized
+                    : {};
+                const duplicateDecision = source.status === "duplicate"
+                    ? String(source.duplicateDecision || "skip")
+                    : null;
+                const errors = Array.isArray(source.errors) ? source.errors : [];
+                const shouldImport = errors.length === 0
+                    && (source.status !== "duplicate" || duplicateDecision === "replace");
+
+                if (!shouldImport) {
+                    rejectedCount += 1;
+                } else {
+                    acceptedCount += 1;
+                }
+
+                const { data: storedRow, error: rowError } = await supabase
+                    .from("roster_import_rows")
+                    .insert({
+                        import_id: importId,
+                        row_number: Number(source.rowNumber || 0),
+                        raw_row: source.raw || {},
+                        normalized_row: normalized,
+                        status: shouldImport ? "accepted" : source.status === "duplicate" ? "duplicate" : "rejected",
+                        duplicate_decision: duplicateDecision,
+                        errors
+                    })
+                    .select("id")
+                    .single();
+                if (rowError) throw rowError;
+
+                if (shouldImport) {
+                    const code = generateClaimCode();
+                    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+                    const { error: hashUpdateError } = await supabase
+                        .from("roster_import_rows")
+                        .update({ claim_code_hash: codeHash })
+                        .eq("id", storedRow.id);
+                    if (hashUpdateError) throw hashUpdateError;
+                    const { error: claimError } = await supabase
+                        .from("roster_claim_codes")
+                        .insert({
+                            import_row_id: storedRow.id,
+                            school_id: schoolId,
+                            code_hash: codeHash,
+                            full_name: String(normalized.full_name || "").trim(),
+                            email: String(normalized.email || "").trim().toLowerCase(),
+                            student_id: String(normalized.student_id || "").trim() || null,
+                            form: String(normalized.form || "").trim() || null,
+                            stream: String(normalized.stream || "").trim() || null,
+                            subjects: Array.isArray(normalized.subjects) ? normalized.subjects : [],
+                            class_code: String(normalized.class_code || "").trim() || null,
+                            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+                        });
+                    if (claimError) throw claimError;
+                    claimCount += 1;
+                    claims.push({
+                        email: String(normalized.email || "").trim().toLowerCase(),
+                        fullName: String(normalized.full_name || "").trim(),
+                        code,
+                        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+                    });
+                }
+            }
+
+            const { error: completionError } = await supabase
+                .from("roster_imports")
+                .update({
+                    status: "completed",
+                    accepted_count: acceptedCount,
+                    rejected_count: rejectedCount,
+                    claim_count: claimCount,
+                    completed_at: new Date().toISOString()
+                })
+                .eq("id", importId);
+            if (completionError) throw completionError;
+
+            sendJson(res, 200, {
+                success: true,
+                importId,
+                summary: {
+                    accepted: acceptedCount,
+                    rejected: rejectedCount,
+                    claimsCreated: claimCount
+                },
+                claims
+            });
+        })().catch((error) => {
+            sendJson(res, error.statusCode || 500, { success: false, error: error.message });
+        });
         return;
     }
 

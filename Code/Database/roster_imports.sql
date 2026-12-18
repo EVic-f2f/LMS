@@ -1,0 +1,61 @@
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.roster_imports (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    school_id uuid NOT NULL REFERENCES public.schools(id) ON DELETE CASCADE,
+    uploaded_by uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+    filename text NOT NULL,
+    status text NOT NULL DEFAULT 'preview',
+    accepted_count integer NOT NULL DEFAULT 0,
+    rejected_count integer NOT NULL DEFAULT 0,
+    duplicate_count integer NOT NULL DEFAULT 0,
+    claim_count integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    completed_at timestamptz,
+    CHECK (status IN ('preview', 'processing', 'completed', 'failed', 'cancelled'))
+);
+
+CREATE TABLE IF NOT EXISTS public.roster_import_rows (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    import_id uuid NOT NULL REFERENCES public.roster_imports(id) ON DELETE CASCADE,
+    row_number integer NOT NULL,
+    raw_row jsonb NOT NULL DEFAULT '{}'::jsonb,
+    normalized_row jsonb NOT NULL DEFAULT '{}'::jsonb,
+    status text NOT NULL DEFAULT 'pending',
+    duplicate_decision text,
+    errors jsonb NOT NULL DEFAULT '[]'::jsonb,
+    claim_code_hash text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicate', 'imported')),
+    CHECK (duplicate_decision IS NULL OR duplicate_decision IN ('skip', 'replace'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS roster_import_rows_claim_hash_idx
+    ON public.roster_import_rows(claim_code_hash)
+    WHERE claim_code_hash IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.roster_claim_codes (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    import_row_id uuid NOT NULL REFERENCES public.roster_import_rows(id) ON DELETE CASCADE,
+    school_id uuid NOT NULL REFERENCES public.schools(id) ON DELETE CASCADE,
+    code_hash text NOT NULL UNIQUE,
+    full_name text NOT NULL,
+    email text NOT NULL,
+    student_id text,
+    form text,
+    stream text,
+    subjects text[] NOT NULL DEFAULT '{}',
+    class_code text,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    used_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS roster_claim_codes_school_status_idx
+    ON public.roster_claim_codes(school_id, used_at, expires_at);
+
+CREATE INDEX IF NOT EXISTS roster_import_rows_import_status_idx
+    ON public.roster_import_rows(import_id, status);
+
+COMMIT;

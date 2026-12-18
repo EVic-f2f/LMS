@@ -1,0 +1,208 @@
+# VIC LMS `Vic_1.0.0` Pilot Roadmap
+
+## Release Goal
+
+Deliver a stable January 2027 pilot for Belmont Academy by completing the academic, onboarding, attendance, reporting, security, export, and production-email foundations. Work on the companion public school website remains deferred under item 8.
+
+## 1. Academic School Structure
+
+- [ ] Add configurable academic years.
+- [ ] Add reporting periods and term dates.
+- [ ] Add Jamaican form streams, including 1B–2C.
+- [ ] Add subject pools for 3rd–6th Form.
+- [ ] Add an official school subject catalog.
+- [ ] Separate school configuration from legacy `config_json` defaults.
+- [ ] Define the effective grade structure used by reports.
+
+### Agreed Configuration Direction
+
+- Academic years are configurable by the School Administrator.
+- Reporting periods are configurable by the School Administrator.
+- Forms and streams are configurable rather than limited to a fixed Jamaican form list.
+- The School Administrator enters the subject catalog directly.
+- Subjects can be assigned to form pools.
+- Grade fields are removed from the existing fields section and placed under Grade Weights.
+- School Settings uses a collapsible vertical content sidebar.
+- The selector/navigation controls move from the top of School Settings to the left side.
+- Grade buckets support School Administrator-defined custom labels.
+- Additional custom grade buckets are allowed.
+- Each course may resolve weights at one of these levels:
+  - School-wide default.
+  - Reporting period.
+  - Form.
+  - Subject.
+  - Form and subject.
+- Weight rules are School Administrator-controlled.
+- The School Administrator can explicitly choose the weight set applied to a class or subject.
+- Coursework and Exam-style buckets must use weights totaling exactly 100% when used as a two-bucket grade structure.
+
+**Acceptance:** Belmont Academy administrators can configure forms, subjects, terms, reporting periods, and subject pools without editing code or JSON.
+
+## 2. CSV Roster Onboarding
+
+- [ ] Define the final CSV template.
+- [ ] Validate required columns and duplicate emails.
+- [ ] Preview imports before creating records.
+- [ ] Support form, subject, and class assignments.
+- [ ] Import in batches with partial-failure reporting.
+- [ ] Generate one-time student claim codes.
+- [ ] Record onboarding and import audit history.
+
+### Agreed CSV Import Direction
+
+- The minimum required columns are `full_name`, `email`, `form`, `stream`, `subjects`, `guardian_email`, and `class_code`.
+- The School Administrator may add or identify fields for `full_name` and `email`; these are the core required values.
+- Optional columns include `phone`, `guardian_name`, `guardian_phone`, `preferred_name`, and likely `student_id` where the school already assigns IDs.
+- Subjects use comma-separated subject codes.
+- `guardian_email` is excluded from CSV account creation for the first implementation.
+- `class_code` missing from the existing class catalog is presented to the School Administrator for a decision.
+- Subject codes are assigned to configured subject pools; they are not automatically treated as direct student assignments.
+- The importer is a guided multi-step wizard:
+  - Upload file.
+  - Column mapping.
+  - Preview and validate.
+  - Duplicate review.
+  - Confirm import.
+- Invalid rows are fixed or resolved inside the wizard rather than silently imported.
+- Duplicate emails are reviewed individually.
+- Valid import previews can be prepared automatically.
+- AI assistance is desirable but optional.
+- No external AI provider is currently required for the first implementation.
+- The wizard may use deterministic local mapping, validation, and preview rules.
+- Claim codes expire after 7 days.
+- Each claim code can activate only one account.
+- School Administrators can regenerate unused codes.
+- Codes are available through email invitations, printable/exportable lists, and administrator copy actions.
+- Students may also be provisioned through a claim flow tied to the school roster.
+- Student claiming requires full name, email, student ID, and claim code.
+- The claim page collects password, preferred name, phone number, terms/privacy confirmation.
+- Claim mismatches allow repeated retries.
+- The wizard UI should follow the existing quiz full-page/dialog style and presentation pattern.
+- Onboarding should be available from both School Settings and Administration.
+- The primary launch action is a Start import button from an import-history page.
+- Import runs are available to Global Administrators and School Administrators.
+- The audit history records uploader, upload time, filename, accepted/rejected counts, duplicate decisions, claim codes, and completion status.
+- Partial imports are supported after invalid rows are resolved.
+- The wizard is desktop-only for now; mobile access to import tools can be blocked or replaced with a desktop-required message.
+- The wizard UI is aligned with the existing quiz full-page/dialog visual pattern.
+- Column mapping, preview table editing, warning/error colors, wizard width, step layout, and the success screen remain subject to implementation review.
+- User-provided SVG icon required: a dedicated roster/CSV onboarding icon.
+- The icon will use the LMS existing mask-icon conventions once the SVG is supplied.
+
+**Acceptance:** A school administrator can upload a roster, review a preview, correct invalid rows, and create claimable student accounts.
+
+**Required fields:** `full_name`, `email`, `form`, `subjects`
+
+## 3. Guardians
+
+- [ ] Add Guardian account role.
+- [ ] Link guardians to students.
+- [ ] Support one student with multiple guardians.
+- [ ] Support one guardian with multiple students.
+- [ ] Limit guardian access to linked student records.
+- [ ] Add guardian views for grades, attendance, announcements, and report cards.
+- [ ] Define how guardians claim accounts or receive invitations.
+
+**Acceptance:** A guardian sees only linked students and cannot access unrelated school records.
+
+## 4. Digital Attendance
+
+- [ ] Add class session creation.
+- [ ] Record Present, Absent, Late, and Excused statuses.
+- [ ] Support bulk attendance entry.
+- [ ] Restrict editing by authorized teachers.
+- [ ] Preserve attendance change history.
+- [ ] Add student attendance summaries.
+- [ ] Add school/teacher reporting views.
+
+**Acceptance:** Teachers can enter and update session attendance for their classes, and administrators can review school summaries.
+
+## 5. Weighted Gradebooks and Reports
+
+- [ ] Implement Coursework and Exam assessment tiers.
+- [ ] Configure weights per subject or school.
+- [ ] Map quizzes and assignments to grade categories.
+- [ ] Calculate subject totals consistently.
+- [ ] Support reporting-period rollups.
+- [ ] Create printable term report templates.
+- [ ] Add PDF export.
+- [ ] Preserve grade-change audit trails.
+
+**Acceptance:** A subject grade uses the configured two-tier weights and produces a repeatable report-card value.
+
+## 6. Data Export and Institutional Controls
+
+- [ ] Add school-level CSV exports.
+- [ ] Add report-card PDF exports.
+- [ ] Add account, grade, and attendance export options.
+- [ ] Add controlled workspace deletion.
+- [ ] Document Belmont Academy data ownership and portability.
+- [ ] Add administrator export audit records.
+- [ ] Confirm sensitive fields are excluded when appropriate.
+
+**Acceptance:** Authorized administrators can export school records and request complete workspace deletion through reviewed controls.
+
+## 7. Production Infrastructure and Email
+
+- [ ] Configure a custom school domain.
+- [ ] Configure TLS/SSL.
+- [ ] Configure Cloudflare WAF and DDoS protection.
+- [ ] Move the app to always-on Render hosting.
+- [ ] Configure the managed production database.
+- [ ] Configure verified transactional email.
+- [ ] Add account verification.
+- [ ] Add password reset.
+- [ ] Add system notifications and alert emails.
+- [ ] Add uptime, backup, and restore procedures.
+- [ ] Document financial receipts and infrastructure spending.
+
+**Acceptance:** The production LMS uses a custom secure domain, persistent hosting, working email flows, backups, and monitored availability.
+
+## 8. Public Website and Admissions Integration — STANDBY
+
+- [ ] Wait until the internal pilot scope is approved.
+- [ ] Design the Belmont Academy public website.
+- [ ] Add public school announcements and events.
+- [ ] Add student achievements and public academic programs.
+- [ ] Add the portal login gateway.
+- [ ] Add public admissions inquiries.
+- [ ] Connect public inquiries to School Administrator review.
+- [ ] Do not begin implementation until explicitly approved.
+
+**Status:** Deferred.
+
+## Proposed Implementation Order
+
+1. Confirm the final academic data model.
+2. Implement academic school structure.
+3. Implement guardian identity and relationships.
+4. Implement attendance.
+5. Implement CSV onboarding and claim codes.
+6. Implement weighted gradebooks and report cards.
+7. Implement exports and audit controls.
+8. Configure production infrastructure and email.
+9. Run Belmont Academy pilot and evaluate reports.
+10. Start public website work only after pilot approval.
+
+## Major Architecture Decisions Needed
+
+- [ ] Decide whether Guardian is a new global role or a relationship-only access level.
+- [ ] Decide whether claim codes expire and how many attempts are allowed.
+- [ ] Decide whether CSV imports create classes automatically or require existing classes.
+- [ ] Decide who can edit or revoke Guardian relationships.
+- [ ] Decide whether attendance is per class session or per scheduled class period.
+- [ ] Decide whether Coursework/Exam weights are school-wide, subject-wide, or class-wide.
+- [ ] Decide whether report cards are generated on demand or archived per reporting period.
+- [ ] Decide how legacy grade fields migrate into the two-tier model.
+- [ ] Decide whether public admissions inquiries belong before or after the public website.
+
+## Current File/Area Map
+
+- School and role API: `Code/server.js`
+- Existing role helpers: `Code/Modules/authModule.js`
+- Existing school settings UI: `Code/Modules/settingsModule.js`
+- Existing grade UI: `Code/main.js`
+- Existing class and quiz UI: `Code/Modules/classesModule.js`
+- Existing database scripts: `Code/Database/`
+- Existing normalized schema notes: `Code/Database/normalized_schema.sql`
+- Version metadata: `version.json`
