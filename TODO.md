@@ -40,13 +40,22 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 
 ## 2. CSV Roster Onboarding
 
-- [ ] Define the final CSV template.
+- [x] Define the final CSV template.
 - [ ] Validate required columns and duplicate emails.
-- [ ] Preview imports before creating records.
+- [x] Preview imports before creating records.
 - [ ] Support form, subject, and class assignments.
 - [ ] Import in batches with partial-failure reporting.
-- [ ] Generate one-time student claim codes.
-- [ ] Record onboarding and import audit history.
+- [x] Generate one-time student claim codes.
+- [x] Record onboarding and import audit history.
+
+### Implementation Progress
+
+- [x] Added `roster_imports`, `roster_import_rows`, and `roster_claim_codes` database tables.
+- [x] Added claim-code hashing and 7-day expiration server logic.
+- [x] Added preview, confirm, and import-history API actions.
+- [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
+- [x] Granted server access through `service_role`.
+- [ ] Run the finalized roster-import SQL in Supabase.
 
 ### Agreed CSV Import Direction
 

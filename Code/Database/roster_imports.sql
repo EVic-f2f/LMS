@@ -58,4 +58,16 @@ CREATE INDEX IF NOT EXISTS roster_claim_codes_school_status_idx
 CREATE INDEX IF NOT EXISTS roster_import_rows_import_status_idx
     ON public.roster_import_rows(import_id, status);
 
+ALTER TABLE public.roster_imports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.roster_import_rows ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.roster_claim_codes ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.roster_imports FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.roster_import_rows FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.roster_claim_codes FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.roster_imports TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.roster_import_rows TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.roster_claim_codes TO service_role;
+
 COMMIT;
