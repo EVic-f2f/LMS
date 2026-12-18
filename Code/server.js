@@ -2022,7 +2022,11 @@ function handleRequest(req, res) {
         (async () => {
             requireSupabase();
             const payload = await readJsonBody(req);
-            const action = String(payload.action || "preview").toLowerCase();
+            const rawAction = payload.action || payload.mode || payload.operation || "";
+            let action = String(rawAction).trim().toLowerCase();
+            if (["import", "submit", "execute", "run"].includes(action)) action = "confirm";
+            if (!action && Array.isArray(payload.rows) && payload.rows.length) action = "confirm";
+            if (!action) action = "preview";
             const user = await getAuthenticatedUser(req);
             const isGlobalAdministrator = isGlobalAdministratorUser(user);
             const isSchoolAdministrator = String(user.status) === "School Administrator";

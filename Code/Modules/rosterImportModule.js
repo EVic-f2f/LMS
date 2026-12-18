@@ -377,6 +377,7 @@ const RosterImport = {
     next.disabled = true;
     this.setStatus("Creating claim codes...");
     const importRequest = this.request("confirm", {
+      operation: "confirm",
       filename: this.filename,
       rows: (this.preview?.rows || []).map((row) => {
         const tr = this.dialog.querySelector(`[data-roster-row="${this.preview.rows.indexOf(row)}"]`);
