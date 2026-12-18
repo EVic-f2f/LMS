@@ -2281,6 +2281,83 @@ function handleRequest(req, res) {
                         return;
                     }
 
+                    const claimCode = String(payload.claimCode || "").trim().replace(/\s+/g, "").toUpperCase();
+                    if (claimCode) {
+                        const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
+                        const { data: claim, error: claimError } = await supabase
+                            .from("roster_claim_codes")
+                            .select("id, email, full_name, expires_at, used_at")
+                            .eq("school_id", school.id)
+                            .eq("email", email)
+                            .eq("code_hash", codeHash)
+                            .maybeSingle();
+                        if (claimError) throw claimError;
+                        if (!claim) throw httpError("Invalid claim code for this school.", 400);
+                        if (claim.used_at) throw httpError("This claim code has already been used.", 400);
+                        if (new Date(claim.expires_at).getTime() <= Date.now()) throw httpError("This claim code has expired.", 400);
+                        if (String(claim.full_name || "").trim().toLowerCase() !== String(user.name || "").trim().toLowerCase()) {
+                            throw httpError("Your account name does not match the imported roster record.", 400);
+                        }
+
+                        const { error: membershipError } = await supabase
+                            .from("school_memberships")
+                            .upsert({
+                                user_id: user.id,
+                                school_id: school.id,
+                                role: "student",
+                                status: "active"
+                            }, { onConflict: "user_id,school_id" });
+                        if (membershipError) throw membershipError;
+                        if (!user.school_id) {
+                            const { error: legacyUpdateError } = await supabase
+                                .from("users")
+                                .update({ school_id: school.id })
+                                .eq("id", user.id);
+                            if (legacyUpdateError) throw legacyUpdateError;
+                        }
+                        const { error: claimUpdateError } = await supabase
+                            .from("roster_claim_codes")
+                            .update({ used_at: new Date().toISOString(), used_by: user.id })
+                            .eq("id", claim.id);
+                        if (claimUpdateError) throw claimUpdateError;
+                        sendJson(res, 200, {
+                            success: true,
+                            joined: true,
+                            claimed: true,
+                            school_id: school.id
+                        });
+                        return;
+                    }
+
+                    const { data: matchingClaim, error: matchingClaimError } = await supabase
+                        .from("roster_claim_codes")
+                        .select("id")
+                        .eq("school_id", school.id)
+                        .eq("email", email)
+                        .is("used_at", null)
+                        .gt("expires_at", new Date().toISOString())
+                        .limit(1)
+                        .maybeSingle();
+                    if (matchingClaimError) throw matchingClaimError;
+                    if (matchingClaim) {
+                        if (!payload.schoolConfirmed) {
+                            sendJson(res, 200, {
+                                success: true,
+                                requiresSchoolConfirmation: true,
+                                school_id: school.id,
+                                message: "This email matches an imported roster record. Confirm that this is your school."
+                            });
+                            return;
+                        }
+                        sendJson(res, 200, {
+                            success: true,
+                            requiresClaim: true,
+                            school_id: school.id,
+                            message: "This email matches an imported roster record. Enter the claim code sent to you."
+                        });
+                        return;
+                    }
+
                     if (isGlobalAdministrator) {
                         const { error: membershipError } = await supabase
                             .from("school_memberships")

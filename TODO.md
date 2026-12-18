@@ -55,6 +55,10 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Added preview, confirm, and import-history API actions.
 - [x] Added the desktop-first roster import dialog and CSV preview wizard.
 - [x] Added import entry actions to School Settings and Administration.
+- [x] Moved CSV roster import entry to School Settings only.
+- [x] Add claim-code verification to the join-school page.
+- [x] Automatically generate a claim code for every accepted import row.
+- [x] Ask existing imported-email accounts whether they belong to the selected school.
 - [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.

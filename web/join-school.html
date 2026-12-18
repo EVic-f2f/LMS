@@ -46,6 +46,9 @@
       <div class="school-list" id="school-list" role="radiogroup" aria-label="Available schools">
         <p class="school-list-empty">Loading schools...</p>
       </div>
+      <label class="auth-field" id="claim-code-field" hidden>Roster claim code
+        <input id="claim-code" type="text" autocomplete="off" maxlength="20" placeholder="Enter your 10-character claim code">
+      </label>
       <button class="auth-submit" id="request-join" type="button">Request to Join <span aria-hidden="true">→</span></button>
       <p class="message join-message" id="join-message" role="status" aria-live="polite"></p>
     </section>
@@ -68,6 +71,8 @@
       const search = document.getElementById('school-search');
       const message = document.getElementById('join-message');
       const joinButton = document.getElementById('request-join');
+      const claimCodeField = document.getElementById('claim-code-field');
+      const claimCodeInput = document.getElementById('claim-code');
       const signInLink = document.getElementById('join-sign-in-link');
       const accountLink = document.getElementById('join-account-link');
       let schools = [];
@@ -140,6 +145,12 @@
 
       document.getElementById('refresh-schools').addEventListener('click', loadSchools);
       search.addEventListener('input', renderSchools);
+      let selectedSchoolConfirmed = false;
+      list.addEventListener('change', () => {
+        selectedSchoolConfirmed = false;
+        claimCodeField.hidden = true;
+        claimCodeInput.value = '';
+      });
       joinButton.addEventListener('click', async () => {
         const selected = list.querySelector('input[name="schoolId"]:checked');
         if (!user?.email) {
@@ -162,7 +173,11 @@
               'Content-Type': 'application/json',
               Authorization: `Bearer ${sessionToken}`
             },
-            body: JSON.stringify({ schoolId: selected.value })
+            body: JSON.stringify({
+              schoolId: selected.value,
+              schoolConfirmed: selectedSchoolConfirmed,
+              claimCode: claimCodeInput.value.trim()
+            })
           });
           const result = await response.json().catch(() => ({}));
           if (response.status === 401) {
@@ -172,6 +187,25 @@
             return;
           }
           if (!response.ok || !result.success) throw new Error(result.error || 'Request failed');
+          if (result.requiresSchoolConfirmation) {
+            selectedSchoolConfirmed = true;
+            claimCodeField.hidden = false;
+            claimCodeInput.focus();
+            joinButton.textContent = 'Verify Claim Code';
+            setMessage(`${result.message} Enter your claim code below.`);
+            return;
+          }
+          if (result.requiresClaim) {
+            claimCodeField.hidden = false;
+            joinButton.textContent = 'Verify Claim Code';
+            setMessage(result.message || 'Enter the claim code sent for this school.');
+            if (!claimCodeInput.value.trim()) claimCodeInput.focus();
+            return;
+          }
+          claimCodeField.hidden = true;
+          joinButton.textContent = ['Administrator', 'School Administrator'].includes(user?.status)
+            ? 'Join School'
+            : 'Request to Join';
           setMessage(result.alreadyMember
             ? 'You are already a member of this school.'
             : result.joined ? 'You joined the school.' : 'Join request sent.');

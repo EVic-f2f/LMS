@@ -4554,7 +4554,9 @@ body.lms-app .quiz-grade-cell {
   padding: 0;
   border: 1px solid var(--app-line);
   border-radius: 20px;
-  background: var(--app-surface);
+  background: #ffffff;
+  background: var(--app-surface-solid, #ffffff);
+  opacity: 1;
   color: var(--app-ink);
 }
 
@@ -4567,6 +4569,8 @@ body.lms-app .quiz-grade-cell {
   display: flex;
   flex-direction: column;
   height: 100%;
+  background: #ffffff;
+  background: var(--app-surface-solid, #ffffff);
 }
 
 .roster-import-header,

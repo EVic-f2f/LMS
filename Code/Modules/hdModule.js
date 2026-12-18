@@ -19,9 +19,6 @@ const HD = {
       const users = await Auth.getUsers();
       container.innerHTML = this.buildDashboard(users, currentUser);
       this.attachActions(users, currentUser);
-      if (typeof RosterImport !== "undefined") {
-        RosterImport.attachEntry(container.querySelector(".hd-welcome-card"), "Import student roster");
-      }
       this.loadJoinRequests(currentUser);
     } catch (error) {
       console.error('Error loading HD dashboard:', error);
