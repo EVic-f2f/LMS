@@ -269,6 +269,7 @@ const Classes = {
     const tabBar = `
       <div class="class-workspace-tabs" role="tablist" aria-label="Class workspace">
         <button type="button" onclick="Classes.switchClassTab('grades')" class="class-tab-btn active" data-tab="grades" role="tab" aria-selected="true">Grades</button>
+        <button type="button" onclick="Classes.switchClassTab('reports')" class="class-tab-btn" data-tab="reports" role="tab" aria-selected="false">Reports</button>
         <button type="button" onclick="Classes.switchClassTab('classwork')" class="class-tab-btn" data-tab="classwork" role="tab" aria-selected="false">Files &amp; resources</button>
       </div>
     `;
@@ -319,10 +320,23 @@ const Classes = {
         </section>
       `;
 
+      const reportsTabContent = `
+        <section id="class-tab-reports" class="class-tab-content" style="display:none;">
+          <div class="class-detail-card">
+            <div class="class-detail-section-heading">
+              <div><div class="section-eyebrow">REPORT CARD</div><h3>Weighted class reports</h3></div>
+            </div>
+            <p class="class-detail-empty" data-class-report-status>Loading weighted report totals...</p>
+            <div class="class-table-wrap" data-class-report-table hidden></div>
+          </div>
+        </section>
+      `;
+
       content.innerHTML = `
         ${header}
         ${tabBar}
         ${gradesTabContent}
+        ${reportsTabContent}
         ${classworkTabContent}
       `;
 
@@ -1070,6 +1084,34 @@ const Classes = {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   },
 
+  async loadClassReports(classId) {
+    const status = document.querySelector('[data-class-report-status]');
+    const tableWrap = document.querySelector('[data-class-report-table]');
+    if (!status || !tableWrap || !classId) return;
+    status.hidden = false;
+    tableWrap.hidden = true;
+    status.textContent = 'Loading weighted report totals...';
+    try {
+      const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/report`);
+      const studentsById = new Map(
+        (this.selectedClass?.students || []).map((student) => [student.id, student])
+      );
+      const rows = result.rows || [];
+      tableWrap.innerHTML = rows.length
+        ? `<table class="class-grade-table"><thead><tr><th>Student</th><th>Coursework</th><th>Exam</th><th>Subject total</th><th>Letter grade</th><th>Class rank</th></tr></thead><tbody>${rows.map((row) => {
+            const student = studentsById.get(row.studentId);
+            return `<tr><td>${this.escapeHtml(student?.name || row.studentId)}</td><td>${row.courseworkAverage ?? '—'}</td><td>${row.examResult ?? '—'}</td><td>${row.subjectTotal ?? '—'}</td><td>${this.escapeHtml(row.letterGrade || '—')}</td><td>${row.classRank ?? '—'}</td></tr>`;
+          }).join("")}</tbody></table>`
+        : '<p class="class-detail-empty">No report totals are available yet.</p>';
+      status.hidden = true;
+      tableWrap.hidden = false;
+    } catch (error) {
+      status.hidden = false;
+      status.textContent = error.message || 'Could not load weighted report totals.';
+      tableWrap.hidden = true;
+    }
+  },
+
   switchClassTab(tabName) {
     const content = document.getElementById('class-detail-content');
     if (!content) return;
@@ -1083,6 +1125,9 @@ const Classes = {
     if (tabName === 'classwork') {
       this.loadClassFiles(this.selectedClassId);
       this.loadClassQuizzes(this.selectedClassId);
+    }
+    if (tabName === 'reports') {
+      this.loadClassReports(this.selectedClassId);
     }
 
     const allButtons = content.querySelectorAll('.class-tab-btn');

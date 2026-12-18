@@ -96,6 +96,7 @@ const Settings = {
         <nav class="settings-tabs" aria-label="Settings sections">
           <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
           <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
+          <button type="button" class="settings-tab ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-tab="gradeweights">Grade weights</button>
           <div class="settings-academic-picker" data-academic-picker hidden>
             <button type="button" data-academic-section="academic-years">Academic Years</button>
             <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
@@ -122,6 +123,18 @@ const Settings = {
           </section>
           <section class="settings-panel ${this.activeTab === "academic" ? "active" : ""}" data-settings-panel="academic">
             <div id="academic-structure-content"></div>
+          </section>
+          <section class="settings-panel ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-panel="gradeweights">
+            <div class="settings-panel-heading"><h3>Grade weights</h3><p>Configure the school-wide Coursework and Exam split.</p></div>
+            <div class="grade-weight-grid">
+              <label class="settings-field"><span>Coursework name</span><input class="settings-input" type="text" id="grade-coursework-name" value="Coursework"></label>
+              <label class="settings-field"><span>Coursework weight</span><input class="settings-input" type="number" min="0" max="100" id="grade-coursework-weight" value="40"></label>
+              <label class="settings-field"><span>Exam name</span><input class="settings-input" type="text" id="grade-exam-name" value="Exam"></label>
+              <label class="settings-field"><span>Exam weight</span><input class="settings-input" type="number" min="0" max="100" id="grade-exam-weight" value="60"></label>
+              <label class="settings-field"><span>Rounding places</span><select class="settings-input" id="grade-rounding"><option value="0">Whole number</option><option value="1" selected>1 decimal place</option><option value="2">2 decimal places</option><option value="4">4 decimal places</option></select></label>
+            </div>
+            <p class="grade-weight-status" id="grade-weight-status" role="status"></p>
+            <button type="button" class="app-primary-button" id="save-grade-weights">Save grade weights</button>
           </section>
           <section class="settings-panel ${this.activeTab === "apis" ? "active" : ""}" data-settings-panel="apis">
             <div class="settings-panel-heading"><h3>API connection</h3><p>Configure the endpoint used by connected school services.</p></div>
@@ -175,6 +188,7 @@ const Settings = {
     });
     container.querySelector("#settings-save").onclick = () => this.save();
     container.querySelector("#settings-reload").onclick = () => this.load();
+    this.attachGradeWeights(container);
     const academicContent = container.querySelector("#academic-structure-content");
     if (academicContent && typeof AcademicStructure !== "undefined") {
       AcademicStructure.load(academicContent);
@@ -191,6 +205,70 @@ const Settings = {
     if (typeof RosterImport !== "undefined") {
       RosterImport.attachEntry(container.querySelector(".settings-intro"), "Import student roster");
     }
+  },
+
+  async attachGradeWeights(container) {
+    const saveButton = container.querySelector("#save-grade-weights");
+    const status = container.querySelector("#grade-weight-status");
+    const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
+    const token = localStorage.getItem(Auth.SESSION_KEY);
+    try {
+      const response = await fetch(`/api/grade-settings?schoolId=${encodeURIComponent(schoolId || "")}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || "Could not load grade weights.");
+      const config = result.config || {};
+      container.querySelector("#grade-coursework-name").value = config.courseworkName || "Coursework";
+      container.querySelector("#grade-coursework-weight").value = String(config.courseworkWeight ?? 40);
+      container.querySelector("#grade-exam-name").value = config.examName || "Exam";
+      container.querySelector("#grade-exam-weight").value = String(config.examWeight ?? 60);
+      container.querySelector("#grade-rounding").value = String(config.roundingPlaces ?? 1);
+    } catch (error) {
+      if (status) status.textContent = error.message;
+    }
+    saveButton?.addEventListener("click", async () => {
+      const courseworkName = container.querySelector("#grade-coursework-name").value.trim();
+      const courseworkWeight = Number(container.querySelector("#grade-coursework-weight").value);
+      const examName = container.querySelector("#grade-exam-name").value.trim();
+      const examWeight = Number(container.querySelector("#grade-exam-weight").value);
+      const roundingPlaces = Number(container.querySelector("#grade-rounding").value);
+      if (!courseworkName || !examName) {
+        if (status) status.textContent = "Both bucket names are required.";
+        return;
+      }
+      if (courseworkWeight + examWeight !== 100) {
+        if (status) status.textContent = "Coursework and Exam weights must add up to 100%.";
+        return;
+      }
+      saveButton.disabled = true;
+      if (status) status.textContent = "Saving grade weights...";
+      try {
+        const response = await fetch("/api/grade-settings", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            scope: "school",
+            schoolId,
+            courseworkName,
+            courseworkWeight,
+            examName,
+            examWeight,
+            roundingPlaces
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || "Could not save grade weights.");
+        if (status) status.textContent = "Grade weights saved.";
+      } catch (error) {
+        if (status) status.textContent = error.message;
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
   },
 
   settingInput(label, key, value) {

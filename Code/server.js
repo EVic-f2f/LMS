@@ -694,6 +694,103 @@ async function getQuizAccess(user, classRow) {
     return { canManage, isStudent };
 }
 
+async function getWeightedGradeConfiguration(schoolId, classId = null) {
+    const [{ data: schoolSettings, error: schoolError }, { data: classSettings, error: classError }] = await Promise.all([
+        requireSupabase().from("school_grade_settings").select("*").eq("school_id", schoolId).maybeSingle(),
+        classId
+            ? requireSupabase().from("class_grade_settings").select("*").eq("class_id", classId).maybeSingle()
+            : Promise.resolve({ data: null, error: null })
+    ]);
+    if (schoolError) throw schoolError;
+    if (classError) throw classError;
+    const schoolConfig = schoolSettings || {
+        coursework_name: "Coursework",
+        coursework_weight: 40,
+        exam_name: "Exam",
+        exam_weight: 60,
+        rounding_places: 1,
+        numeric_scale: 100,
+        letter_scale: [
+            { grade: "A", minimum: 80 },
+            { grade: "B", minimum: 65 },
+            { grade: "C", minimum: 50 },
+            { grade: "D", minimum: 40 },
+            { grade: "F", minimum: 0 }
+        ],
+        report_fields: ["subject_total", "coursework_average", "exam_result", "term_average", "overall_average", "letter_grade", "rank", "teacher_comment", "printable_report"]
+    };
+    return {
+        courseworkName: classSettings?.coursework_name || schoolConfig.coursework_name,
+        courseworkWeight: classSettings?.coursework_weight === null || classSettings?.coursework_weight === undefined
+            ? Number(schoolConfig.coursework_weight)
+            : Number(classSettings.coursework_weight),
+        examName: classSettings?.exam_name || schoolConfig.exam_name,
+        examWeight: classSettings?.exam_weight === null || classSettings?.exam_weight === undefined
+            ? Number(schoolConfig.exam_weight)
+            : Number(classSettings.exam_weight),
+        roundingPlaces: Number(schoolConfig.rounding_places),
+        numericScale: Number(schoolConfig.numeric_scale),
+        letterScale: Array.isArray(schoolConfig.letter_scale) ? schoolConfig.letter_scale : [],
+        reportFields: Array.isArray(schoolConfig.report_fields) ? schoolConfig.report_fields : []
+    };
+}
+
+function validateWeightTotal(courseworkWeight, examWeight) {
+    const total = Number(courseworkWeight) + Number(examWeight);
+    if (total !== 100) throw httpError("Coursework and Exam weights must add up to 100%.", 400);
+}
+
+function roundGrade(value, places = 1) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return 0;
+    const factor = 10 ** Number(places);
+    return Math.round((numeric + Number.EPSILON) * factor) / factor;
+}
+
+function getLetterGrade(score, letterScale) {
+    for (const entry of [...letterScale].sort((a, b) => Number(b.minimum) - Number(a.minimum))) {
+        if (Number(score) >= Number(entry.minimum)) return String(entry.grade);
+    }
+    return "";
+}
+
+async function getClassWeightedGradeData(classRow, studentGrades, quizTotals) {
+    const config = await getWeightedGradeConfiguration(classRow.school_id, classRow.id);
+    validateWeightTotal(config.courseworkWeight, config.examWeight);
+    const rows = [];
+    for (const [email, grades] of Object.entries(studentGrades)) {
+        const courseworkValues = [];
+        const examValues = [];
+        for (const [field, score] of Object.entries(grades || {})) {
+            const numeric = Number(score);
+            if (!Number.isFinite(numeric)) continue;
+            if (String(field).toLowerCase() === String(config.courseworkName).toLowerCase()) courseworkValues.push(numeric);
+            else if (String(field).toLowerCase() === String(config.examName).toLowerCase()) examValues.push(numeric);
+        }
+        const courseworkAverage = courseworkValues.length
+            ? roundGrade(courseworkValues.reduce((sum, value) => sum + value, 0) / courseworkValues.length, config.roundingPlaces)
+            : null;
+        const examResult = examValues.length
+            ? roundGrade(examValues.reduce((sum, value) => sum + value, 0) / examValues.length, config.roundingPlaces)
+            : null;
+        const subjectTotal = roundGrade(
+            (courseworkAverage === null ? 0 : courseworkAverage * config.courseworkWeight / 100)
+            + (examResult === null ? 0 : examResult * config.examWeight / 100),
+            config.roundingPlaces
+        );
+        rows.push({
+            email,
+            courseworkAverage,
+            examResult,
+            subjectTotal,
+            letterGrade: getLetterGrade(subjectTotal, config.letterScale)
+        });
+    }
+    rows.sort((a, b) => b.subjectTotal - a.subjectTotal);
+    rows.forEach((row, index) => { row.classRank = index + 1; });
+    return { config, rows };
+}
+
 async function getSchoolGradeFields(schoolId) {
     const [{ data: school, error: schoolError }, { data: settings, error: settingsError }] = await Promise.all([
         requireSupabase().from("schools").select("config_json").eq("id", schoolId).maybeSingle(),
@@ -2051,6 +2148,71 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (/^\/api\/classes\/[^/]+\/report$/.test(url.pathname)) {
+        setCorsHeaders(res);
+        if (req.method !== "GET") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const classId = url.pathname.split("/")[3];
+            if (!isUuid(classId)) throw httpError("A valid class is required.", 400);
+            const { data: classRow, error: classError } = await supabase
+                .from("classes")
+                .select("id, school_id, name, subject")
+                .eq("id", classId)
+                .maybeSingle();
+            if (classError) throw classError;
+            if (!classRow) throw httpError("Class not found.", 404);
+            await getAuthorizedSchoolId(req, user, classRow.school_id);
+
+            const [{ data: members, error: memberError }, { data: workRows, error: workError }, gradeResult] = await Promise.all([
+                supabase.from("class_members").select("user_id, role").eq("class_id", classId),
+                supabase.from("classwork").select("id, title").eq("class_id", classId),
+                supabase.from("grades").select("classwork_id, student_id, score")
+            ]);
+            if (memberError) throw memberError;
+            if (workError) throw workError;
+            if (gradeResult.error) throw gradeResult.error;
+            const gradeRows = gradeResult.data;
+
+            const studentIds = (members || []).filter((member) => member.role === "student").map((member) => member.user_id);
+            const workById = new Map((workRows || []).map((work) => [work.id, work]));
+            const studentGrades = {};
+            for (const grade of gradeRows || []) {
+                if (!studentIds.includes(grade.student_id)) continue;
+                const work = workById.get(grade.classwork_id);
+                if (!work) continue;
+                if (!studentGrades[grade.student_id]) studentGrades[grade.student_id] = [];
+                studentGrades[grade.student_id].push(Number(grade.score));
+            }
+            const config = await getWeightedGradeConfiguration(classRow.school_id, classId);
+            const rows = [];
+            for (const studentId of studentIds) {
+                const values = studentGrades[studentId] || [];
+                const average = values.length
+                    ? roundGrade(values.reduce((sum, value) => sum + value, 0) / values.length, config.roundingPlaces)
+                    : 0;
+                rows.push({
+                    studentId,
+                    courseworkAverage: average,
+                    examResult: null,
+                    subjectTotal: roundGrade(average, config.roundingPlaces),
+                    letterGrade: getLetterGrade(average, config.letterScale)
+                });
+            }
+            rows.sort((a, b) => b.subjectTotal - a.subjectTotal);
+            rows.forEach((row, index) => { row.classRank = index + 1; });
+            sendJson(res, 200, { success: true, config, reportFields: config.reportFields, rows });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     if (url.pathname === "/api/schools/roster-import") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -2434,6 +2596,85 @@ function handleRequest(req, res) {
                     const { error } = await supabase.from(table).upsert(rows);
                     if (error) throw error;
                 }
+            }
+            sendJson(res, 200, { success: true });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
+    if (url.pathname === "/api/grade-settings") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (!["GET", "POST"].includes(req.method)) {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            let payload = null;
+            let schoolId = "";
+            let classId = "";
+            if (req.method === "GET") {
+                schoolId = String(url.searchParams.get("schoolId") || user.school_id || "").trim();
+                classId = String(url.searchParams.get("classId") || "").trim();
+            } else {
+                payload = await readJsonBody(req);
+                schoolId = String(payload.schoolId || user.school_id || "").trim();
+                classId = String(payload.classId || "").trim();
+            }
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+            if (!isGlobalAdministratorUser(user)) {
+                await requireSchoolAdministratorMembership(user, schoolId);
+            }
+            if (req.method === "GET") {
+                const config = await getWeightedGradeConfiguration(schoolId, classId || null);
+                sendJson(res, 200, { success: true, config });
+                return;
+            }
+            if (payload.scope === "school" || !classId) {
+                const courseworkWeight = Number(payload.courseworkWeight);
+                const examWeight = Number(payload.examWeight);
+                validateWeightTotal(courseworkWeight, examWeight);
+                const { error } = await supabase
+                    .from("school_grade_settings")
+                    .upsert({
+                        school_id: schoolId,
+                        coursework_name: String(payload.courseworkName || "Coursework").trim(),
+                        coursework_weight: courseworkWeight,
+                        exam_name: String(payload.examName || "Exam").trim(),
+                        exam_weight: examWeight,
+                        rounding_places: Number(payload.roundingPlaces ?? 1),
+                        numeric_scale: Number(payload.numericScale ?? 100),
+                        report_fields: Array.isArray(payload.reportFields) ? payload.reportFields : [],
+                        letter_scale: Array.isArray(payload.letterScale) ? payload.letterScale : [],
+                        updated_at: new Date().toISOString()
+                    }, { onConflict: "school_id" });
+                if (error) throw error;
+            } else {
+                if (!isUuid(classId)) throw httpError("A valid class is required.", 400);
+                const courseworkWeight = Number(payload.courseworkWeight);
+                const examWeight = Number(payload.examWeight);
+                validateWeightTotal(courseworkWeight, examWeight);
+                const { error } = await supabase
+                    .from("class_grade_settings")
+                    .upsert({
+                        class_id: classId,
+                        school_id: schoolId,
+                        coursework_name: String(payload.courseworkName || "").trim() || null,
+                        coursework_weight: courseworkWeight,
+                        exam_name: String(payload.examName || "").trim() || null,
+                        exam_weight: examWeight,
+                        updated_at: new Date().toISOString()
+                    }, { onConflict: "class_id" });
+                if (error) throw error;
             }
             sendJson(res, 200, { success: true });
         })().catch((error) => sendJson(res, error.statusCode || 500, {

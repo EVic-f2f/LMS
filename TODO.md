@@ -172,6 +172,21 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 
 ## 5. Weighted Gradebooks and Reports
 
+- [ ] Create weighted grade bucket and grade rule tables.
+- [ ] Create school default weight configuration.
+- [ ] Allow teachers to configure class bucket weights within the school total.
+- [ ] Validate all active bucket weights total exactly 100%.
+- [ ] Add assessment grade entry fields.
+- [ ] Calculate Coursework, Exam, term, and overall averages.
+- [ ] Add configurable letter-grade scales.
+- [ ] Add class rank calculations.
+- [ ] Add configurable report-card outputs.
+- [ ] Add printable term report templates.
+- [x] Supabase check confirmed existing grade/classwork/quiz tables.
+- [ ] Run `weighted_gradebooks.sql` before using weighted settings APIs.
+- [x] Supabase check: existing `grades`, `classwork`, `quizzes`, and `quiz_attempts` confirmed.
+- [ ] Run `weighted_gradebooks.sql` in Supabase to create weighted configuration/report tables.
+
 - [ ] Implement Coursework and Exam assessment tiers.
 - [ ] Configure weights per subject or school.
 - [ ] Map quizzes and assignments to grade categories.
