@@ -57,20 +57,19 @@ const AcademicStructure = {
     ];
     container.innerHTML = `
       <div class="academic-layout">
-        <nav class="academic-section-ribbon" aria-label="Academic structure sections">
-          ${tabs.map(([key, label]) => `
-            <button type="button" class="${this.activeTab === key ? "active" : ""}" data-academic-tab="${key}">${this.escapeHtml(label)}</button>
-          `).join("")}
-        </nav>
+        <div class="academic-section-picker">
+          <label for="academic-section-select"><span>Academic section</span>
+            <select id="academic-section-select" data-academic-select>
+              ${tabs.map(([key, label]) => `<option value="${key}" ${this.activeTab === key ? "selected" : ""}>${this.escapeHtml(label)}</option>`).join("")}
+            </select>
+          </label>
+        </div>
         <section class="academic-content" data-academic-content></section>
       </div>
     `;
-    container.querySelectorAll("[data-academic-tab]").forEach((button) => {
-      button.addEventListener("click", () => {
-        this.activeTab = button.dataset.academicTab;
-        container.querySelectorAll("[data-academic-tab]").forEach((item) => item.classList.toggle("active", item === button));
-        this.renderPanel(container.querySelector("[data-academic-content]"));
-      });
+    container.querySelector("[data-academic-select]").addEventListener("change", (event) => {
+      this.activeTab = event.target.value;
+      this.renderPanel(container.querySelector("[data-academic-content]"));
     });
     this.renderPanel(container.querySelector("[data-academic-content]"));
   },
