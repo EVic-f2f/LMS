@@ -46,13 +46,26 @@
       <div class="school-list" id="school-list" role="radiogroup" aria-label="Available schools">
         <p class="school-list-empty">Loading schools...</p>
       </div>
-      <label class="auth-field" id="claim-code-field" hidden>Roster claim code
-        <input id="claim-code" type="text" autocomplete="off" maxlength="20" placeholder="Enter your 10-character claim code">
-      </label>
       <button class="auth-submit" id="request-join" type="button">Request to Join <span aria-hidden="true">→</span></button>
       <p class="message join-message" id="join-message" role="status" aria-live="polite"></p>
     </section>
   </main>
+
+  <dialog id="roster-school-dialog" class="join-school-dialog">
+    <form method="dialog" class="join-school-dialog-shell">
+      <div class="section-eyebrow">IMPORTED STUDENT</div>
+      <h2 id="roster-school-question">Is this your school?</h2>
+      <p id="roster-school-copy">We found an imported roster record for your email.</p>
+      <label class="auth-field" id="roster-code-wrap" hidden>Claim code
+        <input id="roster-code" type="text" autocomplete="off" maxlength="20" placeholder="Enter your claim code">
+      </label>
+      <p class="message join-message" id="roster-dialog-message" role="status"></p>
+      <div class="join-school-dialog-actions">
+        <button type="button" class="app-secondary-button" id="roster-no">No</button>
+        <button type="button" class="app-primary-button" id="roster-yes">Yes</button>
+      </div>
+    </form>
+  </dialog>
 
   <footer class="auth-footer">
     <span>VIC systems <span aria-hidden="true">·</span> Software designed around organizations</span>
@@ -71,11 +84,18 @@
       const search = document.getElementById('school-search');
       const message = document.getElementById('join-message');
       const joinButton = document.getElementById('request-join');
-      const claimCodeField = document.getElementById('claim-code-field');
-      const claimCodeInput = document.getElementById('claim-code');
       const signInLink = document.getElementById('join-sign-in-link');
       const accountLink = document.getElementById('join-account-link');
       let schools = [];
+      let importedSchoolMatch = null;
+      const rosterDialog = document.getElementById('roster-school-dialog');
+      const rosterQuestion = document.getElementById('roster-school-question');
+      const rosterCopy = document.getElementById('roster-school-copy');
+      const rosterCodeWrap = document.getElementById('roster-code-wrap');
+      const rosterCodeInput = document.getElementById('roster-code');
+      const rosterDialogMessage = document.getElementById('roster-dialog-message');
+      const rosterYes = document.getElementById('roster-yes');
+      const rosterNo = document.getElementById('roster-no');
 
       function setMessage(text, isError = false) {
         message.textContent = text;
@@ -145,12 +165,88 @@
 
       document.getElementById('refresh-schools').addEventListener('click', loadSchools);
       search.addEventListener('input', renderSchools);
-      let selectedSchoolConfirmed = false;
-      list.addEventListener('change', () => {
-        selectedSchoolConfirmed = false;
-        claimCodeField.hidden = true;
-        claimCodeInput.value = '';
+
+      async function checkImportedEmailMatch() {
+        if (!user?.email || !sessionToken) return;
+        try {
+          const response = await fetch('/api/schools/import-match', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${sessionToken}`
+            },
+            body: JSON.stringify({})
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success || !result.matched) return;
+          importedSchoolMatch = result;
+          rosterQuestion.textContent = `Is this your school: ${result.schoolName}?`;
+          rosterCopy.textContent = 'We found an imported student record for your email.';
+          rosterCodeWrap.hidden = true;
+          rosterDialogMessage.textContent = '';
+          rosterYes.textContent = 'Yes';
+          rosterNo.textContent = 'No';
+          rosterDialog.showModal();
+        } catch (error) {
+          setMessage(error.message, true);
+        }
+      }
+
+      rosterNo.addEventListener('click', () => {
+        rosterDialog.close();
+        importedSchoolMatch = null;
+        rosterCodeWrap.hidden = true;
+        joinButton.textContent = ['Administrator', 'School Administrator'].includes(user?.status)
+          ? 'Join School'
+          : 'Request to Join';
+        setMessage('School confirmation declined. You can continue with a normal join request.');
       });
+
+      rosterYes.addEventListener('click', async () => {
+        if (rosterCodeWrap.hidden) {
+          rosterCodeWrap.hidden = false;
+          rosterCodeInput.focus();
+          rosterYes.textContent = 'Verify and Join';
+          rosterDialogMessage.textContent = 'Enter the claim code from your imported roster invitation.';
+          return;
+        }
+        const code = rosterCodeInput.value.trim();
+        if (!code) {
+          rosterDialogMessage.textContent = 'Enter your claim code.';
+          rosterCodeInput.focus();
+          return;
+        }
+        rosterYes.disabled = true;
+        rosterDialogMessage.textContent = 'Verifying claim code...';
+        try {
+          const response = await fetch('/api/schools/request-join', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${sessionToken}`
+            },
+            body: JSON.stringify({
+              schoolId: importedSchoolMatch.schoolId,
+              schoolConfirmed: true,
+              claimCode: code
+            })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.success) throw new Error(result.error || 'Claim verification failed.');
+          rosterDialog.close();
+          importedSchoolMatch = null;
+          rosterCodeInput.value = '';
+          setMessage(result.claimed
+            ? 'Claim verified. You joined the school.'
+            : 'School membership verified.');
+          if (typeof IntroVideo !== 'undefined') IntroVideo.navigate('main.html');
+        } catch (error) {
+          rosterDialogMessage.textContent = error.message;
+        } finally {
+          rosterYes.disabled = false;
+        }
+      });
+
       joinButton.addEventListener('click', async () => {
         const selected = list.querySelector('input[name="schoolId"]:checked');
         if (!user?.email) {
@@ -175,8 +271,7 @@
             },
             body: JSON.stringify({
               schoolId: selected.value,
-              schoolConfirmed: selectedSchoolConfirmed,
-              claimCode: claimCodeInput.value.trim()
+              schoolConfirmed: false
             })
           });
           const result = await response.json().catch(() => ({}));
@@ -187,22 +282,6 @@
             return;
           }
           if (!response.ok || !result.success) throw new Error(result.error || 'Request failed');
-          if (result.requiresSchoolConfirmation) {
-            selectedSchoolConfirmed = true;
-            claimCodeField.hidden = false;
-            claimCodeInput.focus();
-            joinButton.textContent = 'Verify Claim Code';
-            setMessage(`${result.message} Enter your claim code below.`);
-            return;
-          }
-          if (result.requiresClaim) {
-            claimCodeField.hidden = false;
-            joinButton.textContent = 'Verify Claim Code';
-            setMessage(result.message || 'Enter the claim code sent for this school.');
-            if (!claimCodeInput.value.trim()) claimCodeInput.focus();
-            return;
-          }
-          claimCodeField.hidden = true;
           joinButton.textContent = ['Administrator', 'School Administrator'].includes(user?.status)
             ? 'Join School'
             : 'Request to Join';
@@ -214,6 +293,7 @@
         }
       });
 
+      checkImportedEmailMatch();
       loadSchools();
     })();
   </script>

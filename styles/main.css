@@ -4909,6 +4909,46 @@ body.lms-app .quiz-grade-cell {
   font-size: 13px;
 }
 
+.join-school-dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background: #ffffff;
+  background: var(--app-surface-solid, #ffffff);
+  color: var(--app-ink);
+  opacity: 1;
+}
+
+.join-school-dialog::backdrop {
+  background: rgba(15, 14, 14, 0.52);
+  backdrop-filter: blur(3px);
+}
+
+.join-school-dialog-shell {
+  display: grid;
+  gap: 10px;
+  padding: 22px;
+  background: #ffffff;
+  background: var(--app-surface-solid, #ffffff);
+}
+
+.join-school-dialog-shell h2 {
+  margin: 0;
+}
+
+.join-school-dialog-shell p {
+  margin: 0 0 6px;
+  color: var(--app-muted);
+}
+
+.join-school-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 @media (max-width: 899px) {
   .roster-import-dialog {
     display: none;

@@ -67,6 +67,8 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Download generated claim codes as CSV.
 - [x] Keep claim codes encrypted and retrievable by authorized administrators.
 - [x] Reveal individual claim codes from Unverified Accounts.
+- [x] Add search to Unverified Accounts.
+- [x] Prompt imported students immediately on Join School page.
 - [x] Split Administration into Live Accounts and Unverified Accounts.
 - [x] Backfilled 1,000 existing unencrypted claim records with encrypted revealable values.
 - [x] Query Unverified Accounts across every active school membership for School Administrators.

@@ -187,6 +187,7 @@ const HD = {
       container.innerHTML = `
         <div class="hd-directory-heading">
           <div><h3>Unverified Accounts</h3><p>Imported students awaiting claim-code verification.</p></div>
+          <label class="hd-search"><span class="sr-only">Search unverified accounts</span><input id="hd-unverified-search" type="search" placeholder="Search name or email"></label>
           <button type="button" class="app-secondary-button" data-export-unverified>Download CSV</button>
         </div>
         <div class="hd-table-wrap">
@@ -262,6 +263,12 @@ const HD = {
         link.download = "unverified_roster_accounts.csv";
         link.click();
         URL.revokeObjectURL(url);
+      });
+      container.querySelector("#hd-unverified-search")?.addEventListener("input", (event) => {
+        const term = String(event.target.value || "").trim().toLowerCase();
+        container.querySelectorAll(".hd-users-table tbody tr").forEach((row) => {
+          row.hidden = Boolean(term) && !row.textContent.toLowerCase().includes(term);
+        });
       });
     } catch (error) {
       if (countElement) countElement.textContent = '—';

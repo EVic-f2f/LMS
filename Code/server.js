@@ -2323,6 +2323,54 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/schools/import-match") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const payload = await readJsonBody(req);
+            const user = await getAuthenticatedUser(req);
+            const email = String(user.email || "").trim().toLowerCase();
+            const { data: claims, error } = await supabase
+                .from("roster_claim_codes")
+                .select("school_id")
+                .eq("email", email)
+                .is("used_at", null)
+                .gt("expires_at", new Date().toISOString())
+                .limit(1);
+            if (error) throw error;
+            const match = (claims || [])[0];
+            if (!match) {
+                sendJson(res, 200, { success: true, matched: false });
+                return;
+            }
+            const { data: school, error: schoolError } = await supabase
+                .from("schools")
+                .select("id, name")
+                .eq("id", match.school_id)
+                .maybeSingle();
+            if (schoolError) throw schoolError;
+            sendJson(res, 200, {
+                success: true,
+                matched: Boolean(school),
+                schoolId: school?.id || null,
+                schoolName: school?.name || "this school"
+            });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     if (url.pathname === "/api/schools/request-join") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
