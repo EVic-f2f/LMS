@@ -16,6 +16,7 @@ const rootDir = path.join(__dirname, "..", "");
 const storageFolder = path.join(rootDir, "Storage");
 const filesFolder = path.join(storageFolder, "files");
 const vicThemePath = path.join(__dirname, "vic-theme.json");
+const versionPath = path.join(rootDir, "version.json");
 
 fs.mkdirSync(storageFolder, { recursive: true });
 fs.mkdirSync(filesFolder, { recursive: true });
@@ -66,6 +67,18 @@ function requireSupabase() {
 function getLocalVicTheme() {
     if (!fs.existsSync(vicThemePath)) return {};
     return JSON.parse(fs.readFileSync(vicThemePath, "utf8"));
+}
+
+function getVersion() {
+    if (!fs.existsSync(versionPath)) {
+        throw new Error("VERSION.json is missing.");
+    }
+    const version = JSON.parse(fs.readFileSync(versionPath, "utf8"));
+    const expectedName = `Vic_${version.major}.${version.heavy}.${version.patch}`;
+    if (version.version !== expectedName) {
+        throw new Error("VERSION.json contains an invalid version name.");
+    }
+    return version;
 }
 
 async function getVicTheme() {
@@ -1680,6 +1693,21 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/version") {
+        setCorsHeaders(res);
+        if (req.method !== "GET") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        res.setHeader("Cache-Control", "no-store");
+        try {
+            sendJson(res, 200, getVersion());
+        } catch (error) {
+            sendJson(res, 500, { success: false, error: error.message });
+        }
+        return;
+    }
+
     if (url.pathname === "/api/vic-theme") {
         setCorsHeaders(res);
         if (req.method === "GET") {
@@ -2830,7 +2858,7 @@ function handleRequest(req, res) {
         initializeRealtime();
         const server = http.createServer(handleRequest);
         server.listen(PORT, "0.0.0.0", () => {
-            console.log(`LMS server running at http://localhost:${PORT}`);
+            console.log(`LMS ${getVersion().version} running at http://localhost:${PORT}`);
             console.log(`Use Ctrl+C to stop.`);
         });
     } catch (error) {
