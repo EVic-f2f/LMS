@@ -415,6 +415,27 @@ function generateClaimCode() {
     return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
 }
 
+function encryptClaimCode(code) {
+    const key = crypto.createHash("sha256").update(getSessionSecret()).digest();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const encrypted = Buffer.concat([cipher.update(String(code), "utf8"), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return Buffer.concat([iv, authTag, encrypted]).toString("base64");
+}
+
+function decryptClaimCode(encryptedCode) {
+    const buffer = Buffer.from(String(encryptedCode || ""), "base64");
+    if (buffer.length < 28) throw httpError("The stored claim code is invalid.", 500);
+    const key = crypto.createHash("sha256").update(getSessionSecret()).digest();
+    const iv = buffer.subarray(0, 12);
+    const authTag = buffer.subarray(12, 28);
+    const encrypted = buffer.subarray(28);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+}
+
 async function listClassesForUser(user, schoolId) {
     const isStudent = String(user.status) === "Student";
     const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
@@ -2040,6 +2061,27 @@ function handleRequest(req, res) {
                 return;
             }
 
+            if (action === "claim-code") {
+                const claimId = String(payload.claimId || "").trim();
+                if (!isUuid(claimId)) throw httpError("A valid claim record is required.", 400);
+                const { data: claim, error } = await supabase
+                    .from("roster_claim_codes")
+                    .select("id, school_id, encrypted_code, used_at, expires_at")
+                    .eq("id", claimId)
+                    .eq("school_id", schoolId)
+                    .maybeSingle();
+                if (error) throw error;
+                if (!claim) throw httpError("Claim record not found.", 404);
+                if (claim.used_at) throw httpError("This claim code has already been used.", 400);
+                if (new Date(claim.expires_at).getTime() <= Date.now()) throw httpError("This claim code has expired.", 400);
+                if (!claim.encrypted_code) throw httpError("This claim code is not available for reveal.", 404);
+                sendJson(res, 200, {
+                    success: true,
+                    claimCode: decryptClaimCode(claim.encrypted_code)
+                });
+                return;
+            }
+
             if (action === "preview") {
                 const records = parseCsvText(payload.csv);
                 const columnMap = payload.columnMap && typeof payload.columnMap === "object"
@@ -2173,6 +2215,7 @@ function handleRequest(req, res) {
                             import_row_id: storedRow.id,
                             school_id: schoolId,
                             code_hash: codeHash,
+                            encrypted_code: encryptClaimCode(code),
                             full_name: String(normalized.full_name || "").trim(),
                             email: String(normalized.email || "").trim().toLowerCase(),
                             student_id: String(normalized.student_id || "").trim() || null,

@@ -187,22 +187,74 @@ const HD = {
       container.innerHTML = `
         <div class="hd-directory-heading">
           <div><h3>Unverified Accounts</h3><p>Imported students awaiting claim-code verification.</p></div>
+          <button type="button" class="app-secondary-button" data-export-unverified>Download CSV</button>
         </div>
         <div class="hd-table-wrap">
           <table class="hd-users-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Student ID</th><th>Form</th><th>Expires</th><th>Status</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Student ID</th><th>Form</th><th>Claim code</th><th>Expires</th><th>Status</th></tr></thead>
             <tbody>${claims.map((claim) => `
               <tr>
                 <td>${this.escapeHtml(claim.full_name || 'Unnamed student')}</td>
                 <td>${this.escapeHtml(claim.email || '')}</td>
                 <td>${this.escapeHtml(claim.student_id || '—')}</td>
                 <td>${this.escapeHtml(claim.form || claim.stream || '—')}</td>
+                <td><code data-claim-code-hidden="true">••••••••••</code><button type="button" class="app-secondary-button" data-reveal-claim="${this.escapeHtml(claim.id)}">Reveal</button></td>
                 <td>${this.escapeHtml(new Date(claim.expires_at).toLocaleString())}</td>
                 <td><span class="hd-presence"><i></i>Unverified</span></td>
               </tr>
             `).join('')}</tbody>
           </table>
         </div>`;
+      container.querySelectorAll("[data-reveal-claim]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const claimId = button.dataset.revealClaim;
+          try {
+            const token = localStorage.getItem(Auth.SESSION_KEY);
+            const response = await fetch("/api/schools/roster-import", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+              },
+              body: JSON.stringify({
+                action: "claim-code",
+                claimId,
+                schoolId: App.currentSchoolId || currentUser.school_id
+              })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.success) throw new Error(result.error || "Could not reveal claim code.");
+            const codeElement = button.previousElementSibling;
+            codeElement.textContent = result.claimCode;
+            button.textContent = "Hide";
+            button.onclick = () => {
+              codeElement.textContent = "••••••••••";
+              button.textContent = "Reveal";
+            };
+          } catch (error) {
+            AppDialogs.alert(error.message, { title: "Could not reveal claim code", danger: true });
+          }
+        });
+      });
+      container.querySelector("[data-export-unverified]")?.addEventListener("click", () => {
+        const csv = [
+          "full_name,email,student_id,form,stream,expires_at",
+          ...claims.map((claim) => [
+            claim.full_name,
+            claim.email,
+            claim.student_id,
+            claim.form,
+            claim.stream,
+            claim.expires_at
+          ].map((value) => `"${String(value || "").replace(/"/g, '""')}"`).join(","))
+        ].join("\r\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "unverified_roster_accounts.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+      });
     } catch (error) {
       if (countElement) countElement.textContent = '—';
       container.innerHTML = `<p style="color:#d64541;">${this.escapeHtml(error.message)}</p>`;

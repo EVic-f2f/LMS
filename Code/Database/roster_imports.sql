@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS public.roster_claim_codes (
     import_row_id uuid NOT NULL REFERENCES public.roster_import_rows(id) ON DELETE CASCADE,
     school_id uuid NOT NULL REFERENCES public.schools(id) ON DELETE CASCADE,
     code_hash text NOT NULL UNIQUE,
+    encrypted_code text,
     full_name text NOT NULL,
     email text NOT NULL,
     student_id text,
