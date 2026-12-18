@@ -111,7 +111,7 @@ const Settings = {
         <form id="settings-form" class="settings-form">
           <section class="settings-panel ${this.activeTab === "edit" ? "active" : ""}" data-settings-panel="edit">
             <div class="settings-panel-heading"><h3>Edit School</h3><p>Update school information and visual theme in one place.</p></div>
-            <label class="settings-field"><span>School ID</span><input class="settings-input" type="text" value="${this.escapeHtml(App.currentSchoolId || config.schoolId || "")}" readonly></label>
+            <div class="settings-field"><span>School ID</span><output class="settings-readonly-value">${this.escapeHtml(App.currentSchoolId || config.schoolId || "")}</output></div>
             ${this.settingInput("School Name", "schoolName", config.schoolName || "")}
             ${this.settingInput("Location", "location", config.location || "")}
             <div class="settings-panel-heading"><h3>School theme</h3>

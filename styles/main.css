@@ -72,6 +72,18 @@
   z-index: 2;
 }
 
+.vic-loader-version {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+  z-index: 3;
+  background: transparent;
+  color: var(--vic-loader-text, #26364a);
+  font-size: 0.75rem;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
 .vic-loading-screen.is-fading .vic-loader-container {
   animation: vic-loader-fade 800ms ease-in-out forwards;
 }
@@ -938,6 +950,11 @@ body.lms-app .themed-panel {
   margin-bottom: 22px;
   color: #111;
   font-weight: 700;
+}
+
+.settings-readonly-value {
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 .settings-input {

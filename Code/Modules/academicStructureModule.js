@@ -97,18 +97,18 @@ const AcademicStructure = {
       ? (rawRows && typeof rawRows === "object" && !Array.isArray(rawRows) ? [rawRows] : [])
       : (Array.isArray(rawRows) ? rawRows : []);
     const fields = this.activeTab === "academic-years"
-      ? [["school_id","School ID"],["name","Year name"],["calendar_template","Calendar template"],["start_date","Start"],["end_date","End"],["status","Status"]]
+      ? [["name","Year name"],["calendar_template","Calendar template"],["start_date","Start"],["end_date","End"],["status","Status"]]
       : this.activeTab === "reporting-periods"
-        ? [["school_id","School ID"],["name","Period"],["academic_year_id","Academic year ID"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
+        ? [["name","Period"],["academic_year_id","Academic year ID"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
         : this.activeTab === "levels"
-          ? [["school_id","School ID"],["name","Level name"],["sort_order","Sort order"],["grouping_mode","Grouping mode"],["active","Active"]]
+          ? [["name","Level name"],["sort_order","Sort order"],["grouping_mode","Grouping mode"],["active","Active"]]
           : this.activeTab === "subjects"
-            ? [["school_id","School ID"],["code","Code"],["name","Subject"],["short_label","Short label"],["active","Active"]]
+            ? [["code","Code"],["name","Subject"],["short_label","Short label"],["active","Active"]]
             : this.activeTab === "rules"
-              ? [["school_id","School ID"],["level_id","Level ID"],["subject_id","Subject ID"],["requirement","Requirement"],["sort_order","Sort order"],["minimum_average","Minimum average"]]
+              ? [["level_id","Level ID"],["subject_id","Subject ID"],["requirement","Requirement"],["sort_order","Sort order"],["minimum_average","Minimum average"]]
               : this.activeTab === "settings"
-                ? [["school_id","School ID"],["time_zone","Time zone"],["default_section_capacity","Default capacity"],["allow_overlapping_periods","Allow overlapping"],["period_end_boundary","End boundary"]]
-                : [["school_id","School ID"]];
+                ? [["time_zone","Time zone"],["default_section_capacity","Default capacity"],["allow_overlapping_periods","Allow overlapping"],["period_end_boundary","End boundary"]]
+                : [];
     if (this.activeTab === "grade-fields") {
       container.innerHTML = `
         <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Grade Fields</h3><p>${helperText}</p></div></div>
@@ -195,9 +195,6 @@ const AcademicStructure = {
       <tr data-academic-row="${index}"${row.id ? ` data-academic-id="${this.escapeHtml(row.id)}"` : ""}>
         ${fields.map(([field, label]) => {
           const value = row[field];
-          if (field === "school_id") {
-            return `<td><input type="text" data-academic-field="school_id" value="${this.escapeHtml(value || this.data.schoolId)}" aria-label="School ID" readonly></td>`;
-          }
           if (field === "status") {
             const options = this.activeTab === "academic-years"
               ? ["draft", "active", "archived"]

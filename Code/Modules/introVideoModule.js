@@ -62,14 +62,38 @@ const IntroVideo = {
             </div>
           </div>
         </div>
+        <span class="vic-loader-version" data-vic-loader-version aria-label="Application version"></span>
       `;
       (document.body || document.documentElement).appendChild(overlay);
     }
 
     this.overlay = overlay;
     this.canvas = overlay.querySelector("#vic-particle-canvas");
+    let versionLabel = overlay.querySelector("[data-vic-loader-version]");
+    if (!versionLabel) {
+      versionLabel = document.createElement("span");
+      versionLabel.className = "vic-loader-version";
+      versionLabel.dataset.vicLoaderVersion = "";
+      versionLabel.setAttribute("aria-label", "Application version");
+      overlay.appendChild(versionLabel);
+    }
+    this.loadVersion(versionLabel);
     this.applyThemeColors();
     this.loadThemeColors();
+  },
+
+  async loadVersion(versionLabel) {
+    try {
+      const response = await fetch("/api/version", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Version request failed (${response.status}).`);
+      const version = await response.json();
+      if (typeof version.version !== "string" || !version.version) {
+        throw new Error("The version response is missing its version string.");
+      }
+      versionLabel.textContent = version.version;
+    } catch (error) {
+      console.warn("Could not load the application version:", error.message);
+    }
   },
 
   readCssColor(property, element = document.documentElement) {
