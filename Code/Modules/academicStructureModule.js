@@ -57,8 +57,7 @@ const AcademicStructure = {
     ];
     container.innerHTML = `
       <div class="academic-layout">
-        <button type="button" class="academic-sidebar-toggle" data-academic-toggle aria-label="Toggle academic settings navigation">☰</button>
-        <nav class="academic-sidebar" aria-label="Academic structure sections">
+        <nav class="academic-section-ribbon" aria-label="Academic structure sections">
           ${tabs.map(([key, label]) => `
             <button type="button" class="${this.activeTab === key ? "active" : ""}" data-academic-tab="${key}">${this.escapeHtml(label)}</button>
           `).join("")}
@@ -66,9 +65,6 @@ const AcademicStructure = {
         <section class="academic-content" data-academic-content></section>
       </div>
     `;
-    container.querySelector("[data-academic-toggle]").addEventListener("click", () => {
-      container.querySelector(".academic-layout").classList.toggle("academic-sidebar-collapsed");
-    });
     container.querySelectorAll("[data-academic-tab]").forEach((button) => {
       button.addEventListener("click", () => {
         this.activeTab = button.dataset.academicTab;
@@ -100,6 +96,15 @@ const AcademicStructure = {
     };
     const key = keyMap[this.activeTab];
     const rawRows = this.data[key];
+    const helperText = {
+      "academic-years": "Define the academic calendar and choose the active year.",
+      "reporting-periods": "Add terms or reporting periods and map them to an academic year.",
+      "levels": "Configure forms or levels, streams, and their capacity.",
+      "subjects": "Maintain the school subject catalog and short codes.",
+      "rules": "Map subjects to levels and set minimum requirements.",
+      "grade-fields": "Set the grade fields shown throughout the gradebook.",
+      "settings": "Configure school-wide academic defaults."
+    }[this.activeTab];
     const rows = key === "settings"
       ? (rawRows && typeof rawRows === "object" && !Array.isArray(rawRows) ? [rawRows] : [])
       : (Array.isArray(rawRows) ? rawRows : []);
@@ -118,7 +123,7 @@ const AcademicStructure = {
                 : [["school_id","School ID"]];
     if (this.activeTab === "grade-fields") {
       container.innerHTML = `
-        <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Grade Fields</h3></div></div>
+        <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Grade Fields</h3><p>${helperText}</p></div></div>
         <div class="academic-editor">
           <label class="academic-grade-fields-label">
             <span>Grade fields</span>
@@ -133,7 +138,7 @@ const AcademicStructure = {
       return;
     }
     container.innerHTML = `
-      <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>${label}</h3></div></div>
+      <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>${label}</h3><p>${helperText}</p></div></div>
       <div class="academic-editor">
         <div class="academic-editor-actions">
           <button type="button" class="app-secondary-button" data-academic-add>Add row</button>
