@@ -1109,6 +1109,21 @@ function handleRequest(req, res) {
         }
     }
 
+    if (pathname === "/Storage/Image_assets" || pathname.startsWith("/Storage/Image_assets/")) {
+        const relativePath = pathname.replace(/^\/Storage\/Image_assets\/?/, "");
+        const assetsRoot = path.resolve(rootDir, "Storage", "Image_assets");
+        const assetFile = path.resolve(assetsRoot, relativePath);
+        if (!assetFile.startsWith(assetsRoot + path.sep)) {
+            res.writeHead(403, { "Content-Type": "text/plain" });
+            res.end("Forbidden");
+            return;
+        }
+        if (fs.existsSync(assetFile) && fs.statSync(assetFile).isFile()) {
+            sendStaticFile(res, assetFile);
+            return;
+        }
+    }
+
 
 
     if (url.pathname === "/api/auth/register") {
