@@ -185,7 +185,7 @@ const AcademicStructure = {
 
   renderRow(fields, row, index) {
     return `
-      <tr data-academic-row="${index}">
+      <tr data-academic-row="${index}"${row.id ? ` data-academic-id="${this.escapeHtml(row.id)}"` : ""}>
         ${fields.map(([field, label]) => {
           const value = row[field];
           if (field === "school_id") {
@@ -249,6 +249,7 @@ const AcademicStructure = {
   async save(container, key, fields) {
     const rows = [...container.querySelectorAll("[data-academic-row]")].map((row) => {
       const result = {};
+      if (row.dataset.academicId) result.id = row.dataset.academicId;
       row.querySelectorAll("[data-academic-field]").forEach((input) => {
         const field = input.dataset.academicField;
         let value = input.value.trim();
@@ -257,7 +258,9 @@ const AcademicStructure = {
         result[field] = value;
       });
       return result;
-    }).filter((row) => Object.values(row).some((value) => value !== "" && value !== null && value !== undefined));
+    }).filter((row) => Object.entries(row).some(([field, value]) =>
+      !["id", "school_id"].includes(field) && value !== "" && value !== null && value !== undefined
+    ));
     const token = localStorage.getItem(Auth.SESSION_KEY);
     const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
     const structure = { [key]: rows };
@@ -272,9 +275,18 @@ const AcademicStructure = {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || "Could not save academic structure.");
-      this.data[key] = rows;
-      await AppDialogs.alert(`${key.replace(/([A-Z])/g, " $1")} saved.`, { title: "Academic structure" });
+      if (result.structure && Object.prototype.hasOwnProperty.call(result.structure, key)) {
+        this.data[key] = result.structure[key];
+      } else {
+        this.data[key] = rows;
+      }
       this.renderPanel(container);
+      const status = container.querySelector(".academic-editor")?.appendChild(document.createElement("p"));
+      if (status) {
+        status.dataset.academicSaveStatus = "true";
+        status.className = "academic-save-status";
+        status.textContent = `${key.replace(/([A-Z])/g, " $1")} saved successfully.`;
+      }
     } catch (error) {
       await AppDialogs.alert(error.message, { title: "Could not save academic structure", danger: true });
     }

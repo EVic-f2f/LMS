@@ -5107,6 +5107,13 @@ body.lms-app .quiz-grade-cell {
   margin-bottom: 14px;
 }
 
+.academic-save-status {
+  margin: 12px 0 0;
+  color: #18864b;
+  font-weight: 700;
+  text-align: right;
+}
+
 .academic-editor-table-wrap {
   overflow: auto;
   border: 1px solid var(--app-line);

@@ -2572,6 +2572,7 @@ function handleRequest(req, res) {
                 levelSubjectRules: "level_subject_rules",
                 settings: "school_academic_settings"
             };
+            const structureResult = {};
             for (const [key, table] of Object.entries(tableConfig)) {
                 if (key === "settings" && structure[key] && typeof structure[key] === "object") {
                     const settingsRow = { ...structure[key], school_id: schoolId };
@@ -2579,6 +2580,13 @@ function handleRequest(req, res) {
                         .from(table)
                         .upsert(settingsRow, { onConflict: "school_id" });
                     if (error) throw error;
+                    const { data, error: readError } = await supabase
+                        .from(table)
+                        .select("*")
+                        .eq("school_id", schoolId)
+                        .maybeSingle();
+                    if (readError) throw readError;
+                    structureResult[key] = data ? { ...data, school_id: schoolId } : { school_id: schoolId };
                     continue;
                 }
                 if (!Array.isArray(structure[key])) continue;
@@ -2587,17 +2595,69 @@ function handleRequest(req, res) {
                     rows = rows.map((row) => {
                         const sanitized = { ...row };
                         delete sanitized.school_id;
+                        if (!sanitized.id) delete sanitized.id;
                         return sanitized;
                     });
                 } else {
-                    rows = rows.map((row) => ({ ...row, school_id: schoolId }));
+                    rows = rows.map((row) => {
+                        const sanitized = { ...row, school_id: schoolId };
+                        if (!sanitized.id) delete sanitized.id;
+                        return sanitized;
+                    });
                 }
+
+                let existingQuery = supabase.from(table).select("id");
+                if (table === "reporting_periods") {
+                    const { data: yearRows, error: yearError } = await supabase
+                        .from("academic_years")
+                        .select("id")
+                        .eq("school_id", schoolId);
+                    if (yearError) throw yearError;
+                    const yearIds = (yearRows || []).map((row) => row.id);
+                    existingQuery = yearIds.length
+                        ? existingQuery.in("academic_year_id", yearIds)
+                        : existingQuery.eq("academic_year_id", "00000000-0000-0000-0000-000000000000");
+                } else {
+                    existingQuery = existingQuery.eq("school_id", schoolId);
+                }
+                const { data: existingRows, error: existingError } = await existingQuery;
+                if (existingError) throw existingError;
+
                 if (rows.length) {
-                    const { error } = await supabase.from(table).upsert(rows);
+                    const { error } = await supabase.from(table).upsert(rows).select("*");
                     if (error) throw error;
                 }
+
+                const submittedIds = new Set(rows.map((row) => row.id).filter(Boolean));
+                const removedIds = (existingRows || [])
+                    .map((row) => row.id)
+                    .filter((id) => id && !submittedIds.has(id));
+                if (removedIds.length) {
+                    const { error } = await supabase.from(table).delete().in("id", removedIds);
+                    if (error) throw error;
+                }
+
+                let reloadQuery = supabase.from(table).select("*");
+                if (table === "reporting_periods") {
+                    const { data: yearRows, error: yearError } = await supabase
+                        .from("academic_years")
+                        .select("id")
+                        .eq("school_id", schoolId);
+                    if (yearError) throw yearError;
+                    const yearIds = (yearRows || []).map((row) => row.id);
+                    reloadQuery = yearIds.length
+                        ? reloadQuery.in("academic_year_id", yearIds)
+                        : reloadQuery.eq("academic_year_id", "00000000-0000-0000-0000-000000000000");
+                } else {
+                    reloadQuery = reloadQuery.eq("school_id", schoolId);
+                }
+                const { data: savedRows, error: reloadError } = await reloadQuery;
+                if (reloadError) throw reloadError;
+                structureResult[key] = (savedRows || []).map((row) =>
+                    row.school_id ? row : { ...row, school_id: schoolId }
+                );
             }
-            sendJson(res, 200, { success: true });
+            sendJson(res, 200, { success: true, structure: structureResult });
         })().catch((error) => sendJson(res, error.statusCode || 500, {
             success: false,
             error: error.message
