@@ -64,7 +64,7 @@ const HD = {
           <div>
             <div class="section-eyebrow">SCHOOL WORKSPACE</div>
             <h2>Administration</h2>
-            <p>Manage the people and requests connected to your school.</p>
+            <p>Manage the people and requests connected to your school. <a href="/Docs/doc.html#administration" target="_blank" rel="noopener">Administration guide</a></p>
           </div>
           <span class="hd-access-badge">${this.escapeHtml(currentUser.status)}</span>
         </section>

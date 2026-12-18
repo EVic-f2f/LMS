@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VIC LMS Documentation</title>
+  <link rel="stylesheet" href="/styles/main.css">
+  <style>
+    body.docs-page { margin: 0; background: #f4f5f7; color: #20242a; }
+    .docs-shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100vh; }
+    .docs-nav { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 24px 18px; border-right: 1px solid #ddd; background: #fff; }
+    .docs-nav h1 { margin: 0 0 16px; font-size: 22px; }
+    .docs-search { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #d7d9dc; border-radius: 8px; }
+    .docs-nav nav { display: grid; gap: 4px; margin-top: 16px; }
+    .docs-nav nav a { padding: 8px 10px; border-radius: 7px; color: #44505c; text-decoration: none; }
+    .docs-nav nav a:hover { background: #f1f3f5; color: #111; }
+    .docs-main { min-width: 0; padding: 34px clamp(24px, 5vw, 72px) 80px; }
+    .docs-main article { max-width: 980px; }
+    .docs-main section { scroll-margin-top: 24px; margin: 0 0 36px; padding-bottom: 28px; border-bottom: 1px solid #ddd; }
+    .docs-main h2 { margin: 0 0 12px; font-size: 30px; }
+    .docs-main h3 { margin: 24px 0 8px; font-size: 20px; }
+    .docs-main h4 { margin: 18px 0 6px; }
+    .docs-main p, .docs-main li { line-height: 1.65; }
+    .docs-main code { padding: 2px 5px; border-radius: 5px; background: #eceff2; }
+    .docs-main table { width: 100%; border-collapse: collapse; margin: 12px 0 20px; }
+    .docs-main th, .docs-main td { padding: 10px; border: 1px solid #d8dce1; text-align: left; vertical-align: top; }
+    .docs-main th { background: #f1f3f5; }
+    .docs-keywords { color: #7a838c; font-size: 13px; }
+    .docs-back { display: inline-block; margin-bottom: 20px; color: #44505c; }
+    .docs-no-results { display: none; padding: 12px; border: 1px solid #d7d9dc; border-radius: 8px; }
+    @media (max-width: 850px) {
+      .docs-shell { grid-template-columns: 1fr; }
+      .docs-nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid #ddd; }
+    }
+  </style>
+</head>
+<body class="docs-page">
+  <div class="docs-shell">
+    <aside class="docs-nav">
+      <a class="docs-back" href="/web/main.html">← Back to LMS</a>
+      <h1>VIC LMS Guide</h1>
+      <input class="docs-search" id="docs-search" type="search" placeholder="Search documentation" autocomplete="off">
+      <nav aria-label="Documentation sections">
+        <a href="#overview">Overview</a>
+        <a href="#access-roles">Access Roles</a>
+        <a href="#school-settings">School Settings</a>
+        <a href="#academic-structure">Academic Structure</a>
+        <a href="#school-joining">Joining and Claiming Schools</a>
+        <a href="#roster-import">CSV Roster Import</a>
+        <a href="#administration">Administration</a>
+        <a href="#classes">Classes</a>
+        <a href="#grades">Grades and Grade Fields</a>
+        <a href="#quizzes">Quizzes</a>
+        <a href="#files">Files and Resources</a>
+        <a href="#announcements">School Announcements</a>
+        <a href="#account">Account and Sessions</a>
+        <a href="#security">Security and Data</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+    </aside>
+    <main class="docs-main">
+      <article>
+        <p class="docs-no-results" id="docs-no-results">No documentation sections match your search.</p>
+
+        <section id="overview" data-doc-section>
+          <h2>Overview</h2>
+          <p>VIC LMS is a multi-school learning platform for school administration, academic configuration, class management, resources, quizzes, grades, and student communication.</p>
+          <p>Every account belongs to a role and may also belong to one or more schools through active school memberships. The account role controls platform-level permissions, while the membership role controls access inside a particular school.</p>
+          <p class="docs-keywords">Keywords: LMS, overview, schools, classes, roles, dashboard</p>
+        </section>
+
+        <section id="access-roles" data-doc-section>
+          <h2>Access Roles</h2>
+          <h3>Guest</h3>
+          <p>A limited account role. Guests cannot create or join schools and should not receive academic or administrative privileges.</p>
+          <h3>Student</h3>
+          <p>Views enrolled classes, class resources, available classes, and student-facing grades or quizzes. Students cannot manage grades or school settings.</p>
+          <h3>Teacher</h3>
+          <p>Creates and manages owned classes, reviews class join requests, manages class grades, and uses teacher assessment tools.</p>
+          <h3>School Administrator</h3>
+          <p>Manages users and join requests for authorized schools, configures school settings, reviews roster onboarding, and manages school updates.</p>
+          <h3>Administrator</h3>
+          <p>A global platform role. Administrators can access every school, manage platform users and schools, and manage global branding and Web Administrator settings.</p>
+          <h3>Membership roles</h3>
+          <table>
+            <thead><tr><th>Membership role</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>student</td><td>Active student access inside one school.</td></tr>
+              <tr><td>teacher</td><td>Active teaching access inside one school.</td></tr>
+              <tr><td>school_admin</td><td>School-level administration for one school.</td></tr>
+              <tr><td>administrator</td><td>Global or platform administration.</td></tr>
+            </tbody>
+          </table>
+          <p class="docs-keywords">Keywords: Guest, Student, Teacher, School Administrator, Administrator, membership, permission</p>
+        </section>
+
+        <section id="school-settings" data-doc-section>
+          <h2>School Settings</h2>
+          <h3>Edit School</h3>
+          <p>Edit School combines school identity and visual theme controls.</p>
+          <h4>School ID</h4>
+          <p>The immutable unique identifier for the school database record. It is displayed for reference and should not be changed manually.</p>
+          <h4>School Name</h4>
+          <p>The display name used throughout the LMS and public-facing navigation.</p>
+          <h4>Location</h4>
+          <p>The school address or general location shown in the workspace.</p>
+          <h4>Theme</h4>
+          <p>Controls the primary, secondary, accent, success, warning, background, and text colors used by the school LMS.</p>
+          <h3>API Connection</h3>
+          <p>Stores the configured student API endpoint and must point to an authorized data source or service.</p>
+          <p class="docs-keywords">Keywords: edit school, school ID, school name, location, theme, colors, API</p>
+        </section>
+
+        <section id="academic-structure" data-doc-section>
+          <h2>Academic Structure</h2>
+          <p>Academic Structure contains the configuration used for school calendars, form levels, streams, subjects, grading, and reporting. Use the section list under the Academic Structure navigation item to open a section.</p>
+          <h3>Academic Years</h3>
+          <p>An academic year represents one complete school year, such as 2026–2027.</p>
+          <table>
+            <thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>School ID</td><td>Read-only identifier of the school that owns the year.</td></tr>
+              <tr><td>Year name</td><td>Human-readable year label.</td></tr>
+              <tr><td>Calendar template</td><td>A named setup or pattern used to describe the year, for example Standard 3-Term or Custom Calendar.</td></tr>
+              <tr><td>Start date</td><td>First date of the academic year.</td></tr>
+              <tr><td>End date</td><td>Last date of the academic year.</td></tr>
+              <tr><td>Status</td><td>Draft, active, or archived state.</td></tr>
+            </tbody>
+          </table>
+          <p><strong>Calendar template</strong> is a label, not a complete scheduling engine unless additional logic is implemented. It should describe the calendar model used by the school, such as three terms or two semesters.</p>
+
+          <h3>Reporting Periods</h3>
+          <p>A reporting period is a term or reporting window inside an academic year.</p>
+          <table>
+            <thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>School ID</td><td>Read-only school context resolved through the selected academic year.</td></tr>
+              <tr><td>Period name</td><td>Term name such as Term 1 or Easter Term.</td></tr>
+              <tr><td>Academic year</td><td>The parent academic year. This is a required relationship.</td></tr>
+              <tr><td>Start/end dates</td><td>Boundaries of the reporting period.</td></tr>
+              <tr><td>Submission deadline</td><td>Deadline for teacher grades or term submissions.</td></tr>
+              <tr><td>Status</td><td>Draft, open, closed, or archived.</td></tr>
+            </tbody>
+          </table>
+
+          <h3>Levels & Streams</h3>
+          <h4>Levels</h4>
+          <p>Levels represent form/year groups such as Form 1, Form 2, 3rd Form, or Grade 7.</p>
+          <table>
+            <thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>School ID</td><td>School that owns the level.</td></tr>
+              <tr><td>Name</td><td>Display name shown to administrators and students.</td></tr>
+              <tr><td>Sort order</td><td>Controls list and report ordering.</td></tr>
+              <tr><td>Grouping mode</td><td>Default controls how students are grouped or divided.</td></tr>
+              <tr><td>Active</td><td>Whether the level can be used for new placement and schedules.</td></tr>
+            </tbody>
+          </table>
+          <h4>Streams</h4>
+          <p>Streams divide a level into sections or groups, for example 1A, 1B, Science, or Business.</p>
+
+          <h3>Subject Catalog</h3>
+          <p>Subjects define the official school subject names and codes.</p>
+          <table>
+            <thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>School ID</td><td>School that owns the subject.</td></tr>
+              <tr><td>Code</td><td>Short machine-friendly identifier.</td></tr>
+              <tr><td>Name</td><td>Full subject name.</td></tr>
+              <tr><td>Short label</td><td>Compact label for reports and cards.</td></tr>
+              <tr><td>Active</td><td>Whether the subject can be assigned.</td></tr>
+            </tbody>
+          </table>
+
+          <h3>Subject Rules</h3>
+          <p>Subject rules map a subject to a level and define whether it is required or elective and whether a minimum average applies.</p>
+          <h3>Grade Fields</h3>
+          <p>Grade Fields are the configurable assessment category names used in the gradebook, such as Test, Homework, Project, or Exam. Keep one field per line.</p>
+          <h3>Academic Settings</h3>
+          <p>Academic Settings stores school-wide defaults including timezone, default section capacity, overlapping-period behavior, and period-end boundary.</p>
+          <p class="docs-keywords">Keywords: academic year, calendar template, term, reporting period, level, stream, subject, grade field, subject rule, timezone</p>
+        </section>
+
+        <section id="school-joining" data-doc-section>
+          <h2>Joining and Claiming Schools</h2>
+          <h3>Normal join request</h3>
+          <p>A signed-in user can choose a school and send a membership request. A School Administrator or approved process may accept or decline it.</p>
+          <h3>Imported roster claim</h3>
+          <p>If the signed-in email matches an unused roster claim record, Join School asks whether the displayed school is correct. After confirmation, enter the claim code. Claim verification uses email and code only; account display name is not part of the check.</p>
+          <h3>Auto-join</h3>
+          <p>A valid claim code immediately creates an active student membership and marks the claim as used. No administrator approval request is needed for that imported record.</p>
+          <p class="docs-keywords">Keywords: join school, claim code, roster, imported student, membership, verification</p>
+        </section>
+
+        <section id="roster-import" data-doc-section>
+          <h2>CSV Roster Import</h2>
+          <h3>Where it appears</h3>
+          <p>Roster import is available under School Settings and is desktop-only.</p>
+          <h3>Wizard steps</h3>
+          <ol>
+            <li>Upload a CSV file.</li>
+            <li>Map CSV columns to LMS fields.</li>
+            <li>Preview and edit rows.</li>
+            <li>Resolve duplicate emails.</li>
+            <li>Confirm the import.</li>
+            <li>Review progress and claim codes.</li>
+          </ol>
+          <h3>CSV fields</h3>
+          <table>
+            <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td>full_name</td><td>Recommended</td><td>Student display name.</td></tr>
+              <tr><td>email</td><td>Yes</td><td>Primary identifier and login claim match.</td></tr>
+              <tr><td>form</td><td>No</td><td>Target form or level.</td></tr>
+              <tr><td>stream</td><td>No</td><td>Target stream or section.</td></tr>
+              <tr><td>subjects</td><td>No</td><td>Comma-separated subject codes.</td></tr>
+              <tr><td>class_code</td><td>No</td><td>Existing class identifier; missing classes require administrator review.</td></tr>
+              <tr><td>student_id</td><td>No</td><td>School student identifier.</td></tr>
+            </tbody>
+          </table>
+          <h3>Claim codes</h3>
+          <p>Each accepted row receives a unique claim code. Codes expire after seven days, cannot be reused after activation, and can be revealed or downloaded by authorized administrators.</p>
+          <p class="docs-keywords">Keywords: CSV, import, wizard, claim code, duplicate, preview, student roster</p>
+        </section>
+
+        <section id="administration" data-doc-section>
+          <h2>Administration</h2>
+          <h3>Live Accounts</h3>
+          <p>Lists verified accounts and active people associated with the school. Roles and removals are available to authorized global or school administrators according to permissions.</p>
+          <h3>Unverified Accounts</h3>
+          <p>Lists unused, unexpired roster claim records. Use search to find a name or email, reveal a claim code, or download the record list.</p>
+          <h3>Join Requests</h3>
+          <p>Lists normal join requests that require administrator review. Accepting a request creates the appropriate active school membership.</p>
+          <p class="docs-keywords">Keywords: administration, live accounts, unverified, join requests, roles, users</p>
+        </section>
+
+        <section id="classes" data-doc-section>
+          <h2>Classes</h2>
+          <p>Teachers and authorized administrators can create subject-specific classes. Students can view enrolled classes and submit join requests.</p>
+          <h3>Class permissions</h3>
+          <ul>
+            <li>Teachers manage owned classes and class requests.</li>
+            <li>School Administrators can manage school-level class operations.</li>
+            <li>Students can only interact with classes they are enrolled in or request.</li>
+          </ul>
+          <p class="docs-keywords">Keywords: classes, subjects, enrolled, join, teacher, classwork</p>
+        </section>
+
+        <section id="grades" data-doc-section>
+          <h2>Grades and Grade Fields</h2>
+          <p>Grade fields define assessment categories for the gradebook. Typical categories include Test, Project, Homework, and Exam.</p>
+          <h3>Grade bucket rules</h3>
+          <p>When implemented, buckets can be assigned to school, reporting period, form, subject, or form-plus-subject weight rules. Two-bucket Coursework and Exam-style structures should total 100 percent.</p>
+          <p class="docs-keywords">Keywords: grade fields, gradebook, grade bucket, coursework, exam, weights</p>
+        </section>
+
+        <section id="quizzes" data-doc-section>
+          <h2>Quizzes</h2>
+          <p>Teachers can create, draft, publish, update, and close quizzes. Quiz questions contain options, a correct answer, and points.</p>
+          <h3>Student attempts</h3>
+          <p>Student answers are stored against a quiz version. Updating a published quiz resets submitted scores for that quiz version workflow.</p>
+          <p class="docs-keywords">Keywords: quiz, assessment, questions, points, attempt, published, draft</p>
+        </section>
+
+        <section id="files" data-doc-section>
+          <h2>Files and Resources</h2>
+          <p>Authorized users can upload, preview, download, and manage class or school resources within configured storage limits.</p>
+          <p>Use only allowed file types and keep filenames safe. Large or unsupported uploads may be rejected.</p>
+          <p class="docs-keywords">Keywords: files, resources, upload, download, preview, storage</p>
+        </section>
+
+        <section id="announcements" data-doc-section>
+          <h2>School Announcements</h2>
+          <p>School Administrators can publish news, announcements, events, and alerts for the selected school.</p>
+          <p>Announcements can include category, title, content, and an optional image.</p>
+          <p class="docs-keywords">Keywords: announcement, news, event, alert, school update</p>
+        </section>
+
+        <section id="account" data-doc-section>
+          <h2>Account and Sessions</h2>
+          <h3>Profile</h3>
+          <p>Accounts contain name, email, status, school association, preferences, creation time, and latest sign-in time.</p>
+          <h3>Sessions</h3>
+          <p>Sign-in creates a temporary signed session. Sign out removes the session and current account from the device.</p>
+          <p class="docs-keywords">Keywords: account, sign in, sign out, session, profile, preferences</p>
+        </section>
+
+        <section id="security" data-doc-section>
+          <h2>Security and Data</h2>
+          <h3>Secrets</h3>
+          <p>Supabase secret keys and session secrets must remain server-only. Never place them in browser code or commit them to Git.</p>
+          <h3>Row Level Security</h3>
+          <p>Database tables use RLS or server service-role access. Public and anonymous browser access must be restricted for sensitive import, claim, grade, and school records.</p>
+          <h3>Claim codes</h3>
+          <p>Claim codes are one-time values and should expire after seven days. They are stored as hashes or encrypted values and revealed only to authorized administrators.</p>
+          <p class="docs-keywords">Keywords: security, RLS, secret, encryption, claim code, privacy, service role</p>
+        </section>
+
+        <section id="troubleshooting" data-doc-section>
+          <h2>Troubleshooting</h2>
+          <h3>A table is empty</h3>
+          <p>Confirm the school ID, active membership, and database migration. For reporting periods, the period is linked through an academic year rather than a direct school ID.</p>
+          <h3>A role does not have access</h3>
+          <p>Check both the account status and `school_memberships.role/status`. Some School Administrator pages require an active `school_admin` membership.</p>
+          <h3>A claim code does not work</h3>
+          <p>Check email spelling, expiration, used status, selected school, and encryption key stability.</p>
+          <h3>The page shows stale UI</h3>
+          <p>Hard refresh or clear site cache after deployment, especially for a new JavaScript module.</p>
+          <p class="docs-keywords">Keywords: troubleshooting, empty table, role, membership, claim, cache, deployment</p>
+        </section>
+      </article>
+    </main>
+  </div>
+  <script>
+    const search = document.getElementById('docs-search');
+    const sections = [...document.querySelectorAll('[data-doc-section]')];
+    const noResults = document.getElementById('docs-no-results');
+    search.addEventListener('input', () => {
+      const term = search.value.trim().toLowerCase();
+      let visible = 0;
+      sections.forEach((section) => {
+        const match = !term || section.textContent.toLowerCase().includes(term);
+        section.hidden = !match;
+        if (match) visible += 1;
+      });
+      noResults.style.display = visible ? 'none' : 'block';
+    });
+  </script>
+</body>
+</html>

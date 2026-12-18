@@ -5141,6 +5141,17 @@ body.lms-app .school-update-remove-image {
   width: fit-content;
 }
 
+body.lms-app .docs-nav-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+
+body.lms-app .settings-intro a,
+body.lms-app .hd-welcome-card a {
+  color: var(--app-accent);
+  font-weight: 700;
+}
+
 body.lms-app .school-update-remove-image[hidden] {
   display: none !important;
 }
