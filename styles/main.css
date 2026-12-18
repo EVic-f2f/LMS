@@ -1632,6 +1632,10 @@ body.lms-app .icon-news {
   --icon-source: url("/Storage/Image_assets/news-paper-svgrepo-com.svg");
 }
 
+body.lms-app .icon-info {
+  --icon-source: url("/Storage/Image_assets/info-svgrepo-com.svg");
+}
+
 body.lms-app .icon-requests {
   --icon-source: url("/Storage/Image_assets/inbox-alt-svgrepo-com.svg");
 }
@@ -5292,6 +5296,22 @@ body.lms-app .settings-intro a,
 body.lms-app .hd-welcome-card a {
   color: var(--app-accent);
   font-weight: 700;
+}
+
+body.lms-app .docs-inline-link {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  margin-left: 6px;
+  vertical-align: middle;
+  text-decoration: none;
+}
+
+body.lms-app .docs-inline-link.icon-mask,
+body.lms-app .docs-inline-link .icon-mask::before {
+  width: 18px;
+  height: 18px;
 }
 
 body.lms-app .school-update-remove-image[hidden] {

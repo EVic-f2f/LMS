@@ -91,7 +91,7 @@ const Settings = {
         </section>
         <div class="settings-intro">
           <div><div class="section-eyebrow">PREFERENCES</div><h2>School settings</h2></div>
-          <p>Manage your school's identity, colors, grade fields, and API connection. <a href="/Docs/doc.html#school-settings" target="_blank" rel="noopener">Read settings documentation</a></p>
+          <p>Manage your school's identity, colors, grade fields, and API connection. <a class="docs-inline-link" href="/Docs/doc.html#school-settings" target="_blank" rel="noopener" aria-label="Read settings documentation" title="Read settings documentation"><span class="icon-mask icon-info" aria-hidden="true"></span></a></p>
         </div>
         <nav class="settings-tabs" aria-label="Settings sections">
           <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
