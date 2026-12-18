@@ -407,7 +407,7 @@ const RosterImport = {
         summary: result.summary,
         claims: result.claims || []
       });
-      window.setTimeout(() => this.progressDialog?.close(), 900);
+      window.setTimeout(() => this.progressDialog?.close(), 8000);
     } catch (error) {
       window.clearInterval(timer);
       this.progressDialog?.close();
@@ -442,6 +442,7 @@ const RosterImport = {
             <article><strong data-roster-progress-rejected>0</strong><span>Rejected/duplicates</span></article>
             <article><strong data-roster-progress-elapsed>0:00</strong><span>Elapsed time</span></article>
           </div>
+          <div class="roster-progress-codes" data-roster-progress-codes hidden></div>
           <p class="roster-progress-status" data-roster-progress-status>Preparing import...</p>
         </div>
       `;
@@ -481,6 +482,50 @@ const RosterImport = {
     dialog.querySelector("[data-roster-progress-status]").textContent = update.complete
       ? "Import complete."
       : "Creating accounts and claim codes...";
+
+    let exportButton = dialog.querySelector("[data-roster-progress-download]");
+    if (update.complete) {
+      const codeContainer = dialog.querySelector("[data-roster-progress-codes]");
+      const claims = update.claims || [];
+      if (codeContainer) {
+        codeContainer.hidden = claims.length === 0;
+        codeContainer.innerHTML = claims.length
+          ? `<strong>Claim codes</strong><div>${claims.map((claim) =>
+              `<span><b>${this.escapeHtml(claim.fullName)}</b> · ${this.escapeHtml(claim.email)} · <code>${this.escapeHtml(claim.code)}</code></span>`
+            ).join("")}</div>`
+          : "";
+      }
+      if (!exportButton) {
+        exportButton = document.createElement("button");
+        exportButton.type = "button";
+        exportButton.className = "app-primary-button";
+        exportButton.dataset.rosterProgressDownload = "true";
+        exportButton.textContent = "Download claim codes";
+        dialog.querySelector(".roster-progress-shell").appendChild(exportButton);
+      }
+      exportButton.onclick = () => {
+        const claims = update.claims || [];
+        const csv = [
+          "full_name,email,claim_code,expires_at",
+          ...claims.map((claim) =>
+            [
+              claim.fullName,
+              claim.email,
+              claim.code,
+              claim.expiresAt
+            ].map((value) => `"${String(value || "").replace(/"/g, '""')}"`).join(",")
+          )
+        ].join("\r\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "roster_claim_codes.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+      };
+    } else if (exportButton) {
+      exportButton.remove();
+    }
   },
 
   renderSuccess() {

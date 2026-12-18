@@ -63,6 +63,10 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Open a separate import progress dialog.
 - [x] Show progress percentage, processed rows, claims, rejected rows, and elapsed time.
 - [x] Close the progress dialog automatically after successful completion.
+- [x] Display claim codes in the import progress dialog.
+- [x] Download generated claim codes as CSV.
+- [x] Split Administration into Live Accounts and Unverified Accounts.
+- [x] Require claim verification before an imported email joins a school.
 - [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.

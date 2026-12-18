@@ -20,6 +20,7 @@ const HD = {
       container.innerHTML = this.buildDashboard(users, currentUser);
       this.attachActions(users, currentUser);
       this.loadJoinRequests(currentUser);
+      this.loadUnverifiedAccounts(currentUser);
     } catch (error) {
       console.error('Error loading HD dashboard:', error);
       container.innerHTML = '<p style="color: #d64541;">Failed to load admin dashboard. Please refresh.</p>';
@@ -75,7 +76,8 @@ const HD = {
         </section>
         <section class="hd-directory-card">
           <div class="hd-section-tabs" role="tablist" aria-label="Administration sections">
-            <button type="button" class="hd-section-tab active" data-section="hd-users" role="tab" aria-selected="true">People <span>${users.length}</span></button>
+            <button type="button" class="hd-section-tab active" data-section="hd-users" role="tab" aria-selected="true">Live Accounts <span>${users.length}</span></button>
+            <button type="button" class="hd-section-tab" data-section="hd-unverified" role="tab" aria-selected="false">Unverified Accounts <span id="hd-unverified-count">—</span></button>
             <button type="button" class="hd-section-tab" data-section="hd-join-requests" role="tab" aria-selected="false">Join requests <span id="hd-request-count">—</span></button>
           </div>
           <div id="hd-users" class="hd-section-panel">
@@ -93,6 +95,10 @@ const HD = {
               </table>
             </div>
             <p class="hd-directory-note">${globalAdmin ? "You can update roles and remove accounts." : "You can view accounts in your school. Contact a global administrator to change account roles."}</p>
+          </div>
+          <div id="hd-unverified" class="hd-section-panel" style="display:none;">
+            <div class="hd-directory-heading"><div><h3>Unverified Accounts</h3><p>Imported students that have not claimed their school account yet.</p></div></div>
+            <p class="hd-loading-state">Loading unverified accounts…</p>
           </div>
           <div id="hd-join-requests" class="hd-section-panel" style="display:none;">
             <div class="hd-directory-heading"><div><h3>Join requests</h3><p>Review requests from people asking to join your school.</p></div></div>
@@ -139,6 +145,68 @@ const HD = {
         await this.deleteUser(email, currentUser);
       });
     });
+  },
+
+  async loadUnverifiedAccounts(currentUser) {
+    const container = document.getElementById('hd-unverified');
+    const countElement = document.getElementById('hd-unverified-count');
+    if (!container) return;
+
+    try {
+      const token = localStorage.getItem(Auth.SESSION_KEY);
+      const response = await fetch('/api/schools/roster-import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          action: 'claims',
+          schoolId: App.currentSchoolId || currentUser.school_id
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Failed to load unverified accounts.');
+      }
+      const now = Date.now();
+      const claims = (result.claims || []).filter((claim) =>
+        !claim.used_at && new Date(claim.expires_at).getTime() > now
+      );
+      if (countElement) countElement.textContent = String(claims.length);
+
+      if (!claims.length) {
+        container.innerHTML = `
+          <div class="hd-empty-state">
+            <h3>All imported accounts are verified</h3>
+            <p>There are no unused, unexpired roster claim records.</p>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="hd-directory-heading">
+          <div><h3>Unverified Accounts</h3><p>Imported students awaiting claim-code verification.</p></div>
+        </div>
+        <div class="hd-table-wrap">
+          <table class="hd-users-table">
+            <thead><tr><th>Name</th><th>Email</th><th>Student ID</th><th>Form</th><th>Expires</th><th>Status</th></tr></thead>
+            <tbody>${claims.map((claim) => `
+              <tr>
+                <td>${this.escapeHtml(claim.full_name || 'Unnamed student')}</td>
+                <td>${this.escapeHtml(claim.email || '')}</td>
+                <td>${this.escapeHtml(claim.student_id || '—')}</td>
+                <td>${this.escapeHtml(claim.form || claim.stream || '—')}</td>
+                <td>${this.escapeHtml(new Date(claim.expires_at).toLocaleString())}</td>
+                <td><span class="hd-presence"><i></i>Unverified</span></td>
+              </tr>
+            `).join('')}</tbody>
+          </table>
+        </div>`;
+    } catch (error) {
+      if (countElement) countElement.textContent = '—';
+      container.innerHTML = `<p style="color:#d64541;">${this.escapeHtml(error.message)}</p>`;
+    }
   },
 
   async loadJoinRequests(currentUser) {

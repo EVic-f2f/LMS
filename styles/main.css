@@ -4892,6 +4892,23 @@ body.lms-app .quiz-grade-cell {
   margin: 16px 0 0;
 }
 
+.roster-progress-codes {
+  max-height: 150px;
+  overflow: auto;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: var(--app-surface-subtle);
+}
+
+.roster-progress-codes div {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
 @media (max-width: 899px) {
   .roster-import-dialog {
     display: none;

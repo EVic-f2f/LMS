@@ -2028,6 +2028,18 @@ function handleRequest(req, res) {
                 return;
             }
 
+            if (action === "claims") {
+                const { data, error } = await supabase
+                    .from("roster_claim_codes")
+                    .select("id, full_name, email, student_id, form, stream, subjects, class_code, expires_at, used_at, used_by")
+                    .eq("school_id", schoolId)
+                    .order("created_at", { ascending: false })
+                    .limit(500);
+                if (error) throw error;
+                sendJson(res, 200, { success: true, claims: data || [] });
+                return;
+            }
+
             if (action === "preview") {
                 const records = parseCsvText(payload.csv);
                 const columnMap = payload.columnMap && typeof payload.columnMap === "object"
@@ -2276,7 +2288,7 @@ function handleRequest(req, res) {
                         .eq("status", "active")
                         .maybeSingle();
                     if (existingMembershipError) throw existingMembershipError;
-                    if (existingMembership || String(user.school_id || "") === String(school.id)) {
+                    if (existingMembership) {
                         sendJson(res, 200, { success: true, joined: true, alreadyMember: true, school_id: school.id });
                         return;
                     }
