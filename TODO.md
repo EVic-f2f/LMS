@@ -22,6 +22,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Move Grade Fields into Academic Structure.
 - [x] Display School ID as a read-only field across academic structure.
 - [x] Add searchable LMS documentation with anchored subcategories.
+- [x] Serve the documentation through an explicit `/Docs/` server route.
 - [x] Replace the nested Academic Structure navigation with an expandable left-navigation accordion.
 - [x] Remove reporting_periods.school_id assumptions; resolve periods through academic years.
 

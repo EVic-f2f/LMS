@@ -1095,6 +1095,20 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (pathname === "/Docs/doc.html" || pathname.startsWith("/Docs/")) {
+        const relativePath = pathname.replace(/^\/Docs\//, "");
+        const docsFile = path.resolve(rootDir, "Docs", relativePath);
+        if (!docsFile.startsWith(path.resolve(rootDir, "Docs") + path.sep)) {
+            res.writeHead(403, { "Content-Type": "text/plain" });
+            res.end("Forbidden");
+            return;
+        }
+        if (fs.existsSync(docsFile) && fs.statSync(docsFile).isFile()) {
+            sendStaticFile(res, docsFile);
+            return;
+        }
+    }
+
 
 
     if (url.pathname === "/api/auth/register") {
