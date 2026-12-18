@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS public.roster_claim_codes (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.roster_claim_codes
+    ADD COLUMN IF NOT EXISTS encrypted_code text;
+
 CREATE INDEX IF NOT EXISTS roster_claim_codes_school_status_idx
     ON public.roster_claim_codes(school_id, used_at, expires_at);
 
