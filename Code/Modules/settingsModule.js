@@ -158,6 +158,9 @@ const Settings = {
     });
     container.querySelector("#settings-save").onclick = () => this.save();
     container.querySelector("#settings-reload").onclick = () => this.load();
+    if (typeof RosterImport !== "undefined") {
+      RosterImport.attachEntry(container.querySelector(".settings-intro"), "Import student roster");
+    }
   },
 
   settingInput(label, key, value) {

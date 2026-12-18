@@ -53,6 +53,9 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Added `roster_imports`, `roster_import_rows`, and `roster_claim_codes` database tables.
 - [x] Added claim-code hashing and 7-day expiration server logic.
 - [x] Added preview, confirm, and import-history API actions.
+- [x] Added the desktop-first roster import dialog and CSV preview wizard.
+- [x] Added import entry actions to School Settings and Administration.
+- [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.
 - [ ] Run the finalized roster-import SQL in Supabase.

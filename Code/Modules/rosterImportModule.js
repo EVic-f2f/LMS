@@ -1,0 +1,446 @@
+const RosterImport = {
+  dialog: null,
+  step: 1,
+  filename: "",
+  csv: "",
+  headers: [],
+  columnMap: {},
+  preview: null,
+
+  escapeHtml(value) {
+    return String(value || "").replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[character]);
+  },
+
+  async request(action, payload = {}) {
+    const token = localStorage.getItem(Auth.SESSION_KEY);
+    const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
+    const response = await fetch("/api/schools/roster-import", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({
+        action,
+        schoolId,
+        ...payload
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.success === false) {
+      throw new Error(result.error || "Roster import request failed.");
+    }
+    return result;
+  },
+
+  createDialog() {
+    if (this.dialog) return this.dialog;
+    const dialog = document.createElement("dialog");
+    dialog.id = "roster-import-dialog";
+    dialog.className = "roster-import-dialog";
+    dialog.setAttribute("aria-labelledby", "roster-import-title");
+    dialog.innerHTML = `
+      <div class="roster-import-shell">
+        <header class="roster-import-header">
+          <div>
+            <div class="section-eyebrow">ROSTER ONBOARDING</div>
+            <h2 id="roster-import-title">Import student roster</h2>
+          </div>
+          <button type="button" class="app-secondary-button" data-roster-close>Close</button>
+        </header>
+        <nav class="roster-import-steps" aria-label="Import steps">
+          <button type="button" data-roster-step="1" class="active"><span>1</span>Upload</button>
+          <button type="button" data-roster-step="2"><span>2</span>Map columns</button>
+          <button type="button" data-roster-step="3"><span>3</span>Preview</button>
+          <button type="button" data-roster-step="4"><span>4</span>Confirm</button>
+          <button type="button" data-roster-step="5"><span>5</span>Success</button>
+        </nav>
+        <div class="roster-import-body" data-roster-body></div>
+        <footer class="roster-import-actions">
+          <p class="roster-import-status" data-roster-status aria-live="polite"></p>
+          <button type="button" class="app-secondary-button" data-roster-back hidden>Back</button>
+          <button type="button" class="app-primary-button" data-roster-next>Next</button>
+        </footer>
+      </div>
+    `;
+    document.body.appendChild(dialog);
+    dialog.querySelector("[data-roster-close]").addEventListener("click", () => dialog.close());
+    dialog.querySelector("[data-roster-back]").addEventListener("click", () => this.goToStep(Math.max(1, this.step - 1)));
+    dialog.querySelector("[data-roster-next]").addEventListener("click", () => this.next());
+    dialog.querySelectorAll("[data-roster-step]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const target = Number(button.dataset.rosterStep);
+        if (target <= this.step) this.goToStep(target);
+      });
+    });
+    this.dialog = dialog;
+    return dialog;
+  },
+
+  open() {
+    if (window.innerWidth < 900) {
+      AppDialogs.alert("Roster imports are desktop-only. Open VIC Systems on a wider desktop window.", {
+        title: "Desktop required"
+      });
+      return;
+    }
+    this.step = 1;
+    this.filename = "";
+    this.csv = "";
+    this.headers = [];
+    this.columnMap = {};
+    this.preview = null;
+    const dialog = this.createDialog();
+    this.goToStep(1);
+    dialog.showModal();
+  },
+
+  setStatus(message, isError = false) {
+    const status = this.dialog?.querySelector("[data-roster-status]");
+    if (!status) return;
+    status.textContent = message || "";
+    status.classList.toggle("is-error", isError);
+  },
+
+  getCanonicalHeaders() {
+    return [
+      ["full_name", "Full name"],
+      ["email", "Email"],
+      ["student_id", "Student ID"],
+      ["form", "Form"],
+      ["stream", "Stream"],
+      ["subjects", "Subjects"],
+      ["class_code", "Class code"],
+      ["phone", "Phone"],
+      ["preferred_name", "Preferred name"]
+    ];
+  },
+
+  normalizeHeader(header) {
+    return String(header || "")
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+  },
+
+  parseHeaders(csv) {
+    const firstLine = String(csv || "").split(/\r?\n/)[0] || "";
+    if (!firstLine) return [];
+    const values = [];
+    let value = "";
+    let quoted = false;
+    for (let index = 0; index < firstLine.length; index += 1) {
+      const character = firstLine[index];
+      if (character === "\"") {
+        if (quoted && firstLine[index + 1] === "\"") {
+          value += "\"";
+          index += 1;
+        } else {
+          quoted = !quoted;
+        }
+      } else if (character === "," && !quoted) {
+        values.push(value);
+        value = "";
+      } else {
+        value += character;
+      }
+    }
+    values.push(value);
+    return values.map((header) => String(header).trim()).filter(Boolean);
+  },
+
+  goToStep(step) {
+    this.step = step;
+    this.dialog.querySelectorAll("[data-roster-step]").forEach((button) => {
+      const buttonStep = Number(button.dataset.rosterStep);
+      button.classList.toggle("active", buttonStep === step);
+      button.classList.toggle("complete", buttonStep < step);
+    });
+    const back = this.dialog.querySelector("[data-roster-back]");
+    const next = this.dialog.querySelector("[data-roster-next]");
+    back.hidden = step === 1 || step === 5;
+    next.hidden = step === 5;
+    next.textContent = step === 4 ? "Import roster" : "Next";
+    this.setStatus("");
+
+    if (step === 1) this.renderUpload();
+    if (step === 2) this.renderColumnMapping();
+    if (step === 3) this.renderPreview();
+    if (step === 4) this.renderConfirm();
+    if (step === 5) this.renderSuccess();
+  },
+
+  renderUpload() {
+    const body = this.dialog.querySelector("[data-roster-body]");
+    body.innerHTML = `
+      <section class="roster-import-page">
+        <div class="roster-import-heading">
+          <div><div class="section-eyebrow">STEP 1</div><h3>Upload roster CSV</h3></div>
+          <span class="roster-import-required">Desktop upload</span>
+        </div>
+        <label class="roster-import-drop">
+          <input type="file" accept=".csv,text/csv" data-roster-file>
+          <strong>Choose CSV file</strong>
+          <span>Maximum 2 MB · comma-separated values</span>
+        </label>
+        ${this.filename ? `<p class="roster-import-file">Selected: <strong>${this.escapeHtml(this.filename)}</strong></p>` : ""}
+      </section>
+    `;
+    body.querySelector("[data-roster-file]").addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        this.setStatus("CSV files must be 2 MB or smaller.", true);
+        return;
+      }
+      this.filename = file.name;
+      this.csv = await file.text();
+      this.headers = this.parseHeaders(this.csv);
+      this.columnMap = {};
+      body.querySelector(".roster-import-file")?.remove();
+      const fileLabel = body.querySelector(".roster-import-file");
+      if (!fileLabel) body.querySelector(".roster-import-page").insertAdjacentHTML("beforeend", `<p class="roster-import-file">Selected: <strong>${this.escapeHtml(this.filename)}</strong></p>`);
+      this.setStatus(`${this.headers.length} columns detected.`);
+    });
+  },
+
+  renderColumnMapping() {
+    const body = this.dialog.querySelector("[data-roster-body]");
+    const canonical = this.getCanonicalHeaders();
+    const options = ['<option value="">Not mapped</option>', ...this.headers.map((header) =>
+      `<option value="${this.escapeHtml(header)}">${this.escapeHtml(header)}</option>`
+    )].join("");
+    body.innerHTML = `
+      <section class="roster-import-page">
+        <div class="roster-import-heading">
+          <div><div class="section-eyebrow">STEP 2</div><h3>Map CSV columns</h3></div>
+        </div>
+        <div class="roster-import-mapping">
+          ${canonical.map(([key, label]) => `
+            <label>
+              <span>${this.escapeHtml(label)}</span>
+              <select data-roster-map="${key}">
+                ${options}
+              </select>
+            </label>
+          `).join("")}
+        </div>
+      </section>
+    `;
+    canonical.forEach(([key, label]) => {
+      const select = body.querySelector(`[data-roster-map="${key}"]`);
+      const normalizedLabel = this.normalizeHeader(label);
+      const exact = this.headers.find((header) => this.normalizeHeader(header) === normalizedLabel);
+      if (exact) {
+        select.value = exact;
+        this.columnMap[key] = this.normalizeHeader(exact);
+      }
+      select.addEventListener("change", () => {
+        if (select.value) this.columnMap[key] = this.normalizeHeader(select.value);
+        else delete this.columnMap[key];
+      });
+    });
+  },
+
+  async next() {
+    if (this.step === 1) {
+      if (!this.csv) {
+        this.setStatus("Choose a CSV file first.", true);
+        return;
+      }
+      this.goToStep(2);
+      return;
+    }
+    if (this.step === 2) {
+      if (!this.columnMap.full_name || !this.columnMap.email) {
+        this.setStatus("Map both Full name and Email before continuing.", true);
+        return;
+      }
+      await this.loadPreview();
+      return;
+    }
+    if (this.step === 3) {
+      this.goToStep(4);
+      return;
+    }
+    if (this.step === 4) await this.confirmImport();
+  },
+
+  async loadPreview() {
+    const next = this.dialog.querySelector("[data-roster-next]");
+    next.disabled = true;
+    this.setStatus("Validating roster...");
+    try {
+      this.preview = await this.request("preview", {
+        csv: this.csv,
+        filename: this.filename,
+        columnMap: this.columnMap
+      });
+      this.goToStep(3);
+    } catch (error) {
+      this.setStatus(error.message, true);
+    } finally {
+      next.disabled = false;
+    }
+  },
+
+  renderPreview() {
+    const body = this.dialog.querySelector("[data-roster-body]");
+    const rows = this.preview?.rows || [];
+    body.innerHTML = `
+      <section class="roster-import-page">
+        <div class="roster-import-heading">
+          <div><div class="section-eyebrow">STEP 3</div><h3>Preview and resolve rows</h3></div>
+          <div class="roster-import-summary">
+            <span>${this.preview.summary.accepted} accepted</span>
+            <span>${this.preview.summary.duplicates} duplicates</span>
+            <span>${this.preview.summary.rejected} rejected</span>
+          </div>
+        </div>
+        <div class="roster-import-table-wrap">
+          <table class="roster-import-table">
+            <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Form</th><th>Subjects</th><th>Status</th><th>Duplicate</th></tr></thead>
+            <tbody>
+              ${rows.map((row, index) => `
+                <tr data-roster-row="${index}">
+                  <td>${row.rowNumber}</td>
+                  <td><input data-roster-field="full_name" value="${this.escapeHtml(row.normalized.full_name)}"></td>
+                  <td><input data-roster-field="email" value="${this.escapeHtml(row.normalized.email)}"></td>
+                  <td><input data-roster-field="form" value="${this.escapeHtml(row.normalized.form)}"></td>
+                  <td><input data-roster-field="subjects" value="${this.escapeHtml(row.normalized.subjects.join(", "))}"></td>
+                  <td>
+                    ${row.errors.length
+                      ? `<span class="roster-import-error">${this.escapeHtml(row.errors.join(" "))}</span>`
+                      : row.warnings.length
+                        ? `<span class="roster-import-warning">${this.escapeHtml(row.warnings.join(" "))}</span>`
+                        : `<span class="roster-import-ready">Ready</span>`}
+                  </td>
+                  <td>
+                    ${row.duplicate
+                      ? `<select data-roster-duplicate><option value="skip">Skip</option><option value="replace">Generate replacement claim</option></select>`
+                      : "—"}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+    body.querySelectorAll("[data-roster-row]").forEach((tr) => {
+      const index = Number(tr.dataset.rosterRow);
+      tr.querySelectorAll("[data-roster-field]").forEach((input) => {
+        input.addEventListener("input", () => {
+          const key = input.dataset.rosterField;
+          if (key === "subjects") rows[index].normalized.subjects = input.value.split(",").map((value) => value.trim()).filter(Boolean);
+          else rows[index].normalized[key] = input.value.trim();
+          const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rows[index].normalized.email);
+          rows[index].errors = [];
+          if (!rows[index].normalized.full_name) rows[index].errors.push("Full name is required.");
+          if (!emailValid) rows[index].errors.push("A valid email is required.");
+          rows[index].status = rows[index].errors.length ? "rejected" : rows[index].duplicate ? "duplicate" : "accepted";
+        });
+      });
+    });
+  },
+
+  renderConfirm() {
+    const body = this.dialog.querySelector("[data-roster-body]");
+    const rows = this.preview?.rows || [];
+    const accepted = rows.filter((row) => row.status === "accepted").length;
+    const duplicates = rows.filter((row) => row.status === "duplicate").length;
+    const rejected = rows.filter((row) => row.status === "rejected").length;
+    body.innerHTML = `
+      <section class="roster-import-page roster-import-confirm">
+        <div><div class="section-eyebrow">STEP 4</div><h3>Confirm import</h3></div>
+        <p>Review the resolved roster before creating claim codes.</p>
+        <div class="roster-import-confirm-grid">
+          <article><strong>${accepted}</strong><span>Accounts to claim</span></article>
+          <article><strong>${duplicates}</strong><span>Duplicate decisions</span></article>
+          <article><strong>${rejected}</strong><span>Rows skipped</span></article>
+        </div>
+      </section>
+    `;
+  },
+
+  async confirmImport() {
+    const next = this.dialog.querySelector("[data-roster-next]");
+    next.disabled = true;
+    this.setStatus("Creating claim codes...");
+    try {
+      const rows = (this.preview?.rows || []).map((row) => {
+        const tr = this.dialog.querySelector(`[data-roster-row="${this.preview.rows.indexOf(row)}"]`);
+        const duplicateDecision = tr?.querySelector("[data-roster-duplicate]")?.value || "skip";
+        return {
+          ...row,
+          duplicateDecision
+        };
+      });
+      const result = await this.request("confirm", {
+        filename: this.filename,
+        rows
+      });
+      this.previewResult = result;
+      this.goToStep(5);
+    } catch (error) {
+      this.setStatus(error.message, true);
+    } finally {
+      next.disabled = false;
+    }
+  },
+
+  renderSuccess() {
+    const body = this.dialog.querySelector("[data-roster-body]");
+    const result = this.previewResult || {};
+    const claims = result.claims || [];
+    body.innerHTML = `
+      <section class="roster-import-page">
+        <div class="roster-import-success">
+          <span class="roster-import-success-icon">✓</span>
+          <div><div class="section-eyebrow">STEP 5</div><h3>Roster import complete</h3></div>
+        </div>
+        <div class="roster-import-confirm-grid">
+          <article><strong>${result.summary?.accepted || 0}</strong><span>Accepted</span></article>
+          <article><strong>${result.summary?.rejected || 0}</strong><span>Rejected</span></article>
+          <article><strong>${result.summary?.claimsCreated || 0}</strong><span>Claim codes</span></article>
+        </div>
+        ${claims.length ? `
+          <div class="roster-import-table-wrap">
+            <table class="roster-import-table">
+              <thead><tr><th>Name</th><th>Email</th><th>Claim code</th><th>Expires</th></tr></thead>
+              <tbody>${claims.map((claim) => `
+                <tr>
+                  <td>${this.escapeHtml(claim.fullName)}</td>
+                  <td>${this.escapeHtml(claim.email)}</td>
+                  <td><code>${this.escapeHtml(claim.code)}</code></td>
+                  <td>${this.escapeHtml(new Date(claim.expiresAt).toLocaleDateString())}</td>
+                </tr>
+              `).join("")}</tbody>
+            </table>
+          </div>
+        ` : ""}
+      </section>
+    `;
+  },
+
+  attachEntry(container, label = "CSV Roster Import") {
+    if (!container) return;
+    const existing = container.querySelector("[data-roster-import-entry]");
+    if (existing) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "app-secondary-button";
+    button.dataset.rosterImportEntry = "true";
+    button.textContent = label;
+    button.addEventListener("click", () => this.open());
+    container.appendChild(button);
+  }
+};
