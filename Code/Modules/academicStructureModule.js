@@ -57,20 +57,21 @@ const AcademicStructure = {
     ];
     container.innerHTML = `
       <div class="academic-layout">
-        <div class="academic-section-picker">
-          <label for="academic-section-select"><span>Academic section</span>
-            <select id="academic-section-select" data-academic-select>
-              ${tabs.map(([key, label]) => `<option value="${key}" ${this.activeTab === key ? "selected" : ""}>${this.escapeHtml(label)}</option>`).join("")}
-            </select>
-          </label>
-        </div>
         <section class="academic-content" data-academic-content></section>
       </div>
     `;
-    container.querySelector("[data-academic-select]").addEventListener("change", (event) => {
-      this.activeTab = event.target.value;
-      this.renderPanel(container.querySelector("[data-academic-content]"));
-    });
+    const settingsPanel = container.closest('[data-settings-panel="academic"]');
+    const dropdown = document.querySelector('[data-academic-settings-dropdown]');
+    if (dropdown) {
+      dropdown.hidden = false;
+      dropdown.innerHTML = tabs.map(([key, label]) =>
+        `<option value="${key}" ${this.activeTab === key ? "selected" : ""}>${this.escapeHtml(label)}</option>`
+      ).join("");
+      dropdown.onchange = (event) => {
+        this.activeTab = event.target.value;
+        this.renderPanel(container.querySelector("[data-academic-content]"));
+      };
+    }
     this.renderPanel(container.querySelector("[data-academic-content]"));
   },
 

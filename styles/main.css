@@ -4993,6 +4993,30 @@ body.lms-app .quiz-grade-cell {
   border-bottom: 0;
 }
 
+.settings-academic-picker {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-bottom: 1px solid var(--app-line);
+  background: var(--app-surface-subtle);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.settings-academic-picker[hidden] {
+  display: none;
+}
+
+.settings-academic-picker select {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
 .settings-form {
   grid-column: 2;
   min-width: 0;
@@ -5007,28 +5031,6 @@ body.lms-app .quiz-grade-cell {
   background: var(--app-surface);
 }
 
-.academic-section-picker {
-  display: flex;
-  justify-content: flex-end;
-  padding: 14px 24px 0;
-}
-
-.academic-section-picker label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 700;
-}
-
-.academic-section-picker select {
-  min-width: 220px;
-  min-height: 40px;
-  padding: 8px 34px 8px 10px;
-  border: 1px solid var(--app-line);
-  border-radius: 8px;
-  background: var(--app-surface);
-  color: var(--app-ink);
-}
 
 .academic-content {
   min-width: 0;
@@ -5116,16 +5118,6 @@ body.lms-app .quiz-grade-cell {
   }
   .settings-tabs {
     position: static;
-  }
-  .academic-section-picker {
-    justify-content: stretch;
-  }
-  .academic-section-picker label {
-    width: 100%;
-  }
-  .academic-section-picker select {
-    flex: 1;
-    min-width: 0;
   }
 }
 

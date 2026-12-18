@@ -96,6 +96,10 @@ const Settings = {
         <nav class="settings-tabs" aria-label="Settings sections">
           <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
           <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
+          <label class="settings-academic-picker" data-academic-picker hidden>
+            <span>Section</span>
+            <select data-academic-settings-dropdown aria-label="Academic structure section"></select>
+          </label>
           <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API</button>
         </nav>
         <form id="settings-form" class="settings-form">
@@ -135,6 +139,8 @@ const Settings = {
         tab.classList.add("active");
           this.activeTab = tab.dataset.settingsTab;
           container.querySelector(`[data-settings-panel="${tab.dataset.settingsTab}"]`)?.classList.add("active");
+          const academicPicker = container.querySelector("[data-academic-picker]");
+          if (academicPicker) academicPicker.hidden = tab.dataset.settingsTab !== "academic";
       });
     });
     container.querySelectorAll("[data-theme-key]").forEach((colorInput) => {
@@ -157,6 +163,8 @@ const Settings = {
     if (academicContent && typeof AcademicStructure !== "undefined") {
       AcademicStructure.load(academicContent);
     }
+    const academicPicker = container.querySelector("[data-academic-picker]");
+    if (academicPicker) academicPicker.hidden = this.activeTab !== "academic";
     if (typeof RosterImport !== "undefined") {
       RosterImport.attachEntry(container.querySelector(".settings-intro"), "Import student roster");
     }
