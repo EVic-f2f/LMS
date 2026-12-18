@@ -17,6 +17,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Add grade bucket editing.
 - [ ] Add complete grade-weight rule editing.
 - [ ] Run the academic structure SQL migration in Supabase.
+- [x] Prioritize dropdown controls for academic statuses and linked IDs.
 - [x] Merge School Info and School Theme into Edit School.
 - [x] Move Grade Fields into Academic Structure.
 - [x] Display School ID as a read-only field across academic structure.
@@ -26,7 +27,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [ ] Add configurable academic years.
 - [ ] Add reporting periods and term dates.
 - [ ] Add Jamaican form streams, including 1B–2C.
-- [ ] Add subject pools for 3rd–6th Form.
+- [ ] Add subject pools for 3rd–6th Form(configerable).
 - [ ] Add an official school subject catalog.
 - [ ] Separate school configuration from legacy `config_json` defaults.
 - [ ] Define the effective grade structure used by reports.

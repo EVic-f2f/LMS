@@ -191,6 +191,50 @@ const AcademicStructure = {
           if (field === "school_id") {
             return `<td><input type="text" data-academic-field="school_id" value="${this.escapeHtml(value || this.data.schoolId)}" aria-label="School ID" readonly></td>`;
           }
+          if (field === "status") {
+            const options = this.activeTab === "academic-years"
+              ? ["draft", "active", "archived"]
+              : ["draft", "open", "closed", "archived"];
+            return `<td><select data-academic-field="status">${["", ...options].map((option) =>
+              `<option value="${option}" ${String(value || "") === option ? "selected" : ""}>${option ? this.escapeHtml(option.replace(/^\w/, (character) => character.toUpperCase())) : "Choose status"}</option>`
+            ).join("")}</select></td>`;
+          }
+          if (field === "academic_year_id") {
+            const years = Array.isArray(this.data.academicYears) ? this.data.academicYears : [];
+            return `<td><select data-academic-field="academic_year_id"><option value="">Choose academic year</option>${years.map((year) =>
+              `<option value="${this.escapeHtml(year.id)}" ${String(value || "") === String(year.id) ? "selected" : ""}>${this.escapeHtml(year.name || year.id)}</option>`
+            ).join("")}</select></td>`;
+          }
+          if (field === "level_id") {
+            const levels = Array.isArray(this.data.levels) ? this.data.levels : [];
+            return `<td><select data-academic-field="level_id"><option value="">Choose level</option>${levels.map((level) =>
+              `<option value="${this.escapeHtml(level.id)}" ${String(value || "") === String(level.id) ? "selected" : ""}>${this.escapeHtml(level.name || level.id)}</option>`
+            ).join("")}</select></td>`;
+          }
+          if (field === "subject_id") {
+            const subjects = Array.isArray(this.data.subjects) ? this.data.subjects : [];
+            return `<td><select data-academic-field="subject_id"><option value="">Choose subject</option>${subjects.map((subject) =>
+              `<option value="${this.escapeHtml(subject.id)}" ${String(value || "") === String(subject.id) ? "selected" : ""}>${this.escapeHtml(subject.name || subject.code || subject.id)}</option>`
+            ).join("")}</select></td>`;
+          }
+          if (field === "grouping_mode") {
+            const options = ["default", "mixed", "separate"];
+            return `<td><select data-academic-field="grouping_mode">${["", ...options].map((option) =>
+              `<option value="${option}" ${String(value || "") === option ? "selected" : ""}>${option || "Choose grouping"}</option>`
+            ).join("")}</select></td>`;
+          }
+          if (field === "requirement") {
+            const options = ["required", "optional", "core", "elective"];
+            return `<td><select data-academic-field="requirement">${["", ...options].map((option) =>
+              `<option value="${option}" ${String(value || "") === option ? "selected" : ""}>${option ? this.escapeHtml(option.replace(/^\w/, (character) => character.toUpperCase())) : "Choose requirement"}</option>`
+            ).join("")}</select></td>`;
+          }
+          if (field === "period_end_boundary") {
+            const options = ["exclusive", "inclusive"];
+            return `<td><select data-academic-field="period_end_boundary">${["", ...options].map((option) =>
+              `<option value="${option}" ${String(value || "") === option ? "selected" : ""}>${option || "Choose boundary"}</option>`
+            ).join("")}</select></td>`;
+          }
           if (typeof value === "boolean" || ["active","allow_overlapping_periods"].includes(field)) {
             return `<td><select data-academic-field="${field}"><option value="true" ${value === true ? "selected" : ""}>Yes</option><option value="false" ${value !== true ? "selected" : ""}>No</option></select></td>`;
           }
