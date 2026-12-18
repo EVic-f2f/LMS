@@ -1524,6 +1524,40 @@ body.lms-app .sidebar button .btn-text {
   font-size: 0.82rem;
 }
 
+body.lms-app .sidebar .docs-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  color: #f4f4f4;
+  text-decoration: none;
+}
+
+body.lms-app .sidebar .docs-nav-link .nav-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+body.lms-app .sidebar .docs-nav-link .btn-text {
+  color: #f4f4f4;
+  font-size: 0.82rem;
+}
+
+body.lms-app .sidebar .docs-nav-link:hover,
+body.lms-app .sidebar .docs-nav-link.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+body.lms-app .sidebar .docs-nav-link .icon-info::before {
+  width: 20px;
+  height: 20px;
+  background-color: currentColor;
+}
+
 body.lms-app .sidebar a.tablinks {
   display: flex;
   min-height: 40px;
