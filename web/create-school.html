@@ -109,11 +109,15 @@
         if (!form) return;
 
         setMessage('');
+        const submitButton = form.querySelector('button[type="submit"]');
+        if (submitButton?.disabled) return;
+        if (submitButton) submitButton.disabled = true;
 
         const currentUser = JSON.parse(localStorage.getItem('lmsCurrentUser') || 'null');
         const sessionToken = localStorage.getItem('lmsSessionToken');
         if (!currentUser?.email || !sessionToken) {
           setMessage('You must be signed in to create a school.', true);
+          if (submitButton) submitButton.disabled = false;
           return;
         }
 
@@ -122,6 +126,7 @@
         const schoolName = String(fd.get('schoolName') || '').trim();
         if (!schoolName) {
           setMessage('School name is required.', true);
+          if (submitButton) submitButton.disabled = false;
           return;
         }
 
@@ -172,6 +177,7 @@
           else window.location.href = 'vic-home.html';
         } catch (err) {
           setMessage(err?.message || 'Failed to create school', true);
+          if (submitButton) submitButton.disabled = false;
         }
       });
     })();

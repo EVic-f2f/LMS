@@ -2196,10 +2196,22 @@ function handleRequest(req, res) {
         readJsonBody(req)
             .then(async (payload) => {
                 const user = await getAuthenticatedUser(req);
-                const schoolName = String(payload.schoolName || "").trim();
+                const schoolName = String(payload.schoolName || "").trim().replace(/\s+/g, " ");
                 if (!schoolName) throw httpError("School name is required.", 400);
                 const membershipRole = getSchoolMembershipRole(user.status);
                 if (!membershipRole) throw httpError("Guest accounts cannot create or join a school.", 403);
+
+                const { data: existingSchools, error: duplicateLookupError } = await supabase
+                    .from("schools")
+                    .select("id, name")
+                    .ilike("name", schoolName);
+                if (duplicateLookupError) throw duplicateLookupError;
+                const duplicate = (existingSchools || []).find((school) =>
+                    String(school.name || "").trim().replace(/\s+/g, " ").toLowerCase() === schoolName.toLowerCase()
+                );
+                if (duplicate) {
+                    throw httpError("A school with this name already exists.", 409);
+                }
 
                 const { data: school, error: createError } = await supabase
                     .from("schools")
