@@ -71,6 +71,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Backfilled 1,000 existing unencrypted claim records with encrypted revealable values.
 - [x] Query Unverified Accounts across every active school membership for School Administrators.
 - [x] Require claim verification before an imported email joins a school.
+- [x] Improve claim reveal session-authentication errors.
 - [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.

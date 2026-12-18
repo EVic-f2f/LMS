@@ -232,7 +232,10 @@ const HD = {
               button.textContent = "Reveal";
             };
           } catch (error) {
-            AppDialogs.alert(error.message, { title: "Could not reveal claim code", danger: true });
+            const message = /sign in|invalid sign-in|sign-in session|authenticate/i.test(error.message)
+              ? "Your session could not be verified. Sign out, sign back in, and try Reveal again."
+              : error.message;
+            AppDialogs.alert(message, { title: "Could not reveal claim code", danger: true });
           }
         });
       });
