@@ -17,6 +17,10 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Add grade bucket editing.
 - [ ] Add complete grade-weight rule editing.
 - [ ] Run the academic structure SQL migration in Supabase.
+- [x] Merge School Info and School Theme into Edit School.
+- [x] Move Grade Fields into Academic Structure.
+- [x] Display School ID as a read-only field across academic structure.
+- [x] Remove reporting_periods.school_id assumptions; resolve periods through academic years.
 
 - [ ] Add configurable academic years.
 - [ ] Add reporting periods and term dates.

@@ -2344,12 +2344,28 @@ function handleRequest(req, res) {
                         query = query.eq("school_id", schoolId).order("created_at", { ascending: false }).limit(500);
                     } else if (table === "school_academic_settings") {
                         query = query.eq("school_id", schoolId).maybeSingle();
+                    } else if (table === "reporting_periods") {
+                        const { data: yearRows, error: yearError } = await supabase
+                            .from("academic_years")
+                            .select("id")
+                            .eq("school_id", schoolId);
+                        if (yearError) throw yearError;
+                        const yearIds = (yearRows || []).map((row) => row.id);
+                        query = yearIds.length
+                            ? query.in("academic_year_id", yearIds)
+                            : query.eq("academic_year_id", "00000000-0000-0000-0000-000000000000");
                     } else {
                         query = query.eq("school_id", schoolId);
                     }
                     const { data, error } = await query;
                     if (error) throw error;
-                    structure[key] = table === "school_academic_settings" ? (data || {}) : (data || []);
+                    if (table === "school_academic_settings") {
+                        structure[key] = data ? { ...data, school_id: schoolId } : { school_id: schoolId };
+                    } else {
+                        structure[key] = (data || []).map((row) =>
+                            row.school_id ? row : { ...row, school_id: schoolId }
+                        );
+                    }
                 }
                 sendJson(res, 200, { success: true, structure });
                 return;
@@ -2366,8 +2382,25 @@ function handleRequest(req, res) {
                 settings: "school_academic_settings"
             };
             for (const [key, table] of Object.entries(tableConfig)) {
+                if (key === "settings" && structure[key] && typeof structure[key] === "object") {
+                    const settingsRow = { ...structure[key], school_id: schoolId };
+                    const { error } = await supabase
+                        .from(table)
+                        .upsert(settingsRow, { onConflict: "school_id" });
+                    if (error) throw error;
+                    continue;
+                }
                 if (!Array.isArray(structure[key])) continue;
-                const rows = structure[key].map((row) => ({ ...row, school_id: schoolId }));
+                let rows = structure[key];
+                if (table === "reporting_periods") {
+                    rows = rows.map((row) => {
+                        const sanitized = { ...row };
+                        delete sanitized.school_id;
+                        return sanitized;
+                    });
+                } else {
+                    rows = rows.map((row) => ({ ...row, school_id: schoolId }));
+                }
                 if (rows.length) {
                     const { error } = await supabase.from(table).upsert(rows);
                     if (error) throw error;

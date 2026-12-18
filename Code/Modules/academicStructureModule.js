@@ -1,6 +1,8 @@
 const AcademicStructure = {
   activeTab: "academic-years",
   data: {
+    schoolId: null,
+    gradeFields: [],
     academicYears: [],
     reportingPeriods: [],
     forms: [],
@@ -33,6 +35,10 @@ const AcademicStructure = {
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || "Could not load academic structure.");
       this.data = result.structure || this.data;
+      this.data.schoolId = schoolId;
+      this.data.gradeFields = Array.isArray(window.Settings?.config?.gradeFields)
+        ? window.Settings.config.gradeFields
+        : [];
       this.render(container);
     } catch (error) {
       container.innerHTML = `<p style="color:#b42318;">${this.escapeHtml(error.message)}</p>`;
@@ -46,6 +52,7 @@ const AcademicStructure = {
       ["levels", "Levels & Streams"],
       ["subjects", "Subject Catalog"],
       ["rules", "Subject Rules"],
+      ["grade-fields", "Grade Fields"],
       ["settings", "Academic Settings"]
     ];
     container.innerHTML = `
@@ -79,6 +86,7 @@ const AcademicStructure = {
       "levels": "Levels & Streams",
       "subjects": "Subject Catalog",
       "rules": "Subject Rules",
+      "grade-fields": "Grade Fields",
       "settings": "Academic Settings"
     }[this.activeTab];
     const keyMap = {
@@ -87,6 +95,7 @@ const AcademicStructure = {
       "levels": "levels",
       "subjects": "subjects",
       "rules": "levelSubjectRules",
+      "grade-fields": "gradeFields",
       "settings": "settings"
     };
     const key = keyMap[this.activeTab];
@@ -95,16 +104,34 @@ const AcademicStructure = {
       ? (rawRows && typeof rawRows === "object" && !Array.isArray(rawRows) ? [rawRows] : [])
       : (Array.isArray(rawRows) ? rawRows : []);
     const fields = this.activeTab === "academic-years"
-      ? [["name","Year name"],["calendar_template","Calendar template"],["start_date","Start"],["end_date","End"],["status","Status"]]
+      ? [["school_id","School ID"],["name","Year name"],["calendar_template","Calendar template"],["start_date","Start"],["end_date","End"],["status","Status"]]
       : this.activeTab === "reporting-periods"
-        ? [["name","Period"],["academic_year_id","Academic year ID"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
+        ? [["school_id","School ID"],["name","Period"],["academic_year_id","Academic year ID"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
         : this.activeTab === "levels"
-          ? [["name","Level name"],["sort_order","Sort order"],["grouping_mode","Grouping mode"],["active","Active"]]
+          ? [["school_id","School ID"],["name","Level name"],["sort_order","Sort order"],["grouping_mode","Grouping mode"],["active","Active"]]
           : this.activeTab === "subjects"
-            ? [["code","Code"],["name","Subject"],["short_label","Short label"],["active","Active"]]
+            ? [["school_id","School ID"],["code","Code"],["name","Subject"],["short_label","Short label"],["active","Active"]]
             : this.activeTab === "rules"
-              ? [["level_id","Level ID"],["subject_id","Subject ID"],["requirement","Requirement"],["sort_order","Sort order"],["minimum_average","Minimum average"]]
-              : [["time_zone","Time zone"],["default_section_capacity","Default capacity"],["allow_overlapping_periods","Allow overlapping"],["period_end_boundary","End boundary"]];
+              ? [["school_id","School ID"],["level_id","Level ID"],["subject_id","Subject ID"],["requirement","Requirement"],["sort_order","Sort order"],["minimum_average","Minimum average"]]
+              : this.activeTab === "settings"
+                ? [["school_id","School ID"],["time_zone","Time zone"],["default_section_capacity","Default capacity"],["allow_overlapping_periods","Allow overlapping"],["period_end_boundary","End boundary"]]
+                : [["school_id","School ID"]];
+    if (this.activeTab === "grade-fields") {
+      container.innerHTML = `
+        <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Grade Fields</h3></div></div>
+        <div class="academic-editor">
+          <label class="academic-grade-fields-label">
+            <span>Grade fields</span>
+            <textarea class="settings-input" rows="10" data-academic-grade-fields>${this.escapeHtml((this.data.gradeFields || []).join("\n"))}</textarea>
+          </label>
+          <div class="academic-editor-actions">
+            <button type="button" class="app-primary-button" data-academic-save-grade-fields>Save grade fields</button>
+          </div>
+        </div>
+      `;
+      container.querySelector("[data-academic-save-grade-fields]").addEventListener("click", () => this.saveGradeFields(container));
+      return;
+    }
     container.innerHTML = `
       <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>${label}</h3></div></div>
       <div class="academic-editor">
@@ -133,11 +160,44 @@ const AcademicStructure = {
     container.querySelector("[data-academic-save]").addEventListener("click", () => this.save(container, key, fields));
   },
 
+  async saveGradeFields(container) {
+    const textarea = container.querySelector("[data-academic-grade-fields]");
+    const gradeFields = textarea.value.split(/\r?\n/).map((field) => field.trim()).filter(Boolean);
+    const token = localStorage.getItem(Auth.SESSION_KEY);
+    const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
+    const currentConfig = typeof Settings !== "undefined" && Settings.config
+      ? Settings.config
+      : {};
+    try {
+      const response = await fetch("/api/schools/update-config", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          schoolId,
+          config_json: { ...currentConfig, gradeFields }
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.error || "Could not save grade fields.");
+      this.data.gradeFields = gradeFields;
+      if (typeof Settings !== "undefined") Settings.config = { ...Settings.config, gradeFields };
+      await AppDialogs.alert("Grade fields saved.", { title: "Academic structure" });
+    } catch (error) {
+      await AppDialogs.alert(error.message, { title: "Could not save grade fields", danger: true });
+    }
+  },
+
   renderRow(fields, row, index) {
     return `
       <tr data-academic-row="${index}">
         ${fields.map(([field, label]) => {
           const value = row[field];
+          if (field === "school_id") {
+            return `<td><input type="text" data-academic-field="school_id" value="${this.escapeHtml(value || this.data.schoolId)}" aria-label="School ID" readonly></td>`;
+          }
           if (typeof value === "boolean" || ["active","allow_overlapping_periods"].includes(field)) {
             return `<td><select data-academic-field="${field}"><option value="true" ${value === true ? "selected" : ""}>Yes</option><option value="false" ${value !== true ? "selected" : ""}>No</option></select></td>`;
           }

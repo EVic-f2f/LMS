@@ -8,7 +8,7 @@ const ThemeColorUtils = typeof module !== "undefined" && module.exports
 
 const Settings = {
   config: {},
-  activeTab: "info",
+  activeTab: "edit",
 
   async load() {
     try {
@@ -94,22 +94,16 @@ const Settings = {
           <p>Manage your school's identity, colors, grade fields, and API connection.</p>
         </div>
         <nav class="settings-tabs" aria-label="Settings sections">
-          <button type="button" class="settings-tab ${this.activeTab === "info" ? "active" : ""}" data-settings-tab="info">School info</button>
+          <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
           <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
-          <button type="button" class="settings-tab ${this.activeTab === "theme" ? "active" : ""}" data-settings-tab="theme">Theme</button>
-          <button type="button" class="settings-tab ${this.activeTab === "fields" ? "active" : ""}" data-settings-tab="fields">Grade fields</button>
           <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API</button>
         </nav>
         <form id="settings-form" class="settings-form">
-          <section class="settings-panel ${this.activeTab === "info" ? "active" : ""}" data-settings-panel="info">
-            <div class="settings-panel-heading"><h3>School information</h3><p>These details appear across your school workspace.</p></div>
+          <section class="settings-panel ${this.activeTab === "edit" ? "active" : ""}" data-settings-panel="edit">
+            <div class="settings-panel-heading"><h3>Edit School</h3><p>Update school information and visual theme in one place.</p></div>
+            <label class="settings-field"><span>School ID</span><input class="settings-input" type="text" value="${this.escapeHtml(App.currentSchoolId || config.schoolId || "")}" readonly></label>
             ${this.settingInput("School Name", "schoolName", config.schoolName || "")}
             ${this.settingInput("Location", "location", config.location || "")}
-          </section>
-          <section class="settings-panel ${this.activeTab === "academic" ? "active" : ""}" data-settings-panel="academic">
-            <div id="academic-structure-content"></div>
-          </section>
-          <section class="settings-panel ${this.activeTab === "theme" ? "active" : ""}" data-settings-panel="theme">
             <div class="settings-panel-heading"><h3>School theme</h3>
             <p class="settings-help">These colors apply to this school's LMS.</p>
             </div>
@@ -117,11 +111,8 @@ const Settings = {
               ${["primary", "secondary", "accent", "success", "warning", "background", "text"].map((key) => this.settingColor(key, theme[key] || "")).join("")}
             </div>
           </section>
-          <section class="settings-panel ${this.activeTab === "fields" ? "active" : ""}" data-settings-panel="fields">
-            <div class="settings-panel-heading"><h3>Grade fields</h3>
-            <p class="settings-help">Use one field per line.</p>
-            </div>
-            <textarea class="settings-input settings-fields-input" data-setting-key="gradeFields" rows="8">${this.escapeHtml(fields.join("\n"))}</textarea>
+          <section class="settings-panel ${this.activeTab === "academic" ? "active" : ""}" data-settings-panel="academic">
+            <div id="academic-structure-content"></div>
           </section>
           <section class="settings-panel ${this.activeTab === "apis" ? "active" : ""}" data-settings-panel="apis">
             <div class="settings-panel-heading"><h3>API connection</h3><p>Configure the endpoint used by connected school services.</p></div>
