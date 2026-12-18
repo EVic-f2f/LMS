@@ -24,8 +24,14 @@ fs.mkdirSync(filesFolder, { recursive: true });
 
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_PUBLISHABLE_KEY =
+    process.env.SUPABASE_PUBLISHABLE_KEY
+    || process.env.SUPABASE_ANON_KEY
+    || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const SUPABASE_SECRET_KEY =
+    process.env.SUPABASE_SECRET_KEY
+    || process.env.SUPABASE_SERVICE_ROLE_KEY;
 const SUPABASE_STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || "classwork-files";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_SCHOOL_UPDATE_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -39,7 +45,7 @@ const SCHOOL_UPDATE_IMAGE_TYPES = new Map([
 
 
 function getSupabaseClientOrNull() {
-    const key = SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY;
+    const key = SUPABASE_SECRET_KEY || SUPABASE_PUBLISHABLE_KEY;
     if (!SUPABASE_URL || !key) return null;
     return createClient(SUPABASE_URL, key, {
     auth: { persistSession: false }
@@ -52,7 +58,7 @@ const realtimeClients = new Set();
 
 function requireSupabase() {
   if (!supabase) {
-        throw new Error("Supabase env vars missing. Set SUPABASE_URL and SUPABASE_ANON_KEY (or SUPABASE_SERVICE_ROLE_KEY).");
+        throw new Error("Supabase env vars missing. Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_SECRET_KEY).");
   }
   return supabase;
 }
@@ -641,8 +647,8 @@ function hashPassword(password) {
 }
 
 function getSessionSecret() {
-    const secret = process.env.SESSION_SECRET || SUPABASE_SERVICE_ROLE_KEY;
-    if (!secret) throw new Error("Set SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY to enable signed sessions.");
+    const secret = process.env.SESSION_SECRET || SUPABASE_SECRET_KEY;
+    if (!secret) throw new Error("Set SESSION_SECRET or SUPABASE_SECRET_KEY to enable signed sessions.");
     return secret;
 }
 
@@ -1189,8 +1195,8 @@ function handleRequest(req, res) {
             await getAuthorizedSchoolId(req, user, classRow.school_id);
 
             if (segments[3] === "quizzes") {
-                if (!SUPABASE_SERVICE_ROLE_KEY) {
-                    throw httpError("Quiz features require SUPABASE_SERVICE_ROLE_KEY on the server.", 503);
+                if (!SUPABASE_SECRET_KEY) {
+                    throw httpError("Quiz features require SUPABASE_SECRET_KEY on the server.", 503);
                 }
                 const { canManage, isStudent } = await getQuizAccess(user, classRow);
                 const quizId = segments[4];
@@ -2358,8 +2364,8 @@ function handleRequest(req, res) {
 
         (async () => {
             requireSupabase();
-            if (!SUPABASE_SERVICE_ROLE_KEY) {
-                throw httpError("School update images require SUPABASE_SERVICE_ROLE_KEY.", 503);
+            if (!SUPABASE_SECRET_KEY) {
+                throw httpError("School update images require SUPABASE_SECRET_KEY.", 503);
             }
             const user = await getAuthenticatedUser(req);
 
@@ -2697,8 +2703,8 @@ function handleRequest(req, res) {
         }
 
         (async () => {
-            if (!SUPABASE_SERVICE_ROLE_KEY) {
-                const error = new Error("File storage requires SUPABASE_SERVICE_ROLE_KEY in the server environment.");
+            if (!SUPABASE_SECRET_KEY) {
+                const error = new Error("File storage requires SUPABASE_SECRET_KEY in the server environment.");
                 error.statusCode = 503;
                 throw error;
             }

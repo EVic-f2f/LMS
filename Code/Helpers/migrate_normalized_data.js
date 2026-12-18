@@ -5,9 +5,9 @@ const { legacyIdToUuid } = require('./normalized_data_utils');
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 
 const supabaseUrl = process.env.SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!supabaseUrl || !serviceKey) {
-  throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.');
+  throw new Error('SUPABASE_URL and SUPABASE_SECRET_KEY are required.');
 }
 
 const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
