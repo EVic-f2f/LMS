@@ -2054,10 +2054,26 @@ function handleRequest(req, res) {
             }
 
             if (action === "claims") {
+                let claimSchoolIds = [schoolId];
+                if (isGlobalAdministrator) {
+                    const { data: allSchools, error: schoolsError } = await supabase
+                        .from("schools")
+                        .select("id");
+                    if (schoolsError) throw schoolsError;
+                    claimSchoolIds = (allSchools || []).map((school) => school.id);
+                } else {
+                    const { data: memberships, error: membershipsError } = await supabase
+                        .from("school_memberships")
+                        .select("school_id")
+                        .eq("user_id", user.id)
+                        .eq("status", "active");
+                    if (membershipsError) throw membershipsError;
+                    claimSchoolIds = [...new Set((memberships || []).map((membership) => membership.school_id))];
+                }
                 const { data, error } = await supabase
                     .from("roster_claim_codes")
                     .select("id, full_name, email, student_id, form, stream, subjects, class_code, expires_at, used_at, used_by")
-                    .eq("school_id", schoolId)
+                    .in("school_id", claimSchoolIds)
                     .order("created_at", { ascending: false })
                     .limit(500);
                 if (error) throw error;
