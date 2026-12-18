@@ -1,5 +1,6 @@
 const RosterImport = {
   dialog: null,
+  progressDialog: null,
   step: 1,
   filename: "",
   csv: "",
@@ -375,26 +376,111 @@ const RosterImport = {
     const next = this.dialog.querySelector("[data-roster-next]");
     next.disabled = true;
     this.setStatus("Creating claim codes...");
-    try {
-      const rows = (this.preview?.rows || []).map((row) => {
+    const importRequest = this.request("confirm", {
+      filename: this.filename,
+      rows: (this.preview?.rows || []).map((row) => {
         const tr = this.dialog.querySelector(`[data-roster-row="${this.preview.rows.indexOf(row)}"]`);
         const duplicateDecision = tr?.querySelector("[data-roster-duplicate]")?.value || "skip";
         return {
           ...row,
           duplicateDecision
         };
+      })
+    });
+    this.openProgressDialog();
+    if (this.dialog.open) this.dialog.close();
+
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      this.updateProgressDialog({
+        elapsedMs: Date.now() - startedAt
       });
-      const result = await this.request("confirm", {
-        filename: this.filename,
-        rows
-      });
+    }, 1000);
+
+    try {
+      const result = await importRequest;
+      window.clearInterval(timer);
       this.previewResult = result;
-      this.goToStep(5);
+      this.updateProgressDialog({
+        complete: true,
+        elapsedMs: Date.now() - startedAt,
+        summary: result.summary,
+        claims: result.claims || []
+      });
+      window.setTimeout(() => this.progressDialog?.close(), 900);
     } catch (error) {
+      window.clearInterval(timer);
+      this.progressDialog?.close();
+      this.goToStep(4);
       this.setStatus(error.message, true);
     } finally {
       next.disabled = false;
     }
+  },
+
+  openProgressDialog() {
+    if (!this.progressDialog) {
+      const dialog = document.createElement("dialog");
+      dialog.id = "roster-import-progress-dialog";
+      dialog.className = "roster-import-progress-dialog";
+      dialog.innerHTML = `
+        <div class="roster-progress-shell">
+          <div class="roster-progress-heading">
+            <div>
+              <div class="section-eyebrow">ROSTER IMPORT</div>
+              <h2>Importing student roster</h2>
+            </div>
+            <span data-roster-progress-percent>0%</span>
+          </div>
+          <div class="roster-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span data-roster-progress-bar></span>
+          </div>
+          <div class="roster-progress-grid">
+            <article><strong data-roster-progress-rows>0</strong><span>Rows processed</span></article>
+            <article><strong data-roster-progress-accounts>0</strong><span>Accounts/claims created</span></article>
+            <article><strong data-roster-progress-claims>0</strong><span>Claim codes created</span></article>
+            <article><strong data-roster-progress-rejected>0</strong><span>Rejected/duplicates</span></article>
+            <article><strong data-roster-progress-elapsed>0:00</strong><span>Elapsed time</span></article>
+          </div>
+          <p class="roster-progress-status" data-roster-progress-status>Preparing import...</p>
+        </div>
+      `;
+      document.body.appendChild(dialog);
+      this.progressDialog = dialog;
+    }
+    this.progressDialog.showModal();
+    this.updateProgressDialog({
+      total: this.preview?.rows?.length || 0
+    });
+  },
+
+  updateProgressDialog(update = {}) {
+    if (!this.progressDialog) return;
+    const dialog = this.progressDialog;
+    const total = update.total || this.preview?.rows?.length || 0;
+    const summary = update.summary || {};
+    const processed = update.complete
+      ? total
+      : Number(summary.processed || 0);
+    const accepted = Number(summary.accepted || 0);
+    const claimCount = Number(summary.claimsCreated || 0);
+    const rejected = Number(summary.rejected || 0);
+    const percentage = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : (update.complete ? 100 : 5);
+    const elapsedSeconds = Math.max(0, Math.floor(Number(update.elapsedMs || 0) / 1000));
+    const minutes = Math.floor(elapsedSeconds / 60);
+    const seconds = String(elapsedSeconds % 60).padStart(2, "0");
+
+    dialog.querySelector("[data-roster-progress-percent]").textContent = `${percentage}%`;
+    dialog.querySelector("[data-roster-progress-bar]").style.width = `${percentage}%`;
+    dialog.querySelector("[role='progressbar']").setAttribute("aria-valuenow", String(percentage));
+    dialog.querySelector("[data-roster-progress-rows]").textContent = String(processed);
+    dialog.querySelector("[data-roster-progress-accounts]").textContent = String(accepted);
+    dialog.querySelector("[data-roster-progress-claims]").textContent = String(claimCount);
+    dialog.querySelector("[data-roster-progress-rejected]").textContent = String(rejected);
+    dialog.querySelector("[data-roster-progress-elapsed]").textContent = `${minutes}:${seconds}`;
+    dialog.querySelector("[data-roster-progress-status]").textContent = update.complete
+      ? "Import complete."
+      : "Creating accounts and claim codes...";
   },
 
   renderSuccess() {

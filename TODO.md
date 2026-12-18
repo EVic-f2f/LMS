@@ -59,6 +59,10 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Add claim-code verification to the join-school page.
 - [x] Automatically generate a claim code for every accepted import row.
 - [x] Ask existing imported-email accounts whether they belong to the selected school.
+- [x] Close the roster wizard before starting import.
+- [x] Open a separate import progress dialog.
+- [x] Show progress percentage, processed rows, claims, rejected rows, and elapsed time.
+- [x] Close the progress dialog automatically after successful completion.
 - [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.

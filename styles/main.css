@@ -4802,6 +4802,96 @@ body.lms-app .quiz-grade-cell {
   color: var(--app-muted);
 }
 
+.roster-import-progress-dialog {
+  width: min(680px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--app-line);
+  border-radius: 20px;
+  background: #ffffff;
+  background: var(--app-surface-solid, #ffffff);
+  color: var(--app-ink);
+  opacity: 1;
+}
+
+.roster-import-progress-dialog::backdrop {
+  background: rgba(15, 14, 14, 0.52);
+  backdrop-filter: blur(3px);
+}
+
+.roster-progress-shell {
+  padding: 24px;
+  background: #ffffff;
+  background: var(--app-surface-solid, #ffffff);
+}
+
+.roster-progress-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.roster-progress-heading h2 {
+  margin: 4px 0 0;
+}
+
+.roster-progress-heading [data-roster-progress-percent] {
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.roster-progress-track {
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--app-surface-subtle);
+  border: 1px solid var(--app-line);
+}
+
+.roster-progress-track span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--app-accent);
+  transition: width 180ms ease;
+}
+
+.roster-progress-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.roster-progress-grid article {
+  display: grid;
+  gap: 4px;
+  min-height: 78px;
+  padding: 14px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface-subtle);
+}
+
+.roster-progress-grid article:last-child {
+  grid-column: 1 / -1;
+}
+
+.roster-progress-grid strong {
+  font-size: 21px;
+}
+
+.roster-progress-grid span,
+.roster-progress-status {
+  color: var(--app-muted);
+}
+
+.roster-progress-status {
+  margin: 16px 0 0;
+}
+
 @media (max-width: 899px) {
   .roster-import-dialog {
     display: none;
