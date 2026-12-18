@@ -43,10 +43,10 @@ const AcademicStructure = {
     const tabs = [
       ["academic-years", "Academic Years"],
       ["reporting-periods", "Reporting Periods"],
-      ["forms", "Forms & Streams"],
+      ["levels", "Levels & Streams"],
       ["subjects", "Subject Catalog"],
-      ["pools", "Subject Pools"],
-      ["grade-weights", "Grade Weights"]
+      ["rules", "Subject Rules"],
+      ["settings", "Academic Settings"]
     ];
     container.innerHTML = `
       <div class="academic-layout">
@@ -76,32 +76,35 @@ const AcademicStructure = {
     const label = {
       "academic-years": "Academic Years",
       "reporting-periods": "Reporting Periods",
-      "forms": "Forms & Streams",
+      "levels": "Levels & Streams",
       "subjects": "Subject Catalog",
-      "pools": "Subject Pools",
-      "grade-weights": "Grade Weights"
+      "rules": "Subject Rules",
+      "settings": "Academic Settings"
     }[this.activeTab];
     const keyMap = {
       "academic-years": "academicYears",
       "reporting-periods": "reportingPeriods",
-      "forms": "forms",
+      "levels": "levels",
       "subjects": "subjects",
-      "pools": "pools",
-      "grade-weights": "buckets"
+      "rules": "levelSubjectRules",
+      "settings": "settings"
     };
     const key = keyMap[this.activeTab];
-    const rows = Array.isArray(this.data[key]) ? this.data[key] : [];
+    const rawRows = this.data[key];
+    const rows = key === "settings"
+      ? (rawRows && typeof rawRows === "object" && !Array.isArray(rawRows) ? [rawRows] : [])
+      : (Array.isArray(rawRows) ? rawRows : []);
     const fields = this.activeTab === "academic-years"
-      ? [["name","Year name"],["starts_on","Start"],["ends_on","End"],["is_current","Current"],["is_archived","Archived"]]
+      ? [["name","Year name"],["calendar_template","Calendar template"],["start_date","Start"],["end_date","End"],["status","Status"]]
       : this.activeTab === "reporting-periods"
-        ? [["name","Period"],["academic_year_id","Academic year ID"],["starts_on","Start"],["ends_on","End"],["weight","Weight"],["sequence","Sequence"]]
-        : this.activeTab === "forms"
-          ? [["name","Form name"],["short_code","Code"],["grade_level","Grade level"],["maximum_students","Maximum"]]
+        ? [["name","Period"],["academic_year_id","Academic year ID"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
+        : this.activeTab === "levels"
+          ? [["name","Level name"],["sort_order","Sort order"],["grouping_mode","Grouping mode"],["active","Active"]]
           : this.activeTab === "subjects"
-            ? [["name","Subject"],["short_code","Code"],["department","Department"],["academic_type","Type"],["active","Active"]]
-            : this.activeTab === "pools"
-              ? [["name","Pool"],["description","Description"],["active","Active"]]
-              : [["name","Bucket"],["short_code","Code"],["weight","Weight"],["sequence","Sequence"],["active","Active"]];
+            ? [["code","Code"],["name","Subject"],["short_label","Short label"],["active","Active"]]
+            : this.activeTab === "rules"
+              ? [["level_id","Level ID"],["subject_id","Subject ID"],["requirement","Requirement"],["sort_order","Sort order"],["minimum_average","Minimum average"]]
+              : [["time_zone","Time zone"],["default_section_capacity","Default capacity"],["allow_overlapping_periods","Allow overlapping"],["period_end_boundary","End boundary"]];
     container.innerHTML = `
       <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>${label}</h3></div></div>
       <div class="academic-editor">
@@ -135,10 +138,10 @@ const AcademicStructure = {
       <tr data-academic-row="${index}">
         ${fields.map(([field, label]) => {
           const value = row[field];
-          if (typeof value === "boolean" || ["is_current","is_archived","active"].includes(field)) {
+          if (typeof value === "boolean" || ["active","allow_overlapping_periods"].includes(field)) {
             return `<td><select data-academic-field="${field}"><option value="true" ${value === true ? "selected" : ""}>Yes</option><option value="false" ${value !== true ? "selected" : ""}>No</option></select></td>`;
           }
-          const type = ["starts_on","ends_on"].includes(field) ? "date" : ["weight","maximum_students","sequence"].includes(field) ? "number" : "text";
+          const type = ["start_date","end_date","starts_on","ends_on"].includes(field) ? "date" : ["minimum_average","sort_order","maximum_students","sequence","default_section_capacity"].includes(field) ? "number" : "text";
           return `<td><input type="${type}" data-academic-field="${field}" value="${this.escapeHtml(value)}" aria-label="${this.escapeHtml(label)}"></td>`;
         }).join("")}
         <td><button type="button" class="app-secondary-button" data-academic-remove>Remove</button></td>
@@ -152,12 +155,12 @@ const AcademicStructure = {
       row.querySelectorAll("[data-academic-field]").forEach((input) => {
         const field = input.dataset.academicField;
         let value = input.value.trim();
-        if (["is_current","is_archived","active"].includes(field)) value = value === "true";
-        else if (["weight","maximum_students","sequence"].includes(field)) value = value === "" ? null : Number(value);
+        if (["active","allow_overlapping_periods"].includes(field)) value = value === "true";
+        else if (["maximum_students","sort_order","sequence","minimum_average","default_section_capacity"].includes(field)) value = value === "" ? null : Number(value);
         result[field] = value;
       });
       return result;
-    }).filter((row) => row.name);
+    }).filter((row) => Object.values(row).some((value) => value !== "" && value !== null && value !== undefined));
     const token = localStorage.getItem(Auth.SESSION_KEY);
     const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
     const structure = { [key]: rows };

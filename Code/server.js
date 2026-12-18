@@ -2330,31 +2330,26 @@ function handleRequest(req, res) {
                 const tableNames = {
                     academicYears: "academic_years",
                     reportingPeriods: "reporting_periods",
-                    forms: "school_forms",
-                    streams: "school_form_streams",
+                    levels: "school_levels",
+                    streams: "school_streams",
                     subjects: "school_subjects",
-                    pools: "school_subject_pools",
-                    buckets: "school_grade_buckets",
-                    weightRules: "school_grade_weight_rules"
+                    levelSubjectRules: "level_subject_rules",
+                    settings: "school_academic_settings",
+                    audit: "school_academic_audit"
                 };
                 const structure = {};
                 for (const [key, table] of Object.entries(tableNames)) {
                     let query = supabase.from(table).select("*");
-                    if (table === "school_form_streams") {
-                        const { data: formRows } = await supabase
-                            .from("school_forms")
-                            .select("id")
-                            .eq("school_id", schoolId);
-                        const formIds = (formRows || []).map((row) => row.id);
-                        query = formIds.length
-                            ? query.in("form_id", formIds)
-                            : query.eq("form_id", "00000000-0000-0000-0000-000000000000");
+                    if (table === "school_academic_audit") {
+                        query = query.eq("school_id", schoolId).order("created_at", { ascending: false }).limit(500);
+                    } else if (table === "school_academic_settings") {
+                        query = query.eq("school_id", schoolId).maybeSingle();
                     } else {
                         query = query.eq("school_id", schoolId);
                     }
                     const { data, error } = await query;
                     if (error) throw error;
-                    structure[key] = data || [];
+                    structure[key] = table === "school_academic_settings" ? (data || {}) : (data || []);
                 }
                 sendJson(res, 200, { success: true, structure });
                 return;
@@ -2364,11 +2359,11 @@ function handleRequest(req, res) {
             const tableConfig = {
                 academicYears: "academic_years",
                 reportingPeriods: "reporting_periods",
-                forms: "school_forms",
+                levels: "school_levels",
+                streams: "school_streams",
                 subjects: "school_subjects",
-                pools: "school_subject_pools",
-                buckets: "school_grade_buckets",
-                weightRules: "school_grade_weight_rules"
+                levelSubjectRules: "level_subject_rules",
+                settings: "school_academic_settings"
             };
             for (const [key, table] of Object.entries(tableConfig)) {
                 if (!Array.isArray(structure[key])) continue;
