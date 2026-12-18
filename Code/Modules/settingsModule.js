@@ -96,10 +96,15 @@ const Settings = {
         <nav class="settings-tabs" aria-label="Settings sections">
           <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
           <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
-          <label class="settings-academic-picker" data-academic-picker hidden>
-            <span>Section</span>
-            <select data-academic-settings-dropdown aria-label="Academic structure section"></select>
-          </label>
+          <div class="settings-academic-picker" data-academic-picker hidden>
+            <button type="button" data-academic-section="academic-years">Academic Years</button>
+            <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
+            <button type="button" data-academic-section="levels">Levels &amp; Streams</button>
+            <button type="button" data-academic-section="subjects">Subject Catalog</button>
+            <button type="button" data-academic-section="rules">Subject Rules</button>
+            <button type="button" data-academic-section="grade-fields">Grade Fields</button>
+            <button type="button" data-academic-section="settings">Academic Settings</button>
+          </div>
           <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API</button>
         </nav>
         <form id="settings-form" class="settings-form">
@@ -143,6 +148,17 @@ const Settings = {
           if (academicPicker) academicPicker.hidden = tab.dataset.settingsTab !== "academic";
       });
     });
+    container.querySelectorAll("[data-academic-section]").forEach((button) => {
+      button.addEventListener("click", () => {
+        container.querySelectorAll("[data-academic-section]").forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        if (typeof AcademicStructure !== "undefined") {
+          AcademicStructure.activeTab = button.dataset.academicSection;
+          const academicContent = container.querySelector("#academic-structure-content");
+          if (academicContent) AcademicStructure.renderPanel(academicContent.querySelector("[data-academic-content]") || academicContent);
+        }
+      });
+    });
     container.querySelectorAll("[data-theme-key]").forEach((colorInput) => {
       colorInput.addEventListener("input", () => {
         const textInput = container.querySelector(`[data-theme-text-key="${colorInput.dataset.themeKey}"]`);
@@ -165,6 +181,13 @@ const Settings = {
     }
     const academicPicker = container.querySelector("[data-academic-picker]");
     if (academicPicker) academicPicker.hidden = this.activeTab !== "academic";
+    const activeAcademicSection = container.querySelector(
+      `[data-academic-section="${typeof AcademicStructure !== "undefined" ? AcademicStructure.activeTab : "academic-years"}"]`
+    );
+    if (activeAcademicSection) {
+      container.querySelectorAll("[data-academic-section]").forEach((item) => item.classList.remove("active"));
+      activeAcademicSection.classList.add("active");
+    }
     if (typeof RosterImport !== "undefined") {
       RosterImport.attachEntry(container.querySelector(".settings-intro"), "Import student roster");
     }

@@ -60,18 +60,6 @@ const AcademicStructure = {
         <section class="academic-content" data-academic-content></section>
       </div>
     `;
-    const settingsPanel = container.closest('[data-settings-panel="academic"]');
-    const dropdown = document.querySelector('[data-academic-settings-dropdown]');
-    if (dropdown) {
-      dropdown.hidden = false;
-      dropdown.innerHTML = tabs.map(([key, label]) =>
-        `<option value="${key}" ${this.activeTab === key ? "selected" : ""}>${this.escapeHtml(label)}</option>`
-      ).join("");
-      dropdown.onchange = (event) => {
-        this.activeTab = event.target.value;
-        this.renderPanel(container.querySelector("[data-academic-content]"));
-      };
-    }
     this.renderPanel(container.querySelector("[data-academic-content]"));
   },
 

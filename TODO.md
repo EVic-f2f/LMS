@@ -20,7 +20,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Merge School Info and School Theme into Edit School.
 - [x] Move Grade Fields into Academic Structure.
 - [x] Display School ID as a read-only field across academic structure.
-- [x] Replace the nested Academic Structure navigation with a compact section dropdown.
+- [x] Replace the nested Academic Structure navigation with an expandable left-navigation accordion.
 - [x] Remove reporting_periods.school_id assumptions; resolve periods through academic years.
 
 - [ ] Add configurable academic years.
