@@ -3802,6 +3802,149 @@ body.lms-app .class-detail-card {
   background: #ffffff;
 }
 
+body.lms-app [data-class-attendance-content] {
+  display: grid;
+  gap: 22px;
+}
+
+body.lms-app .class-attendance-section {
+  display: grid;
+  gap: 12px;
+}
+
+body.lms-app .class-attendance-section > h4,
+body.lms-app .class-attendance-session-heading h4 {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 0.9rem;
+}
+
+body.lms-app .class-attendance-schedule-form,
+body.lms-app .class-attendance-open-controls,
+body.lms-app .class-attendance-report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+
+body.lms-app .class-attendance-schedule-form label,
+body.lms-app .class-attendance-open-controls label,
+body.lms-app .class-attendance-report-filters label,
+body.lms-app .class-attendance-bulk label {
+  display: grid;
+  gap: 6px;
+  color: var(--app-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+body.lms-app .class-attendance-schedule-form input,
+body.lms-app .class-attendance-schedule-form select,
+body.lms-app .class-attendance-open-controls input,
+body.lms-app .class-attendance-open-controls select,
+body.lms-app .class-attendance-report-filters input,
+body.lms-app .class-attendance-bulk select,
+body.lms-app .class-grade-table [data-attendance-record-status],
+body.lms-app .class-grade-table [data-attendance-record-note] {
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 0.76rem;
+}
+
+body.lms-app .class-attendance-schedule-form > button,
+body.lms-app .class-attendance-open-controls > button,
+body.lms-app .class-attendance-report-filters > button {
+  justify-self: start;
+  min-height: 38px;
+}
+
+body.lms-app .class-attendance-status {
+  min-height: 18px;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 0.75rem;
+}
+
+body.lms-app .class-attendance-error {
+  color: #b42318;
+}
+
+body.lms-app .class-attendance-schedule-list {
+  display: grid;
+  gap: 8px;
+}
+
+body.lms-app .class-attendance-schedule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+}
+
+body.lms-app .class-attendance-schedule-row > span {
+  display: grid;
+  gap: 4px;
+  color: var(--app-ink);
+  font-size: 0.76rem;
+}
+
+body.lms-app .class-attendance-schedule-row small {
+  color: var(--app-muted);
+  font-size: 0.67rem;
+}
+
+body.lms-app .class-attendance-session-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 15px 0 10px;
+}
+
+body.lms-app .class-attendance-bulk {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+body.lms-app .class-attendance-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 10px;
+}
+
+body.lms-app .class-attendance-summary article {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+}
+
+body.lms-app .class-attendance-summary span {
+  color: var(--app-muted);
+  font-size: 0.66rem;
+}
+
+body.lms-app .class-attendance-summary strong {
+  color: var(--app-ink);
+  font-size: 1rem;
+}
+
+body.lms-app [data-attendance-save] {
+  margin-top: 12px;
+}
+
 body.lms-app .class-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--app-line);
@@ -5056,11 +5199,24 @@ body.lms-app .quiz-grade-cell {
   background: var(--app-surface-subtle);
 }
 
+.settings-csv-import-picker {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px 8px 18px;
+  border-bottom: 1px solid var(--app-line);
+  background: var(--app-surface-subtle);
+}
+
 .settings-academic-picker[hidden] {
   display: none;
 }
 
-.settings-academic-picker button {
+.settings-csv-import-picker[hidden] {
+  display: none;
+}
+
+.settings-academic-picker button,
+.settings-csv-import-picker button {
   width: 100%;
   min-height: 34px;
   padding: 7px 10px;
@@ -5074,10 +5230,25 @@ body.lms-app .quiz-grade-cell {
 }
 
 .settings-academic-picker button.active,
-.settings-academic-picker button:hover {
+.settings-academic-picker button:hover,
+.settings-csv-import-picker button.active,
+.settings-csv-import-picker button:hover:not(:disabled) {
   background: var(--app-surface);
   color: var(--app-ink);
   font-weight: 700;
+}
+
+.settings-csv-import-picker button:disabled {
+  display: flex;
+  justify-content: space-between;
+  color: var(--app-muted);
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
+.settings-csv-import-picker button small {
+  font-size: 10px;
+  font-weight: 400;
 }
 
 .settings-form {
@@ -5201,6 +5372,131 @@ body.lms-app .school-update-remove-image {
   align-items: center;
   gap: 8px !important;
   width: fit-content;
+}
+
+.timetable-admin {
+  display: grid;
+  gap: 18px;
+}
+
+.timetable-toolbar,
+.timetable-draft-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.timetable-toolbar .settings-field {
+  min-width: min(280px, 100%);
+}
+
+.timetable-status {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.timetable-editor-section {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.timetable-editor-section h4,
+.timetable-draft-heading h4 {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 0.9rem;
+}
+
+.timetable-editor-section > p,
+.timetable-draft-heading p {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 0.74rem;
+}
+
+.timetable-period-list {
+  display: grid;
+  gap: 10px;
+}
+
+.timetable-period-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.4fr) repeat(5, minmax(90px, 1fr));
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+}
+
+.timetable-period-row .settings-field {
+  min-width: 0;
+}
+
+.timetable-period-row .settings-field > span,
+.timetable-toolbar .settings-field > span {
+  font-size: 0.66rem;
+}
+
+.timetable-period-row .settings-input,
+.timetable-toolbar .settings-input,
+.timetable-editor-section td .settings-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 8px;
+  font-size: 0.72rem;
+}
+
+.timetable-add-period {
+  display: grid;
+  gap: 10px;
+}
+
+.timetable-add-period summary {
+  width: fit-content;
+  color: var(--app-accent);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.timetable-editor-section td small {
+  display: block;
+  margin-top: 4px;
+  color: var(--app-muted);
+  font-size: 0.68rem;
+}
+
+.timetable-draft-heading {
+  align-items: center;
+}
+
+.timetable-draft-heading > div:first-child {
+  display: grid;
+  gap: 5px;
+}
+
+.timetable-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .timetable-toolbar,
+  .timetable-draft-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .timetable-period-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .grade-weight-grid {

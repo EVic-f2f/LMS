@@ -97,7 +97,7 @@ const HD = {
             <p class="hd-directory-note">${globalAdmin ? "You can update roles and remove accounts." : "You can view accounts in your school. Contact a global administrator to change account roles."}</p>
           </div>
           <div id="hd-unverified" class="hd-section-panel" style="display:none;">
-            <div class="hd-directory-heading"><div><h3>Unverified Accounts</h3><p>Imported students that have not claimed their school account yet.</p></div></div>
+            <div class="hd-directory-heading"><div><h3>Unverified Accounts</h3><p>Imported students and teachers who have not claimed their school invitations.</p></div></div>
             <p class="hd-loading-state">Loading unverified accounts…</p>
           </div>
           <div id="hd-join-requests" class="hd-section-panel" style="display:none;">
@@ -179,27 +179,27 @@ const HD = {
         container.innerHTML = `
           <div class="hd-empty-state">
             <h3>All imported accounts are verified</h3>
-            <p>There are no unused, unexpired roster claim records.</p>
+            <p>There are no unused, unexpired account invitations.</p>
           </div>`;
         return;
       }
 
       container.innerHTML = `
         <div class="hd-directory-heading">
-          <div><h3>Unverified Accounts</h3><p>Imported students awaiting claim-code verification.</p></div>
+          <div><h3>Unverified Accounts</h3><p>Imported students and teachers awaiting claim-code verification.</p></div>
           <label class="hd-search"><span class="sr-only">Search unverified accounts</span><input id="hd-unverified-search" type="search" placeholder="Search name or email"></label>
           <button type="button" class="app-secondary-button" data-export-unverified>Download CSV</button>
         </div>
         <div class="hd-table-wrap">
           <table class="hd-users-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Student ID</th><th>Form</th><th>Claim code</th><th>Expires</th><th>Status</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Account type</th><th>Student details</th><th>Claim code</th><th>Expires</th><th>Status</th></tr></thead>
             <tbody>${claims.map((claim) => `
               <tr>
-                <td>${this.escapeHtml(claim.full_name || 'Unnamed student')}</td>
+                <td>${this.escapeHtml(claim.full_name || (claim.account_role === 'teacher' ? 'Unnamed teacher' : 'Unnamed student'))}</td>
                 <td>${this.escapeHtml(claim.email || '')}</td>
-                <td>${this.escapeHtml(claim.student_id || '—')}</td>
-                <td>${this.escapeHtml(claim.form || claim.stream || '—')}</td>
-                <td><code data-claim-code-hidden="true">••••••••••</code><button type="button" class="app-secondary-button" data-reveal-claim="${this.escapeHtml(claim.id)}">Reveal</button></td>
+                <td>${this.escapeHtml(claim.account_role === 'teacher' ? 'Teacher' : 'Student')}</td>
+                <td>${this.escapeHtml(claim.account_role === 'teacher' ? '—' : claim.student_id || claim.form || claim.stream || '—')}</td>
+                <td><code data-claim-code-hidden="true">••••••••••••••••</code><button type="button" class="app-secondary-button" data-reveal-claim="${this.escapeHtml(claim.id)}">Reveal</button></td>
                 <td>${this.escapeHtml(new Date(claim.expires_at).toLocaleString())}</td>
                 <td><span class="hd-presence"><i></i>Unverified</span></td>
               </tr>
@@ -233,7 +233,7 @@ const HD = {
             button.textContent = "Hide";
             button.dataset.revealed = "true";
             button.onclick = () => {
-              codeElement.textContent = "••••••••••";
+              codeElement.textContent = "••••••••••••••••";
               button.textContent = "Reveal";
               delete button.dataset.revealed;
             };
@@ -247,10 +247,11 @@ const HD = {
       });
       container.querySelector("[data-export-unverified]")?.addEventListener("click", () => {
         const csv = [
-          "full_name,email,student_id,form,stream,expires_at",
+          "full_name,email,account_role,student_id,form,stream,expires_at",
           ...claims.map((claim) => [
             claim.full_name,
             claim.email,
+            claim.account_role,
             claim.student_id,
             claim.form,
             claim.stream,
@@ -260,7 +261,7 @@ const HD = {
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
         const link = document.createElement("a");
         link.href = url;
-        link.download = "unverified_roster_accounts.csv";
+        link.download = "unverified_account_invitations.csv";
         link.click();
         URL.revokeObjectURL(url);
       });

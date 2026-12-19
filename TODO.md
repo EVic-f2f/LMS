@@ -62,7 +62,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 ## 2. CSV Roster Onboarding
 
 - [x] Define the final CSV template.
-- [ ] Validate required columns and duplicate emails.
+- [x] Validate required columns and duplicate emails.
 - [x] Preview imports before creating records.
 - [ ] Support form, subject, and class assignments.
 - [ ] Import in batches with partial-failure reporting.
@@ -96,6 +96,10 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Require claim verification before an imported email joins a school.
 - [x] Claim verification uses email and claim code only; account name is not checked.
 - [x] Improve claim reveal session-authentication errors.
+- [x] Add CSV teacher invitations with high-entropy, email-bound claim codes.
+- [x] Activate teacher role and school membership only after a teacher claims the invitation.
+- [x] Apply `teacher_claim_import.sql` in Supabase.
+- [x] Validate teacher invite, activation, and class assignment in Supabase.
 - [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.
@@ -160,27 +164,31 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 
 ## 4. Digital Attendance
 
-- [ ] Add class session creation.
-- [ ] Record Present, Absent, Late, and Excused statuses.
-- [ ] Support bulk attendance entry.
-- [ ] Restrict editing by authorized teachers.
-- [ ] Preserve attendance change history.
-- [ ] Add student attendance summaries.
-- [ ] Add school/teacher reporting views.
+- [x] Configure school timetable periods and per-class weekly requirements.
+- [x] Generate conflict-checked draft timetables and allow administrator editing and publication.
+- [x] Create attendance sessions from published timetable periods.
+- [x] Record Present, Absent, Late, and Excused statuses.
+- [x] Support bulk attendance entry.
+- [x] Restrict editing by authorized teachers and School Administrators.
+- [x] Preserve attendance change history.
+- [x] Add student attendance summaries.
+- [x] Add school/teacher reporting views.
+- [ ] Apply `class_attendance.sql` in Supabase and validate the full timetable-to-attendance flow.
 
 **Acceptance:** Teachers can enter and update session attendance for their classes, and administrators can review school summaries.
 
 ## 5. Weighted Gradebooks and Reports
 
-- [ ] Create weighted grade bucket and grade rule tables.
-- [ ] Create school default weight configuration.
-- [ ] Allow teachers to configure class bucket weights within the school total.
-- [ ] Validate all active bucket weights total exactly 100%.
-- [ ] Add assessment grade entry fields.
+- [x] Create weighted grade bucket and grade rule tables.
+- [x] Add server-side school default weight configuration.
+- [x] Add server-side class weight override configuration.
+- [ ] Allow teachers to configure class bucket weights in the Class Reports UI.
+- [x] Validate active Coursework and Exam bucket weights total exactly 100%.
+- [ ] Add a dedicated assessment grade entry and bucket assignment UI.
+- [x] Calculate subject totals and class rank from existing grades.
 - [ ] Calculate Coursework, Exam, term, and overall averages.
 - [ ] Add configurable letter-grade scales.
-- [ ] Add class rank calculations.
-- [ ] Add configurable report-card outputs.
+- [ ] Complete configurable report-card outputs.
 - [ ] Add printable term report templates.
 - [x] Supabase check confirmed existing grade/classwork/quiz tables.
 - [ ] Run `weighted_gradebooks.sql` before using weighted settings APIs.
@@ -258,7 +266,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [ ] Decide whether claim codes expire and how many attempts are allowed.
 - [ ] Decide whether CSV imports create classes automatically or require existing classes.
 - [ ] Decide who can edit or revoke Guardian relationships.
-- [ ] Decide whether attendance is per class session or per scheduled class period.
+- [x] Attendance is recorded per published, scheduled class period.
 - [ ] Decide whether Coursework/Exam weights are school-wide, subject-wide, or class-wide.
 - [ ] Decide whether report cards are generated on demand or archived per reporting period.
 - [ ] Decide how legacy grade fields migrate into the two-tier model.

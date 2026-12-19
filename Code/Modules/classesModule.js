@@ -156,6 +156,10 @@ const Classes = {
   async renderTeacherView(content, currentUser, classes) {
     const studentCount = classes.reduce((total, classInfo) => total + (Number(classInfo.studentCount) || 0), 0);
     const pendingCount = classes.reduce((total, classInfo) => total + (classInfo.pendingRequests?.length || 0), 0);
+    const reportTo = new Date();
+    const reportFrom = new Date(reportTo);
+    reportFrom.setDate(reportFrom.getDate() - 29);
+    const localDateValue = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const classCards = classes.map((classInfo) => `
       <article class="classes-card">
         <div class="classes-card-heading">
@@ -205,6 +209,17 @@ const Classes = {
         </div>
         <section class="classes-section">
           <div class="classes-section-heading">
+            <div><div class="section-eyebrow">ATTENDANCE</div><h3>Attendance reports</h3></div>
+          </div>
+          <form class="class-attendance-report-filters" data-school-attendance-report-form>
+            <label><span>From</span><input type="date" name="from" value="${localDateValue(reportFrom)}" required></label>
+            <label><span>Through</span><input type="date" name="until" value="${localDateValue(reportTo)}" required></label>
+            <button type="submit" class="app-secondary-button">Update report</button>
+          </form>
+          <div data-school-attendance-report><p class="class-detail-empty">Loading attendance report…</p></div>
+        </section>
+        <section class="classes-section">
+          <div class="classes-section-heading">
             <div><div class="section-eyebrow">CLASSROOMS</div><h3>My classes</h3></div>
             <span class="classes-count">${classes.length}</span>
           </div>
@@ -214,6 +229,46 @@ const Classes = {
         </section>
       </div>
     `;
+    content.querySelector("[data-school-attendance-report-form]")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.loadSchoolAttendanceReport();
+    });
+    this.loadSchoolAttendanceReport();
+  },
+
+  async loadSchoolAttendanceReport() {
+    const container = document.querySelector("[data-school-attendance-report]");
+    const form = document.querySelector("[data-school-attendance-report-form]");
+    if (!container || !form) return;
+    const from = form.elements.from.value;
+    const until = form.elements.until.value;
+    container.innerHTML = '<p class="class-detail-empty">Loading attendance report…</p>';
+    try {
+      const report = await this.apiRequest(`/api/attendance/reports?from=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`);
+      if (!container.isConnected) return;
+      const overall = report.overall || {};
+      container.innerHTML = `
+        <div class="class-attendance-summary">
+          <article><span>Sessions</span><strong>${overall.sessionCount || 0}</strong></article>
+          <article><span>Present</span><strong>${overall.present || 0}</strong></article>
+          <article><span>Absent</span><strong>${overall.absent || 0}</strong></article>
+          <article><span>Late</span><strong>${overall.late || 0}</strong></article>
+          <article><span>Excused</span><strong>${overall.excused || 0}</strong></article>
+          <article><span>Attendance rate</span><strong>${overall.attendanceRate === null || overall.attendanceRate === undefined ? "—" : `${overall.attendanceRate}%`}</strong></article>
+        </div>
+        <div class="class-table-wrap">
+          <table class="class-grade-table">
+            <thead><tr><th>Class</th><th>Sessions</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th><th>Attendance rate</th></tr></thead>
+            <tbody>${(report.classes || []).length ? report.classes.map((classSummary) => `
+              <tr><td>${this.escapeHtml(classSummary.className)}</td><td>${classSummary.sessionCount}</td><td>${classSummary.present}</td><td>${classSummary.absent}</td><td>${classSummary.late}</td><td>${classSummary.excused}</td><td>${classSummary.attendanceRate === null ? "—" : `${classSummary.attendanceRate}%`}</td></tr>
+            `).join("") : '<tr><td colspan="7">No classes are available for this report.</td></tr>'}</tbody>
+          </table>
+        </div>
+      `;
+    } catch (error) {
+      if (!container.isConnected) return;
+      container.innerHTML = `<p class="class-detail-empty class-attendance-error">${this.escapeHtml(error.message || "Could not load attendance report.")}</p>`;
+    }
   },
 
   async openClassDetail(classId) {
@@ -270,10 +325,12 @@ const Classes = {
       <div class="class-workspace-tabs" role="tablist" aria-label="Class workspace">
         <button type="button" onclick="Classes.switchClassTab('grades')" class="class-tab-btn active" data-tab="grades" role="tab" aria-selected="true">Grades</button>
         <button type="button" onclick="Classes.switchClassTab('reports')" class="class-tab-btn" data-tab="reports" role="tab" aria-selected="false">Reports</button>
+        <button type="button" onclick="Classes.switchClassTab('attendance')" class="class-tab-btn" data-tab="attendance" role="tab" aria-selected="false">Attendance</button>
         <button type="button" onclick="Classes.switchClassTab('classwork')" class="class-tab-btn" data-tab="classwork" role="tab" aria-selected="false">Files &amp; resources</button>
       </div>
     `;
     const classworkTabContent = this.renderClassworkTab(classInfo.canManage);
+    const attendanceTabContent = this.renderAttendanceTab();
 
     if (Auth.isTeacherOrHigher(currentUser)) {
       const rows = enrolledStudents.length > 0
@@ -337,6 +394,7 @@ const Classes = {
         ${tabBar}
         ${gradesTabContent}
         ${reportsTabContent}
+        ${attendanceTabContent}
         ${classworkTabContent}
       `;
 
@@ -375,6 +433,7 @@ const Classes = {
             ` : '<p class="class-detail-empty">Your grades will appear here.</p>'}
           </div>
         </section>
+        ${attendanceTabContent}
         ${classworkTabContent}
       `;
     }
@@ -423,6 +482,238 @@ const Classes = {
         </div>
       </section>
     `;
+  },
+
+  renderAttendanceTab() {
+    return `
+      <section id="class-tab-attendance" class="class-tab-content" hidden>
+        <div class="class-detail-card">
+          <div class="class-detail-section-heading">
+            <div><div class="section-eyebrow">CLASS ROSTER</div><h3>Attendance</h3></div>
+          </div>
+          <div data-class-attendance-content><p class="class-detail-empty">Loading attendance…</p></div>
+        </div>
+      </section>
+    `;
+  },
+
+  formatAttendanceDate(value) {
+    if (!value) return "—";
+    const date = new Date(`${value}T00:00:00`);
+    return Number.isNaN(date.getTime())
+      ? String(value)
+      : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  },
+
+  formatAttendanceTime(value) {
+    return String(value || "").slice(0, 5);
+  },
+
+  async loadClassAttendance(classId) {
+    const container = document.querySelector("#class-tab-attendance [data-class-attendance-content]");
+    if (!container || !classId) return;
+    container.innerHTML = '<p class="class-detail-empty">Loading attendance…</p>';
+    try {
+      const data = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance`);
+      if (!container.isConnected || classId !== this.selectedClassId) return;
+      if (data.canManage) this.renderTeacherAttendance(container, classId, data);
+      else this.renderStudentAttendance(container, data);
+    } catch (error) {
+      if (!container.isConnected || classId !== this.selectedClassId) return;
+      container.innerHTML = `<p class="class-detail-empty class-attendance-error">${this.escapeHtml(error.message || "Could not load attendance.")}</p>`;
+    }
+  },
+
+  renderTeacherAttendance(container, classId, data) {
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const schedules = data.schedulePeriods || [];
+    const activeSchedules = schedules.filter((schedule) => schedule.active);
+    const scheduleById = new Map(schedules.map((schedule) => [String(schedule.id), schedule]));
+    const scheduleLabel = (schedule) =>
+      `${days[Number(schedule.day_of_week)] || "Day"} · ${this.formatAttendanceTime(schedule.starts_at)}–${this.formatAttendanceTime(schedule.ends_at)}`;
+    const today = new Date();
+    const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    container.innerHTML = `
+      <section class="class-attendance-section">
+        <h4>Timetable periods</h4>
+        <div class="class-attendance-schedule-list">
+          ${schedules.length ? schedules.map((schedule) => `
+            <div class="class-attendance-schedule-row">
+              <span><strong>${this.escapeHtml(scheduleLabel(schedule))}</strong><small>${this.escapeHtml(schedule.label || `Period ${schedule.period_order || ""}`)} · ${schedule.active ? "Published" : "Archived"}</small></span>
+            </div>
+          `).join("") : '<p class="class-detail-empty">No published timetable periods are set for this class.</p>'}
+        </div>
+      </section>
+      <section class="class-attendance-section">
+        <h4>Take attendance</h4>
+        ${activeSchedules.length ? `
+          <div class="class-attendance-open-controls">
+            <label><span>Scheduled period</span><select data-attendance-schedule-choice>${activeSchedules.map((schedule) =>
+              `<option value="${this.escapeHtml(schedule.id)}">${this.escapeHtml(scheduleLabel(schedule))}</option>`
+            ).join("")}</select></label>
+            <label><span>Class date</span><input type="date" data-attendance-session-date value="${todayValue}"></label>
+            <button type="button" class="app-primary-button" data-attendance-create-session>Open attendance</button>
+          </div>
+        ` : '<p class="class-detail-empty">A published timetable period is required before taking attendance.</p>'}
+        <p class="class-attendance-status" data-attendance-session-status role="status"></p>
+        <div data-attendance-session-editor></div>
+      </section>
+      <section class="class-attendance-section">
+        <h4>Attendance summary</h4>
+        <div class="class-table-wrap">
+          <table class="class-grade-table">
+            <thead><tr><th>Student</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th><th>Attendance rate</th></tr></thead>
+            <tbody>${(data.summaries || []).length ? data.summaries.map((summary) => `
+              <tr><td>${this.escapeHtml(summary.name)}</td><td>${summary.present}</td><td>${summary.absent}</td><td>${summary.late}</td><td>${summary.excused}</td><td>${summary.attendanceRate === null ? "—" : `${summary.attendanceRate}%`}</td></tr>
+            `).join("") : '<tr><td colspan="6">No enrolled students to report.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </section>
+      <section class="class-attendance-section">
+        <h4>Recorded sessions</h4>
+        <div class="class-table-wrap">
+          <table class="class-grade-table">
+            <thead><tr><th>Date</th><th>Scheduled period</th><th></th></tr></thead>
+            <tbody>${(data.sessions || []).length ? data.sessions.map((session) => {
+              const schedule = scheduleById.get(String(session.schedule_period_id));
+              return `<tr><td>${this.formatAttendanceDate(session.session_date)}</td><td>${this.escapeHtml(schedule ? scheduleLabel(schedule) : "Scheduled period")}</td><td><button type="button" class="app-secondary-button" data-attendance-open-session="${this.escapeHtml(session.id)}">Open</button></td></tr>`;
+            }).join("") : '<tr><td colspan="3">No attendance sessions have been recorded.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+
+    container.querySelector("[data-attendance-create-session]")?.addEventListener("click", async () => {
+      const status = container.querySelector("[data-attendance-session-status]");
+      status.textContent = "";
+      try {
+        const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance/sessions`, {
+          method: "POST",
+          body: {
+            schedulePeriodId: container.querySelector("[data-attendance-schedule-choice]").value,
+            sessionDate: container.querySelector("[data-attendance-session-date]").value
+          }
+        });
+        await this.openAttendanceSession(classId, result.session.id);
+        status.textContent = "Attendance session opened.";
+      } catch (error) {
+        status.textContent = error.message || "Could not open attendance.";
+      }
+    });
+    container.querySelectorAll("[data-attendance-open-session]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const status = container.querySelector("[data-attendance-session-status]");
+        status.textContent = "";
+        try {
+          await this.openAttendanceSession(classId, button.dataset.attendanceOpenSession);
+        } catch (error) {
+          status.textContent = error.message || "Could not open attendance.";
+        }
+      });
+    });
+  },
+
+  renderStudentAttendance(container, data) {
+    const summary = data.summary || {};
+    container.innerHTML = `
+      <section class="class-attendance-section">
+        <h4>Your attendance summary</h4>
+        <div class="class-attendance-summary">
+          <article><span>Present</span><strong>${summary.present || 0}</strong></article>
+          <article><span>Absent</span><strong>${summary.absent || 0}</strong></article>
+          <article><span>Late</span><strong>${summary.late || 0}</strong></article>
+          <article><span>Excused</span><strong>${summary.excused || 0}</strong></article>
+          <article><span>Attendance rate</span><strong>${summary.attendanceRate === null || summary.attendanceRate === undefined ? "—" : `${summary.attendanceRate}%`}</strong></article>
+        </div>
+      </section>
+      <section class="class-attendance-section">
+        <h4>Attendance history</h4>
+        <div class="class-table-wrap">
+          <table class="class-grade-table">
+            <thead><tr><th>Date</th><th>Scheduled period</th><th>Status</th><th>Note</th></tr></thead>
+            <tbody>${(data.entries || []).length ? data.entries.map((entry) => `
+              <tr><td>${this.formatAttendanceDate(entry.sessionDate)}</td><td>${this.escapeHtml(entry.schedulePeriod ? `${this.formatAttendanceTime(entry.schedulePeriod.starts_at)}–${this.formatAttendanceTime(entry.schedulePeriod.ends_at)}` : "—")}</td><td>${this.escapeHtml(String(entry.status || "").replace(/^\w/, (letter) => letter.toUpperCase()))}</td><td>${this.escapeHtml(entry.note || "")}</td></tr>
+            `).join("") : '<tr><td colspan="4">No attendance has been recorded yet.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  },
+
+  async openAttendanceSession(classId, sessionId) {
+    const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance/sessions/${encodeURIComponent(sessionId)}`);
+    const editor = document.querySelector("#class-tab-attendance [data-attendance-session-editor]");
+    if (!editor || classId !== this.selectedClassId) return;
+    const statusOptions = [
+      ["present", "Present"],
+      ["absent", "Absent"],
+      ["late", "Late"],
+      ["excused", "Excused"]
+    ];
+    editor.innerHTML = `
+      <div class="class-attendance-session-heading">
+        <h4>${this.formatAttendanceDate(result.session.session_date)} attendance</h4>
+        <div class="class-attendance-bulk">
+          <label><span>Set all</span><select data-attendance-bulk-status><option value="">Choose status</option>${statusOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>
+          <button type="button" class="app-secondary-button" data-attendance-apply-bulk>Apply</button>
+        </div>
+      </div>
+      ${(result.records || []).length ? `
+        <div class="class-table-wrap">
+          <table class="class-grade-table">
+            <thead><tr><th>Student</th><th>Status</th><th>Note (optional)</th></tr></thead>
+            <tbody>${result.records.map((record) => `
+              <tr data-attendance-student="${this.escapeHtml(record.studentId)}">
+                <td>${this.escapeHtml(record.studentName || "You")}</td>
+                <td><select data-attendance-record-status aria-label="${this.escapeHtml(`Attendance status for ${record.studentName || "you"}`)}"><option value="">Choose status</option>${statusOptions.map(([value, label]) =>
+                  `<option value="${value}" ${record.status === value ? "selected" : ""}>${label}</option>`
+                ).join("")}</select></td>
+                <td><input type="text" maxlength="500" data-attendance-record-note value="${this.escapeHtml(record.note || "")}" aria-label="Attendance note"></td>
+              </tr>
+            `).join("")}</tbody>
+          </table>
+        </div>
+        ${result.canManage ? '<button type="button" class="app-primary-button" data-attendance-save>Save attendance</button>' : ""}
+        <p class="class-attendance-status" data-attendance-save-status role="status"></p>
+      ` : '<p class="class-detail-empty">No students are enrolled in this class.</p>'}
+    `;
+    if (!result.canManage) {
+      editor.querySelectorAll("[data-attendance-record-status], [data-attendance-record-note]").forEach((input) => {
+        input.disabled = true;
+      });
+      return;
+    }
+    editor.querySelector("[data-attendance-apply-bulk]")?.addEventListener("click", () => {
+      const statusValue = editor.querySelector("[data-attendance-bulk-status]").value;
+      if (!statusValue) return;
+      editor.querySelectorAll("[data-attendance-record-status]").forEach((select) => {
+        select.value = statusValue;
+      });
+    });
+    editor.querySelector("[data-attendance-save]")?.addEventListener("click", async () => {
+      const saveStatus = editor.querySelector("[data-attendance-save-status]");
+      saveStatus.textContent = "";
+      const entries = [...editor.querySelectorAll("[data-attendance-student]")].map((row) => ({
+        studentId: row.dataset.attendanceStudent,
+        status: row.querySelector("[data-attendance-record-status]").value,
+        note: row.querySelector("[data-attendance-record-note]").value.trim()
+      }));
+      if (entries.some((entry) => !entry.status)) {
+        saveStatus.textContent = "Choose a status for every student before saving.";
+        return;
+      }
+      try {
+        await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance/sessions/${encodeURIComponent(sessionId)}`, {
+          method: "PUT",
+          body: { entries }
+        });
+        await this.loadClassAttendance(classId);
+        await this.openAttendanceSession(classId, sessionId);
+        document.querySelector("[data-attendance-save-status]").textContent = "Attendance saved.";
+      } catch (error) {
+        saveStatus.textContent = error.message || "Could not save attendance.";
+      }
+    });
   },
 
   renderQuizQuestionEditor(question = {}, index = 0) {
@@ -1128,6 +1419,9 @@ const Classes = {
     }
     if (tabName === 'reports') {
       this.loadClassReports(this.selectedClassId);
+    }
+    if (tabName === 'attendance') {
+      this.loadClassAttendance(this.selectedClassId);
     }
 
     const allButtons = content.querySelectorAll('.class-tab-btn');

@@ -78,9 +78,11 @@
           <p>The school address or general location shown in the workspace.</p>
           <h4>Theme</h4>
           <p>Controls the primary, secondary, accent, success, warning, background, and text colors used by the school LMS.</p>
+          <h3>Timetable</h3>
+          <p>School Administrators configure weekly time periods and the teacher and period count for each class. The LMS generates a conflict-checked draft, which can be edited and published. Attendance sessions can only be opened from published timetable periods.</p>
           <h3>API Connection</h3>
           <p>Stores the configured student API endpoint and must point to an authorized data source or service.</p>
-          <p class="docs-keywords">Keywords: edit school, school ID, school name, location, theme, colors, API</p>
+          <p class="docs-keywords">Keywords: edit school, school ID, school name, location, theme, colors, timetable, attendance, API</p>
         </section>
 
         <section id="academic-structure" data-doc-section>
@@ -158,16 +160,16 @@
           <h3>Normal join request</h3>
           <p>A signed-in user can choose a school and send a membership request. A School Administrator or approved process may accept or decline it.</p>
           <h3>Imported roster claim</h3>
-          <p>If the signed-in email matches an unused roster claim record, Join School asks whether the displayed school is correct. After confirmation, enter the claim code. Claim verification uses email and code only; account display name is not part of the check.</p>
+          <p>If the signed-in email matches an unused student or teacher invitation, Join School asks whether the displayed school is correct. After confirmation, enter the claim code. Claim verification uses email and code only; account display name is not part of the check.</p>
           <h3>Auto-join</h3>
-          <p>A valid claim code immediately creates an active student membership and marks the claim as used. No administrator approval request is needed for that imported record.</p>
-          <p class="docs-keywords">Keywords: join school, claim code, roster, imported student, membership, verification</p>
+          <p>A valid student code creates an active student membership. A valid teacher invitation activates the teacher account and creates an active teacher membership. Both are one-time claims and do not need an administrator approval request.</p>
+          <p class="docs-keywords">Keywords: join school, claim code, roster, imported student, teacher invitation, membership, verification</p>
         </section>
 
         <section id="roster-import" data-doc-section>
           <h2>CSV Roster Import</h2>
           <h3>Where it appears</h3>
-          <p>Roster import is available under School Settings and is desktop-only.</p>
+          <p>Student roster imports and teacher invitations are available under School Settings and are desktop-only.</p>
           <h3>Wizard steps</h3>
           <ol>
             <li>Upload a CSV file.</li>
@@ -181,7 +183,7 @@
           <table>
             <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
             <tbody>
-              <tr><td>full_name</td><td>Recommended</td><td>Student display name.</td></tr>
+              <tr><td>full_name</td><td>Yes</td><td>Imported person's display name.</td></tr>
               <tr><td>email</td><td>Yes</td><td>Primary identifier and login claim match.</td></tr>
               <tr><td>form</td><td>No</td><td>Target form or level.</td></tr>
               <tr><td>stream</td><td>No</td><td>Target stream or section.</td></tr>
@@ -190,9 +192,11 @@
               <tr><td>student_id</td><td>No</td><td>School student identifier.</td></tr>
             </tbody>
           </table>
+          <h3>Teacher invitation CSV</h3>
+          <p>Teacher imports require <code>full_name</code> and <code>email</code>. They create a one-time invitation only; the teacher is not assigned to a class until they claim it, activate their account, and a School Administrator assigns them.</p>
           <h3>Claim codes</h3>
-          <p>Each accepted row receives a unique claim code. Codes expire after seven days, cannot be reused after activation, and can be revealed or downloaded by authorized administrators.</p>
-          <p class="docs-keywords">Keywords: CSV, import, wizard, claim code, duplicate, preview, student roster</p>
+          <p>Accepted invitations receive unique one-time codes and expire after seven days. Teacher codes contain 160 bits of entropy. Verification stores a hash, while authorized administrators can reveal or download the encrypted code for distribution.</p>
+          <p class="docs-keywords">Keywords: CSV, import, wizard, claim code, duplicate, preview, student roster, teacher invitation</p>
         </section>
 
         <section id="administration" data-doc-section>
@@ -200,7 +204,7 @@
           <h3>Live Accounts</h3>
           <p>Lists verified accounts and active people associated with the school. Roles and removals are available to authorized global or school administrators according to permissions.</p>
           <h3>Unverified Accounts</h3>
-          <p>Lists unused, unexpired roster claim records. Use search to find a name or email, reveal a claim code, or download the record list.</p>
+          <p>Lists unused, unexpired student and teacher claim records. Use search to find a name or email, reveal a claim code, or download the record list.</p>
           <h3>Join Requests</h3>
           <p>Lists normal join requests that require administrator review. Accepting a request creates the appropriate active school membership.</p>
           <p class="docs-keywords">Keywords: administration, live accounts, unverified, join requests, roles, users</p>

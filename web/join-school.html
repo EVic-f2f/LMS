@@ -53,11 +53,11 @@
 
   <dialog id="roster-school-dialog" class="join-school-dialog">
     <form method="dialog" class="join-school-dialog-shell">
-      <div class="section-eyebrow">IMPORTED STUDENT</div>
+      <div class="section-eyebrow" id="roster-invitation-type">IMPORTED INVITATION</div>
       <h2 id="roster-school-question">Is this your school?</h2>
-      <p id="roster-school-copy">We found an imported roster record for your email.</p>
+      <p id="roster-school-copy">We found an imported invitation for your email.</p>
       <label class="auth-field" id="roster-code-wrap" hidden>Claim code
-        <input id="roster-code" type="text" autocomplete="off" maxlength="20" placeholder="Enter your claim code">
+        <input id="roster-code" type="text" autocomplete="off" spellcheck="false" maxlength="48" placeholder="Enter your claim code">
       </label>
       <p class="message join-message" id="roster-dialog-message" role="status"></p>
       <div class="join-school-dialog-actions">
@@ -89,6 +89,7 @@
       let schools = [];
       let importedSchoolMatch = null;
       const rosterDialog = document.getElementById('roster-school-dialog');
+      const rosterInvitationType = document.getElementById('roster-invitation-type');
       const rosterQuestion = document.getElementById('roster-school-question');
       const rosterCopy = document.getElementById('roster-school-copy');
       const rosterCodeWrap = document.getElementById('roster-code-wrap');
@@ -181,7 +182,11 @@
           if (!response.ok || !result.success || !result.matched) return;
           importedSchoolMatch = result;
           rosterQuestion.textContent = `Is this your school: ${result.schoolName}?`;
-          rosterCopy.textContent = 'We found an imported student record for your email.';
+          const isTeacherInvitation = result.accountRole === 'teacher';
+          rosterInvitationType.textContent = isTeacherInvitation ? 'TEACHER INVITATION' : 'STUDENT INVITATION';
+          rosterCopy.textContent = isTeacherInvitation
+            ? 'We found a teacher invitation for your email. Your account will not be assigned to classes until the invitation is claimed.'
+            : 'We found an imported student record for your email.';
           rosterCodeWrap.hidden = true;
           rosterDialogMessage.textContent = '';
           rosterYes.textContent = 'Yes';
@@ -236,8 +241,15 @@
           rosterDialog.close();
           importedSchoolMatch = null;
           rosterCodeInput.value = '';
+          if (result.userStatus && user) {
+            user.status = result.userStatus;
+            user.school_id = result.school_id || user.school_id;
+            localStorage.setItem('lmsCurrentUser', JSON.stringify(user));
+          }
           setMessage(result.claimed
-            ? 'Claim verified. You joined the school.'
+            ? (result.accountRole === 'teacher'
+              ? 'Teacher invitation verified. Your account is active and can now be assigned to classes.'
+              : 'Claim verified. You joined the school.')
             : 'School membership verified.');
           if (typeof IntroVideo !== 'undefined') IntroVideo.navigate('main.html');
         } catch (error) {

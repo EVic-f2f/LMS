@@ -409,14 +409,36 @@ function normalizeRosterRow(record, columnMap = {}) {
     };
 }
 
+function normalizeTeacherRow(record, columnMap = {}) {
+      const get = (canonicalName) => {
+          const sourceName = columnMap[canonicalName] || canonicalName;
+          return String(record[sourceName] || "").trim();
+      };
+      return {
+          full_name: get("full_name"),
+          email: get("email").toLowerCase()
+      };
+}
+
+function normalizeClaimCode(code) {
+      return String(code || "").replace(/[\s-]+/g, "").toUpperCase();
+}
+
 function generateClaimCode() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     const bytes = crypto.randomBytes(10);
     return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
 }
 
+function generateTeacherClaimCode() {
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const symbols = Array.from(crypto.randomBytes(32), (byte) => alphabet[byte & 31]).join("");
+      return symbols.match(/.{1,4}/g).join("-");
+}
+
 function encryptClaimCode(code) {
-    const key = crypto.createHash("sha256").update(getSessionSecret()).digest();
+      const secret = process.env.CLAIM_CODE_ENCRYPTION_KEY || getSessionSecret();
+      const key = crypto.createHash("sha256").update(secret).digest();
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
     const encrypted = Buffer.concat([cipher.update(String(code), "utf8"), cipher.final()]);
@@ -453,13 +475,34 @@ function decryptClaimCode(encryptedCode) {
 
 async function listClassesForUser(user, schoolId) {
     const isStudent = String(user.status) === "Student";
+    const isTeacher = normalizeUserStatus(user.status) === "Teacher";
     const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
+    let visibleClassIds = null;
+    if (!isStudent && !isAdministrator) {
+        const [createdClasses, teacherMemberships] = await Promise.all([
+            getPagedRows(() => requireSupabase().from("classes")
+                .select("id")
+                .eq("school_id", schoolId)
+                .eq("created_by", user.id), ["id"]),
+            isTeacher
+                ? getPagedRows(() => requireSupabase().from("class_members")
+                    .select("class_id")
+                    .eq("user_id", user.id)
+                    .eq("role", "teacher"), ["class_id"])
+                : Promise.resolve([])
+        ]);
+        visibleClassIds = [...new Set([
+            ...createdClasses.map((classRow) => String(classRow.id)),
+            ...teacherMemberships.map((membership) => String(membership.class_id))
+        ])];
+        if (!visibleClassIds.length) return [];
+    }
     const classRows = await getPagedRows(() => {
         let query = requireSupabase()
             .from("classes")
             .select("id, school_id, name, subject, created_by, created_at")
             .eq("school_id", schoolId);
-        if (!isStudent && !isAdministrator) query = query.eq("created_by", user.id);
+        if (visibleClassIds) query = query.in("id", visibleClassIds);
         return query;
     }, ["id"]);
     const classIds = classRows.map((classRow) => classRow.id);
@@ -846,6 +889,163 @@ function isQuizOpen(quiz, now = Date.now()) {
     const opensAt = quiz.open_at ? new Date(quiz.open_at).getTime() : null;
     const closesAt = quiz.close_at ? new Date(quiz.close_at).getTime() : null;
     return (!opensAt || now >= opensAt) && (!closesAt || now <= closesAt);
+}
+
+function isValidDateOnly(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+async function getClassAttendanceAccess(user, classRow) {
+    const { data: membership, error } = await requireSupabase()
+        .from("class_members")
+        .select("role")
+        .eq("class_id", classRow.id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+    if (error) throw error;
+
+    const memberRole = String(membership?.role || "").toLowerCase();
+    const isTeacher = normalizeUserStatus(user.status) === "Teacher" && memberRole === "teacher";
+    const isStudent = normalizeUserStatus(user.status) === "Student" && memberRole === "student";
+    const canManage = String(classRow.created_by) === String(user.id)
+        || await hasSchoolAdministratorAccess(user, classRow.school_id)
+        || isTeacher;
+    if (!canManage && !isStudent) throw httpError("You do not have access to attendance for this class.", 403);
+    return { canManage, isStudent };
+}
+
+async function getClassAttendanceData(classRow, user, access) {
+    const db = requireSupabase();
+    const [{ data: timetableRows, error: timetableError }, members] = await Promise.all([
+        db.from("school_timetables")
+            .select("id, status")
+            .eq("school_id", classRow.school_id)
+            .in("status", ["published", "archived"]),
+        access.canManage
+            ? getPagedRows(() => db.from("class_members")
+                .select("user_id, role")
+                .eq("class_id", classRow.id)
+                .eq("role", "student"), ["user_id"])
+            : Promise.resolve([])
+    ]);
+    if (timetableError) throw timetableError;
+
+    const timetableIds = (timetableRows || []).map((timetable) => timetable.id);
+    const timetableById = new Map((timetableRows || []).map((timetable) => [String(timetable.id), timetable]));
+    const scheduleEntries = timetableIds.length
+        ? await getPagedRows(() => db.from("class_schedule_periods")
+            .select("id, school_id, timetable_id, class_id, teacher_id, time_period_id")
+            .eq("class_id", classRow.id)
+            .in("timetable_id", timetableIds), ["time_period_id", "id"])
+        : [];
+    const timePeriodIds = [...new Set(scheduleEntries.map((entry) => entry.time_period_id))];
+    const timePeriods = timePeriodIds.length
+        ? await getPagedRows(() => db.from("school_timetable_periods")
+            .select("id, label, day_of_week, period_order, starts_at, ends_at")
+            .in("id", timePeriodIds), ["day_of_week", "period_order"])
+        : [];
+    const timePeriodsById = new Map(timePeriods.map((period) => [String(period.id), period]));
+    const schedulePeriods = scheduleEntries.map((entry) => {
+        const timePeriod = timePeriodsById.get(String(entry.time_period_id));
+        return {
+            ...entry,
+            label: timePeriod?.label || "",
+            day_of_week: timePeriod?.day_of_week,
+            period_order: timePeriod?.period_order,
+            starts_at: timePeriod?.starts_at,
+            ends_at: timePeriod?.ends_at,
+            active: timetableById.get(String(entry.timetable_id))?.status === "published"
+        };
+    });
+    const scheduleIds = schedulePeriods.map((period) => period.id);
+    const classSessions = scheduleIds.length
+        ? await getPagedRows(() => db.from("class_attendance_sessions")
+            .select("id, schedule_period_id, session_date, created_at")
+            .in("schedule_period_id", scheduleIds),
+        ["session_date", "id"])
+        : [];
+    const sessionIds = classSessions.map((session) => session.id);
+    const records = sessionIds.length
+        ? await getPagedRows(() => {
+            let query = db.from("class_attendance_records")
+                .select("session_id, student_id, status, note, updated_at")
+                .in("session_id", sessionIds);
+            if (access.isStudent) query = query.eq("student_id", user.id);
+            return query;
+        }, ["session_id", "student_id"])
+        : [];
+
+    const scheduleById = new Map(schedulePeriods.map((period) => [String(period.id), period]));
+    const sessionById = new Map(classSessions.map((session) => [String(session.id), session]));
+    if (access.isStudent) {
+        return {
+            canManage: false,
+            schedulePeriods,
+            sessions: classSessions,
+            summary: summarizeAttendance(records),
+            entries: records.map((record) => ({
+                ...record,
+                sessionDate: sessionById.get(String(record.session_id))?.session_date || null,
+                schedulePeriod: scheduleById.get(String(sessionById.get(String(record.session_id))?.schedule_period_id)) || null
+            }))
+        };
+    }
+
+    const userIds = [...new Set(members.map((member) => String(member.user_id)))];
+    const users = userIds.length
+        ? await getPagedRows(() => db.from("users")
+            .select("id, name")
+            .in("id", userIds), ["id"])
+        : [];
+    const usersById = new Map(users.map((row) => [String(row.id), row]));
+    const students = members.map((member) => ({
+        id: member.user_id,
+        name: usersById.get(String(member.user_id))?.name || "Student"
+    }));
+    const summaries = new Map(students.map((student) => [String(student.id), {
+        studentId: student.id,
+        name: student.name,
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+        marked: 0,
+        attendanceRate: null
+    }]));
+    for (const record of records) {
+        const summary = summaries.get(String(record.student_id));
+        if (!summary) continue;
+        summary[record.status] += 1;
+        summary.marked += 1;
+    }
+    for (const summary of summaries.values()) {
+        const denominator = summary.present + summary.absent + summary.late;
+        summary.attendanceRate = denominator
+            ? Number((((summary.present + summary.late) / denominator) * 100).toFixed(1))
+            : null;
+    }
+    return {
+        canManage: true,
+        schedulePeriods,
+        sessions: classSessions,
+        students,
+        summaries: [...summaries.values()]
+    };
+}
+
+function summarizeAttendance(records) {
+    const summary = { present: 0, absent: 0, late: 0, excused: 0, marked: 0, attendanceRate: null };
+    for (const record of records) {
+        summary[record.status] += 1;
+        summary.marked += 1;
+    }
+    const denominator = summary.present + summary.absent + summary.late;
+    summary.attendanceRate = denominator
+        ? Number((((summary.present + summary.late) / denominator) * 100).toFixed(1))
+        : null;
+    return summary;
 }
 
 
@@ -1374,9 +1574,152 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/attendance/reports") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "GET") {
+            sendJson(res, 405, { success: false, error: "Method not allowed." });
+            return;
+        }
+        (async () => {
+            const user = await getAuthenticatedUser(req);
+            const schoolId = await getAuthorizedSchoolId(req, user, url.searchParams.get("schoolId"));
+            const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
+            if (!isAdministrator && normalizeUserStatus(user.status) !== "Teacher") {
+                throw httpError("Teacher or School Administrator access is required for attendance reports.", 403);
+            }
+
+            const today = new Date().toISOString().slice(0, 10);
+            const until = String(url.searchParams.get("until") || today).trim();
+            const defaultFromDate = new Date(`${until}T00:00:00.000Z`);
+            defaultFromDate.setUTCDate(defaultFromDate.getUTCDate() - 29);
+            const from = String(url.searchParams.get("from") || defaultFromDate.toISOString().slice(0, 10)).trim();
+            if (!isValidDateOnly(from) || !isValidDateOnly(until) || from > until) {
+                throw httpError("Choose a valid attendance report date range.", 400);
+            }
+
+            const allClasses = await getPagedRows(() => requireSupabase()
+                .from("classes")
+                .select("id, name, created_by")
+                .eq("school_id", schoolId), ["name", "id"]);
+            let reportClasses = allClasses;
+            if (!isAdministrator) {
+                const classIds = allClasses.map((classRow) => classRow.id);
+                const taughtMemberships = classIds.length
+                    ? await getPagedRows(() => requireSupabase().from("class_members")
+                        .select("class_id")
+                        .eq("user_id", user.id)
+                        .eq("role", "teacher")
+                        .in("class_id", classIds), ["class_id"])
+                    : [];
+                const taughtIds = new Set(taughtMemberships.map((member) => String(member.class_id)));
+                reportClasses = allClasses.filter((classRow) =>
+                    String(classRow.created_by) === String(user.id) || taughtIds.has(String(classRow.id))
+                );
+            }
+
+            const reportClassIds = reportClasses.map((classRow) => classRow.id);
+            const reportTimetables = await getPagedRows(() => requireSupabase().from("school_timetables")
+                .select("id")
+                .eq("school_id", schoolId)
+                .in("status", ["published", "archived"]), ["id"]);
+            const timetableIds = reportTimetables.map((timetable) => timetable.id);
+            const schedulePeriods = reportClassIds.length && timetableIds.length
+                ? await getPagedRows(() => requireSupabase().from("class_schedule_periods")
+                    .select("id, class_id")
+                    .in("class_id", reportClassIds)
+                    .in("timetable_id", timetableIds), ["id"])
+                : [];
+            const scheduleById = new Map(schedulePeriods.map((period) => [String(period.id), period]));
+            const scheduleIds = schedulePeriods.map((period) => period.id);
+            const sessions = scheduleIds.length
+                ? await getPagedRows(() => requireSupabase().from("class_attendance_sessions")
+                    .select("id, schedule_period_id, session_date")
+                    .in("schedule_period_id", scheduleIds)
+                    .gte("session_date", from)
+                    .lte("session_date", until), ["session_date", "id"])
+                : [];
+            const sessionById = new Map(sessions.map((session) => [String(session.id), session]));
+            const sessionIds = sessions.map((session) => session.id);
+            const records = sessionIds.length
+                ? await getPagedRows(() => requireSupabase().from("class_attendance_records")
+                    .select("session_id, student_id, status")
+                    .in("session_id", sessionIds), ["session_id", "student_id"])
+                : [];
+            const userIds = [...new Set(records.map((record) => String(record.student_id)))];
+            const users = userIds.length
+                ? await getPagedRows(() => requireSupabase().from("users")
+                    .select("id, name")
+                    .in("id", userIds), ["id"])
+                : [];
+            const usersById = new Map(users.map((row) => [String(row.id), row]));
+            const classById = new Map(reportClasses.map((classRow) => [String(classRow.id), classRow]));
+            const classSummaries = new Map(reportClasses.map((classRow) => [String(classRow.id), {
+                classId: classRow.id,
+                className: classRow.name,
+                sessionCount: 0,
+                ...summarizeAttendance([])
+            }]));
+            for (const session of sessions) {
+                const schedule = scheduleById.get(String(session.schedule_period_id));
+                const summary = schedule ? classSummaries.get(String(schedule.class_id)) : null;
+                if (summary) summary.sessionCount += 1;
+            }
+
+            const studentSummaries = new Map();
+            for (const record of records) {
+                const session = sessionById.get(String(record.session_id));
+                const schedule = scheduleById.get(String(session?.schedule_period_id));
+                if (!schedule) continue;
+                const classKey = String(schedule.class_id);
+                const studentKey = `${classKey}:${record.student_id}`;
+                const classSummary = classSummaries.get(classKey);
+                if (classSummary) classSummary[record.status] += 1;
+                let studentSummary = studentSummaries.get(studentKey);
+                if (!studentSummary) {
+                    studentSummary = {
+                        classId: schedule.class_id,
+                        className: classById.get(classKey)?.name || "Class",
+                        studentId: record.student_id,
+                        studentName: usersById.get(String(record.student_id))?.name || "Student",
+                        ...summarizeAttendance([])
+                    };
+                    studentSummaries.set(studentKey, studentSummary);
+                }
+                studentSummary[record.status] += 1;
+            }
+
+            const calculateAttendanceRate = (summary) => {
+                const denominator = summary.present + summary.absent + summary.late;
+                summary.marked = summary.present + summary.absent + summary.late + summary.excused;
+                summary.attendanceRate = denominator
+                    ? Number((((summary.present + summary.late) / denominator) * 100).toFixed(1))
+                    : null;
+            };
+            const classes = [...classSummaries.values()];
+            classes.forEach(calculateAttendanceRate);
+            const students = [...studentSummaries.values()];
+            students.forEach(calculateAttendanceRate);
+            const overall = {
+                sessionCount: sessions.length,
+                ...summarizeAttendance(records)
+            };
+            sendJson(res, 200, { success: true, from, until, overall, classes, students });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     const classApiMatch = pathname === "/api/classes"
         || /^\/api\/classes\/[^/]+(?:\/join-requests(?:\/[^/]+\/respond)?|\/grades)?$/.test(pathname)
-        || /^\/api\/classes\/[^/]+\/quizzes(?:\/[^/]+(?:\/submit)?)?$/.test(pathname);
+        || /^\/api\/classes\/[^/]+\/quizzes(?:\/[^/]+(?:\/submit)?)?$/.test(pathname)
+        || /^\/api\/classes\/[^/]+\/attendance(?:\/sessions(?:\/[^/]+)?)?$/.test(pathname);
     if (classApiMatch) {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -1445,6 +1788,221 @@ function handleRequest(req, res) {
             if (classError) throw classError;
             if (!classRow) throw httpError("Class not found.", 404);
             await getAuthorizedSchoolId(req, user, classRow.school_id);
+
+            if (segments[3] === "attendance") {
+                const access = await getClassAttendanceAccess(user, classRow);
+                const attendanceRoute = segments[4] || "";
+
+                if (segments.length === 4 && req.method === "GET") {
+                    sendJson(res, 200, await getClassAttendanceData(classRow, user, access));
+                    return;
+                }
+
+                if (attendanceRoute === "sessions" && segments.length === 5 && req.method === "POST") {
+                    if (!access.canManage) throw httpError("Only an authorized teacher or administrator can create attendance sessions.", 403);
+                    const body = await readJsonBody(req);
+                    if (!body || typeof body !== "object" || Array.isArray(body)) {
+                        throw httpError("Attendance session details are required.", 400);
+                    }
+                    const schedulePeriodId = String(body.schedulePeriodId || "").trim();
+                    const sessionDate = String(body.sessionDate || "").trim();
+                    if (!isUuid(schedulePeriodId) || !isValidDateOnly(sessionDate)) {
+                        throw httpError("Choose a valid scheduled period and session date.", 400);
+                    }
+                    const { data: schedulePeriod, error: periodError } = await supabaseClient.from("class_schedule_periods")
+                        .select("id, timetable_id, time_period_id")
+                        .eq("id", schedulePeriodId)
+                        .eq("class_id", classRow.id)
+                        .maybeSingle();
+                    if (periodError) throw periodError;
+                    if (!schedulePeriod) throw httpError("That scheduled period was not found for this class.", 404);
+                    const [{ data: timetable, error: timetableError }, { data: timePeriod, error: timePeriodError }] = await Promise.all([
+                        supabaseClient.from("school_timetables")
+                            .select("id, school_id, academic_year_id, status")
+                            .eq("id", schedulePeriod.timetable_id)
+                            .eq("school_id", classRow.school_id)
+                            .maybeSingle(),
+                        supabaseClient.from("school_timetable_periods")
+                            .select("id, day_of_week, active")
+                            .eq("id", schedulePeriod.time_period_id)
+                            .eq("school_id", classRow.school_id)
+                            .maybeSingle()
+                    ]);
+                    if (timetableError) throw timetableError;
+                    if (timePeriodError) throw timePeriodError;
+                    if (timetable?.status !== "published" || !timePeriod?.active) {
+                        throw httpError("Attendance can only be opened for an active, published timetable period.", 409);
+                    }
+                    const { data: academicYear, error: academicYearError } = await supabaseClient.from("academic_years")
+                        .select("start_date, end_date")
+                        .eq("id", timetable.academic_year_id)
+                        .eq("school_id", classRow.school_id)
+                        .maybeSingle();
+                    if (academicYearError) throw academicYearError;
+                    if (!academicYear) throw httpError("The timetable academic year was not found.", 409);
+                    const date = new Date(`${sessionDate}T00:00:00.000Z`);
+                    if (date.getUTCDay() !== Number(timePeriod.day_of_week)
+                        || sessionDate < academicYear.start_date
+                        || sessionDate > academicYear.end_date) {
+                        throw httpError("The selected date does not match this scheduled class period.", 400);
+                    }
+
+                    let { data: session, error: sessionError } = await supabaseClient.from("class_attendance_sessions")
+                        .select("id, schedule_period_id, session_date, created_at")
+                        .eq("schedule_period_id", schedulePeriodId)
+                        .eq("session_date", sessionDate)
+                        .maybeSingle();
+                    if (sessionError) throw sessionError;
+                    if (!session) {
+                        const created = await supabaseClient.from("class_attendance_sessions")
+                            .insert({
+                                schedule_period_id: schedulePeriodId,
+                                session_date: sessionDate,
+                                created_by: user.id
+                            })
+                            .select("id, schedule_period_id, session_date, created_at")
+                            .single();
+                        session = created.data;
+                        sessionError = created.error;
+                        if (sessionError?.code === "23505") {
+                            const retry = await supabaseClient.from("class_attendance_sessions")
+                                .select("id, schedule_period_id, session_date, created_at")
+                                .eq("schedule_period_id", schedulePeriodId)
+                                .eq("session_date", sessionDate)
+                                .maybeSingle();
+                            session = retry.data;
+                            sessionError = retry.error;
+                        }
+                        if (sessionError) throw sessionError;
+                        sendJson(res, 201, { success: true, session });
+                        return;
+                    }
+                    sendJson(res, 200, { success: true, session });
+                    return;
+                }
+
+                if (attendanceRoute === "sessions" && segments.length === 6
+                    && ["GET", "PUT"].includes(req.method)) {
+                    const sessionId = segments[5];
+                    if (!isUuid(sessionId)) throw httpError("Invalid attendance session identifier.", 400);
+                    const { data: session, error: sessionError } = await supabaseClient.from("class_attendance_sessions")
+                        .select("id, schedule_period_id, session_date, created_at")
+                        .eq("id", sessionId)
+                        .maybeSingle();
+                    if (sessionError) throw sessionError;
+                    if (!session) throw httpError("Attendance session not found.", 404);
+                    const { data: schedulePeriod, error: periodError } = await supabaseClient.from("class_schedule_periods")
+                        .select("id, class_id, timetable_id, teacher_id, time_period_id")
+                        .eq("id", session.schedule_period_id)
+                        .eq("class_id", classRow.id)
+                        .maybeSingle();
+                    if (periodError) throw periodError;
+                    if (!schedulePeriod) throw httpError("Attendance session not found for this class.", 404);
+                    const { data: timePeriod, error: timePeriodError } = await supabaseClient.from("school_timetable_periods")
+                        .select("label, day_of_week, period_order, starts_at, ends_at")
+                        .eq("id", schedulePeriod.time_period_id)
+                        .maybeSingle();
+                    if (timePeriodError) throw timePeriodError;
+                    if (!timePeriod) throw httpError("Scheduled period not found for this attendance session.", 404);
+                    const scheduleDetails = { ...schedulePeriod, ...timePeriod };
+
+                    if (req.method === "PUT") {
+                        if (!access.canManage) throw httpError("Only an authorized teacher or administrator can edit attendance.", 403);
+                        const body = await readJsonBody(req);
+                        if (!body || typeof body !== "object" || Array.isArray(body)) {
+                            throw httpError("Attendance entries are required.", 400);
+                        }
+                        if (!Array.isArray(body.entries) || body.entries.length > 1000) {
+                            throw httpError("Attendance entries must be an array of up to 1,000 students.", 400);
+                        }
+                        const members = await getPagedRows(() => supabaseClient.from("class_members")
+                            .select("user_id")
+                            .eq("class_id", classRow.id)
+                            .eq("role", "student"), ["user_id"]);
+                        const studentIds = new Set(members.map((member) => String(member.user_id)));
+                        const entryIds = new Set();
+                        const allowedStatuses = new Set(["present", "absent", "late", "excused"]);
+                        const entries = body.entries.map((entry) => {
+                            if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+                                throw httpError("Each attendance entry must contain a student and status.", 400);
+                            }
+                            const studentId = String(entry.studentId || "").trim();
+                            const status = String(entry.status || "").toLowerCase();
+                            const note = String(entry.note || "").trim();
+                            if (!isUuid(studentId) || !studentIds.has(studentId)) {
+                                throw httpError("An attendance entry refers to a student who is not enrolled in this class.", 400);
+                            }
+                            if (entryIds.has(studentId)) throw httpError("Each student can appear only once in an attendance update.", 400);
+                            if (!allowedStatuses.has(status)) throw httpError("Choose a valid attendance status for every student.", 400);
+                            if (note.length > 500) throw httpError("Attendance notes must be 500 characters or fewer.", 400);
+                            entryIds.add(studentId);
+                            return {
+                                session_id: session.id,
+                                student_id: studentId,
+                                status,
+                                note,
+                                updated_by: user.id
+                            };
+                        });
+                        if (entryIds.size !== studentIds.size) {
+                            throw httpError("Submit an attendance status for every currently enrolled student.", 400);
+                        }
+                        if (entries.length) {
+                            const { error } = await supabaseClient.from("class_attendance_records")
+                                .upsert(entries, { onConflict: "session_id,student_id" });
+                            if (error) throw error;
+                        }
+                        sendJson(res, 200, { success: true });
+                        return;
+                    }
+
+                    const [records, members] = await Promise.all([
+                        getPagedRows(() => {
+                            let query = supabaseClient.from("class_attendance_records")
+                                .select("student_id, status, note, updated_at")
+                                .eq("session_id", session.id);
+                            if (access.isStudent) query = query.eq("student_id", user.id);
+                            return query;
+                        }, ["student_id"]),
+                        access.canManage
+                            ? getPagedRows(() => supabaseClient.from("class_members")
+                                .select("user_id, role")
+                                .eq("class_id", classRow.id)
+                                .eq("role", "student"), ["user_id"])
+                            : Promise.resolve([])
+                    ]);
+                    const userIds = access.canManage
+                        ? [...new Set(members.map((member) => String(member.user_id)))]
+                        : [];
+                    const students = userIds.length
+                        ? await getPagedRows(() => supabaseClient.from("users")
+                            .select("id, name")
+                            .in("id", userIds), ["id"])
+                        : [];
+                    const usersById = new Map(students.map((student) => [String(student.id), student]));
+                    const attendanceRecords = access.canManage
+                        ? members.map((member) => ({
+                            studentId: member.user_id,
+                            studentName: usersById.get(String(member.user_id))?.name || "Student",
+                            ...(records.find((record) => String(record.student_id) === String(member.user_id)) || {})
+                        }))
+                        : [{
+                          studentId: user.id,
+                          studentName: "You",
+                          ...(records[0] || {})
+                        }];
+                    sendJson(res, 200, {
+                        success: true,
+                        canManage: access.canManage,
+                        session,
+                        schedulePeriod: scheduleDetails,
+                        records: attendanceRecords
+                    });
+                    return;
+                }
+
+                throw httpError("Method not allowed.", 405);
+            }
 
             if (segments[3] === "quizzes") {
                 if (!SUPABASE_SECRET_KEY) {
@@ -2237,7 +2795,11 @@ function handleRequest(req, res) {
             const isGlobalAdministrator = isGlobalAdministratorUser(user);
             const isSchoolAdministrator = String(user.status) === "School Administrator";
             if (!isGlobalAdministrator && !isSchoolAdministrator) {
-                throw httpError("Only global or school administrators can import rosters.", 403);
+                throw httpError("Only global or school administrators can import CSV accounts.", 403);
+            }
+            const importType = String(payload.importType || "student").trim().toLowerCase();
+            if (!["student", "teacher"].includes(importType)) {
+                throw httpError("Choose a supported CSV import type.", 400);
             }
 
             let schoolId = String(payload.schoolId || user.school_id || "").trim();
@@ -2250,7 +2812,7 @@ function handleRequest(req, res) {
             if (action === "list") {
                 const { data, error } = await supabase
                     .from("roster_imports")
-                    .select("id, filename, status, accepted_count, rejected_count, duplicate_count, claim_count, created_at, completed_at")
+                    .select("id, filename, import_type, status, accepted_count, rejected_count, duplicate_count, claim_count, created_at, completed_at")
                     .eq("school_id", schoolId)
                     .order("created_at", { ascending: false })
                     .limit(100);
@@ -2278,7 +2840,7 @@ function handleRequest(req, res) {
                 }
                 const { data, error } = await supabase
                     .from("roster_claim_codes")
-                    .select("id, full_name, email, student_id, form, stream, subjects, class_code, expires_at, used_at, used_by")
+                    .select("id, full_name, email, account_role, student_id, form, stream, subjects, class_code, expires_at, used_at, used_by")
                     .in("school_id", claimSchoolIds)
                     .order("created_at", { ascending: false })
                     .limit(500);
@@ -2292,7 +2854,7 @@ function handleRequest(req, res) {
                 if (!isUuid(claimId)) throw httpError("A valid claim record is required.", 400);
                 const { data: claim, error } = await supabase
                     .from("roster_claim_codes")
-                    .select("id, school_id, encrypted_code, used_at, expires_at")
+                    .select("id, school_id, encrypted_code, account_role, used_at, expires_at")
                     .eq("id", claimId)
                     .eq("school_id", schoolId)
                     .maybeSingle();
@@ -2303,7 +2865,8 @@ function handleRequest(req, res) {
                 if (!claim.encrypted_code) throw httpError("This claim code is not available for reveal.", 404);
                 sendJson(res, 200, {
                     success: true,
-                    claimCode: decryptClaimCode(claim.encrypted_code)
+                    claimCode: decryptClaimCode(claim.encrypted_code),
+                    accountRole: claim.account_role || "student"
                 });
                 return;
             }
@@ -2313,12 +2876,22 @@ function handleRequest(req, res) {
                 const columnMap = payload.columnMap && typeof payload.columnMap === "object"
                     ? payload.columnMap
                     : {};
-                const [existingUsersResult, classesResult] = await Promise.all([
+                const [existingUsersResult, classesResult, activeTeacherMembershipsResult] = await Promise.all([
                     supabase.from("users").select("id, email, name").limit(10000),
-                    supabase.from("classes").select("id, name, subject").eq("school_id", schoolId)
+                    importType === "student"
+                        ? supabase.from("classes").select("id, name, subject").eq("school_id", schoolId)
+                        : Promise.resolve({ data: [], error: null }),
+                    importType === "teacher"
+                        ? supabase.from("school_memberships")
+                            .select("user_id")
+                            .eq("school_id", schoolId)
+                            .eq("role", "teacher")
+                            .eq("status", "active")
+                        : Promise.resolve({ data: [], error: null })
                 ]);
                 if (existingUsersResult.error) throw existingUsersResult.error;
                 if (classesResult.error) throw classesResult.error;
+                if (activeTeacherMembershipsResult.error) throw activeTeacherMembershipsResult.error;
 
                 const existingEmails = new Map(
                     (existingUsersResult.data || []).map((account) => [
@@ -2326,24 +2899,35 @@ function handleRequest(req, res) {
                         account
                     ])
                 );
+                const activeTeacherIds = new Set((activeTeacherMembershipsResult.data || [])
+                    .map((membership) => String(membership.user_id)));
                 const classMatches = new Set((classesResult.data || []).flatMap((classRow) => [
                     String(classRow.id || "").trim().toLowerCase(),
                     String(classRow.name || "").trim().toLowerCase(),
                     String(classRow.subject || "").trim().toLowerCase()
                 ]));
 
+                const seenEmails = new Set();
                 const rows = records.map((record) => {
-                    const normalized = normalizeRosterRow(record, columnMap);
+                    const normalized = importType === "teacher"
+                        ? normalizeTeacherRow(record, columnMap)
+                        : normalizeRosterRow(record, columnMap);
                     const errors = [];
                     const warnings = [];
                     if (!normalized.full_name) errors.push("Full name is required.");
-                    if (!normalized.email || !normalized.email.includes("@")) errors.push("A valid email is required.");
-                    if (!normalized.subjects.length) warnings.push("No subjects were listed.");
-                    if (normalized.class_code && !classMatches.has(normalized.class_code.toLowerCase())) {
+                    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized.email)) errors.push("A valid email is required.");
+                    const duplicateInFile = normalized.email && seenEmails.has(normalized.email);
+                    if (duplicateInFile) errors.push("This email appears more than once in the CSV.");
+                    if (normalized.email) seenEmails.add(normalized.email);
+                    if (importType === "student" && !normalized.subjects.length) warnings.push("No subjects were listed.");
+                    if (importType === "student" && normalized.class_code && !classMatches.has(normalized.class_code.toLowerCase())) {
                         warnings.push("Class code must be reviewed by the School Administrator.");
                     }
 
                     const existing = normalized.email ? existingEmails.get(normalized.email) : null;
+                    const alreadyActiveTeacher = importType === "teacher"
+                        && existing
+                        && activeTeacherIds.has(String(existing.id));
                     return {
                         rowNumber: record.__rowNumber,
                         raw: record,
@@ -2353,13 +2937,14 @@ function handleRequest(req, res) {
                         duplicate: existing
                             ? { id: existing.id, name: existing.name, email: existing.email }
                             : null,
+                        alreadyActiveTeacher: Boolean(alreadyActiveTeacher),
                         status: errors.length ? "rejected" : existing ? "duplicate" : "accepted"
                     };
                 });
 
                 sendJson(res, 200, {
                     success: true,
-                    filename: String(payload.filename || "roster.csv").trim(),
+                    filename: String(payload.filename || `${importType}_import.csv`).trim(),
                     rows,
                     summary: {
                         total: rows.length,
@@ -2376,13 +2961,51 @@ function handleRequest(req, res) {
             }
             const sourceRows = Array.isArray(payload.rows) ? payload.rows : [];
             if (!sourceRows.length) throw httpError("No roster rows were provided.", 400);
+            if (sourceRows.length > 10000) throw httpError("A CSV import cannot contain more than 10,000 rows.", 400);
+            if (sourceRows.some((row) => !row || typeof row !== "object" || Array.isArray(row))) {
+                throw httpError("Each CSV row must contain its mapped account details.", 400);
+            }
+
+            const existingTeacherEmails = new Set();
+            const activeTeacherEmails = new Set();
+            if (importType === "teacher") {
+                const teacherEmails = [...new Set(sourceRows.map((row) =>
+                    String(row?.normalized?.email || "").trim().toLowerCase()
+                ).filter(Boolean))];
+                const { data: existingTeachers, error: existingTeachersError } = teacherEmails.length
+                    ? await supabase.from("users")
+                        .select("id, email")
+                        .in("email", teacherEmails)
+                    : { data: [], error: null };
+                if (existingTeachersError) throw existingTeachersError;
+                for (const account of existingTeachers || []) {
+                    existingTeacherEmails.add(String(account.email || "").trim().toLowerCase());
+                }
+                const existingTeacherIds = (existingTeachers || []).map((account) => account.id);
+                const { data: activeMemberships, error: activeMembershipsError } = existingTeacherIds.length
+                    ? await supabase.from("school_memberships")
+                        .select("user_id")
+                        .eq("school_id", schoolId)
+                        .eq("role", "teacher")
+                        .eq("status", "active")
+                        .in("user_id", existingTeacherIds)
+                    : { data: [], error: null };
+                if (activeMembershipsError) throw activeMembershipsError;
+                const activeTeacherIds = new Set((activeMemberships || []).map((membership) => String(membership.user_id)));
+                for (const account of existingTeachers || []) {
+                    if (activeTeacherIds.has(String(account.id))) {
+                        activeTeacherEmails.add(String(account.email || "").trim().toLowerCase());
+                    }
+                }
+            }
 
             const importRow = await supabase
                 .from("roster_imports")
                 .insert({
                     school_id: schoolId,
                     uploaded_by: user.id,
-                    filename: String(payload.filename || "roster.csv").trim(),
+                    import_type: importType,
+                    filename: String(payload.filename || `${importType}_import.csv`).trim(),
                     status: "processing",
                     duplicate_count: sourceRows.filter((row) => row.status === "duplicate").length
                 })
@@ -2395,16 +3018,31 @@ function handleRequest(req, res) {
             let rejectedCount = 0;
             let claimCount = 0;
             const claims = [];
+            const seenTeacherEmails = new Set();
             for (const source of sourceRows) {
                 const normalized = source.normalized && typeof source.normalized === "object"
                     ? source.normalized
                     : {};
-                const duplicateDecision = source.status === "duplicate"
+                const normalizedEmail = String(normalized.email || "").trim().toLowerCase();
+                const duplicateDecision = source.status === "duplicate" || existingTeacherEmails.has(normalizedEmail)
                     ? String(source.duplicateDecision || "skip")
                     : null;
-                const errors = Array.isArray(source.errors) ? source.errors : [];
+                const errors = importType === "teacher"
+                    ? [
+                        ...(!String(normalized.full_name || "").trim() ? ["Full name is required."] : []),
+                        ...(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalizedEmail) ? ["A valid email is required."] : []),
+                        ...(normalizedEmail && seenTeacherEmails.has(normalizedEmail) ? ["This email appears more than once in the CSV."] : [])
+                    ]
+                    : Array.isArray(source.errors) ? source.errors : [];
+                if (normalizedEmail) seenTeacherEmails.add(normalizedEmail);
+                const isDuplicate = source.status === "duplicate" || existingTeacherEmails.has(normalizedEmail);
+                const alreadyActiveTeacher = importType === "teacher" && activeTeacherEmails.has(normalizedEmail);
                 const shouldImport = errors.length === 0
-                    && (source.status !== "duplicate" || duplicateDecision === "replace");
+                    && !alreadyActiveTeacher
+                    && (!isDuplicate || duplicateDecision === "replace");
+                const storedStatus = shouldImport
+                    ? "accepted"
+                    : isDuplicate || alreadyActiveTeacher ? "duplicate" : "rejected";
 
                 if (!shouldImport) {
                     rejectedCount += 1;
@@ -2419,7 +3057,7 @@ function handleRequest(req, res) {
                         row_number: Number(source.rowNumber || 0),
                         raw_row: source.raw || {},
                         normalized_row: normalized,
-                        status: shouldImport ? "accepted" : source.status === "duplicate" ? "duplicate" : "rejected",
+                        status: storedStatus,
                         duplicate_decision: duplicateDecision,
                         errors
                     })
@@ -2428,8 +3066,8 @@ function handleRequest(req, res) {
                 if (rowError) throw rowError;
 
                 if (shouldImport) {
-                    const code = generateClaimCode();
-                    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+                    const code = importType === "teacher" ? generateTeacherClaimCode() : generateClaimCode();
+                    const codeHash = crypto.createHash("sha256").update(normalizeClaimCode(code)).digest("hex");
                     const { error: hashUpdateError } = await supabase
                         .from("roster_import_rows")
                         .update({ claim_code_hash: codeHash })
@@ -2442,6 +3080,7 @@ function handleRequest(req, res) {
                             school_id: schoolId,
                             code_hash: codeHash,
                             encrypted_code: encryptClaimCode(code),
+                            account_role: importType,
                             full_name: String(normalized.full_name || "").trim(),
                             email: String(normalized.email || "").trim().toLowerCase(),
                             student_id: String(normalized.student_id || "").trim() || null,
@@ -2456,6 +3095,7 @@ function handleRequest(req, res) {
                     claims.push({
                         email: String(normalized.email || "").trim().toLowerCase(),
                         fullName: String(normalized.full_name || "").trim(),
+                        accountRole: importType,
                         code,
                         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
                     });
@@ -2487,6 +3127,636 @@ function handleRequest(req, res) {
         })().catch((error) => {
             sendJson(res, error.statusCode || 500, { success: false, error: error.message });
         });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/academic/timetable") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (!["GET", "POST"].includes(req.method)) {
+            sendJson(res, 405, { success: false, error: "Method not allowed." });
+            return;
+        }
+        (async () => {
+            const supabaseClient = requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const payload = req.method === "POST" ? await readJsonBody(req) : {};
+            const schoolId = String(
+                (req.method === "GET" ? url.searchParams.get("schoolId") : payload.schoolId)
+                || user.school_id || ""
+            ).trim();
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+            if (!isGlobalAdministratorUser(user)) await requireSchoolAdministratorMembership(user, schoolId);
+
+            if (req.method === "GET") {
+                const [{ data: academicYears, error: yearsError }, { data: classes, error: classesError }, { data: periods, error: periodsError }] = await Promise.all([
+                    supabaseClient.from("academic_years")
+                        .select("id, name, start_date, end_date, status")
+                        .eq("school_id", schoolId)
+                        .order("start_date", { ascending: false }),
+                    supabaseClient.from("classes")
+                        .select("id, name, subject, created_by")
+                        .eq("school_id", schoolId)
+                        .order("name", { ascending: true }),
+                    supabaseClient.from("school_timetable_periods")
+                        .select("id, label, day_of_week, period_order, starts_at, ends_at, active")
+                        .eq("school_id", schoolId)
+                        .order("day_of_week", { ascending: true })
+                        .order("period_order", { ascending: true })
+                ]);
+                if (yearsError) throw yearsError;
+                if (classesError) throw classesError;
+                if (periodsError) throw periodsError;
+
+                const activeTeacherMemberships = await getPagedRows(() => supabaseClient.from("school_memberships")
+                    .select("user_id")
+                    .eq("school_id", schoolId)
+                    .eq("role", "teacher")
+                    .eq("status", "active"), ["user_id"]);
+                const teacherIds = [...new Set(activeTeacherMemberships.map((membership) => String(membership.user_id)))];
+                const teacherRows = teacherIds.length
+                    ? await getPagedRows(() => supabaseClient.from("users")
+                        .select("id, name")
+                        .in("id", teacherIds), ["id"])
+                    : [];
+                const availableTeachers = teacherRows.map((teacher) => ({
+                    id: teacher.id,
+                    name: teacher.name || "Teacher"
+                }));
+                const requestedYearId = String(url.searchParams.get("academicYearId") || "").trim();
+                const academicYear = (academicYears || []).find((row) => String(row.id) === requestedYearId)
+                    || (academicYears || []).find((row) => String(row.status || "").toLowerCase() === "active")
+                    || (academicYears || [])[0]
+                    || null;
+                let timetable = null;
+                let requirements = [];
+                let entries = [];
+                if (academicYear) {
+                    const { data: timetables, error: timetableError } = await supabaseClient.from("school_timetables")
+                        .select("id, status, academic_year_id, created_at, updated_at, published_at")
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYear.id)
+                        .order("created_at", { ascending: false });
+                    if (timetableError) throw timetableError;
+                    timetable = (timetables || []).find((row) => row.status === "draft")
+                        || (timetables || []).find((row) => row.status === "published")
+                        || (timetables || [])[0]
+                        || null;
+                    const { data: requirementRows, error: requirementsError } = await supabaseClient.from("class_timetable_requirements")
+                        .select("school_id, academic_year_id, class_id, teacher_id, periods_per_week")
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYear.id)
+                        .order("class_id", { ascending: true });
+                    if (requirementsError) throw requirementsError;
+                    requirements = requirementRows || [];
+                    if (timetable) {
+                        entries = await getPagedRows(() => supabaseClient.from("class_schedule_periods")
+                            .select("id, class_id, teacher_id, time_period_id")
+                            .eq("timetable_id", timetable.id), ["class_id", "id"]);
+                    }
+                }
+                const classNames = new Map((classes || []).map((classRow) => [String(classRow.id), classRow.name]));
+                const periodNames = new Map((periods || []).map((period) => [String(period.id), period]));
+                sendJson(res, 200, {
+                    success: true,
+                    academicYears: academicYears || [],
+                    academicYear,
+                    classes: (classes || []).map((classRow) => ({
+                        ...classRow,
+                        teachers: availableTeachers
+                    })),
+                    periods: periods || [],
+                    timetable,
+                    requirements: requirements.map((row) => ({
+                        ...row,
+                        class_name: classNames.get(String(row.class_id)) || "Class",
+                        teacher_name: teacherNames.get(String(row.teacher_id)) || "Teacher"
+                    })),
+                    entries: entries.map((row) => ({
+                        ...row,
+                        class_name: classNames.get(String(row.class_id)) || "Class",
+                        teacher_name: teacherNames.get(String(row.teacher_id)) || "Teacher",
+                        period: periodNames.get(String(row.time_period_id)) || null
+                    }))
+                });
+                return;
+            }
+
+            const action = String(payload.action || "");
+            const academicYearId = String(payload.academicYearId || "").trim();
+            if (["save-requirements", "generate", "publish"].includes(action)) {
+                if (!isUuid(academicYearId)) throw httpError("Choose a valid academic year.", 400);
+                const { data: academicYear, error: academicYearError } = await supabaseClient.from("academic_years")
+                    .select("id, school_id")
+                    .eq("id", academicYearId)
+                    .eq("school_id", schoolId)
+                    .maybeSingle();
+                if (academicYearError) throw academicYearError;
+                if (!academicYear) throw httpError("Academic year not found for this school.", 404);
+            }
+
+            if (action === "save-periods") {
+                if (!Array.isArray(payload.periods) || payload.periods.length > 200) {
+                    throw httpError("Provide up to 200 timetable periods.", 400);
+                }
+                const { data: existingPeriods, error: existingError } = await supabaseClient.from("school_timetable_periods")
+                    .select("id, label, day_of_week, period_order, starts_at, ends_at, active")
+                    .eq("school_id", schoolId);
+                if (existingError) throw existingError;
+                const existingById = new Map((existingPeriods || []).map((period) => [String(period.id), period]));
+                const normalizedPeriods = payload.periods.map((period) => {
+                    if (!period || typeof period !== "object" || Array.isArray(period)) {
+                        throw httpError("Each timetable period must contain a label, weekday, order, and time range.", 400);
+                    }
+                    const id = period.id ? String(period.id).trim() : crypto.randomUUID();
+                    const label = String(period.label || "").trim();
+                    const dayOfWeek = Number(period.dayOfWeek);
+                    const periodOrder = Number(period.periodOrder);
+                    const startsAt = String(period.startsAt || "").trim();
+                    const endsAt = String(period.endsAt || "").trim();
+                    if (period.id && !existingById.has(id)) throw httpError("A timetable period does not belong to this school.", 400);
+                    if (!label || label.length > 80 || !Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6
+                        || !Number.isInteger(periodOrder) || periodOrder < 1 || periodOrder > 40
+                        || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(startsAt)
+                        || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(endsAt)
+                        || endsAt <= startsAt) {
+                        throw httpError("Enter a label, valid weekday and order, and an end time after the start time for every period.", 400);
+                    }
+                    const prior = existingById.get(id);
+                    return {
+                        id,
+                        school_id: schoolId,
+                        label,
+                        day_of_week: dayOfWeek,
+                        period_order: periodOrder,
+                        starts_at: startsAt,
+                        ends_at: endsAt,
+                        active: period.active !== false,
+                        created_by: prior?.created_by || user.id,
+                        prior
+                    };
+                });
+                const candidatePeriods = new Map((existingPeriods || []).map((period) => [String(period.id), period]));
+                for (const period of normalizedPeriods) candidatePeriods.set(period.id, period);
+                const dailyPeriods = new Map();
+                for (const period of candidatePeriods.values()) {
+                    if (!period.active) continue;
+                    const day = Number(period.day_of_week);
+                    const dayPeriods = dailyPeriods.get(day) || [];
+                    const start = String(period.starts_at).slice(0, 5);
+                    const end = String(period.ends_at).slice(0, 5);
+                    if (dayPeriods.some((other) => start < other.end && end > other.start)) {
+                        throw httpError("Active timetable periods on the same day cannot overlap.", 409);
+                    }
+                    dayPeriods.push({ start, end });
+                    dailyPeriods.set(day, dayPeriods);
+                }
+                const changedReferencedPeriods = normalizedPeriods.filter((period) => period.prior && (
+                    period.day_of_week !== Number(period.prior.day_of_week)
+                    || period.period_order !== Number(period.prior.period_order)
+                    || period.starts_at !== String(period.prior.starts_at).slice(0, 5)
+                    || period.ends_at !== String(period.prior.ends_at).slice(0, 5)
+                ));
+                const deactivatedPeriods = normalizedPeriods.filter((period) =>
+                    period.prior?.active && !period.active
+                );
+                const protectedPeriodIds = [...new Set([
+                    ...changedReferencedPeriods.map((period) => period.id),
+                    ...deactivatedPeriods.map((period) => period.id)
+                ])];
+                if (protectedPeriodIds.length) {
+                    const usedRows = await getPagedRows(() => supabaseClient.from("class_schedule_periods")
+                        .select("time_period_id, timetable_id")
+                        .eq("school_id", schoolId)
+                        .in("time_period_id", protectedPeriodIds), ["timetable_id", "time_period_id"]);
+                    const usedPeriodIds = new Set((usedRows || []).map((row) => String(row.time_period_id)));
+                    if (changedReferencedPeriods.some((period) => usedPeriodIds.has(String(period.id)))) {
+                        throw httpError("A time period used by a timetable cannot be moved or resized. Add a new period instead.", 409);
+                    }
+                    const deactivatedPeriodIds = deactivatedPeriods
+                        .map((period) => period.id)
+                        .filter((id) => usedPeriodIds.has(String(id)));
+                    const timetableIds = [...new Set((usedRows || [])
+                        .filter((row) => deactivatedPeriodIds.includes(String(row.time_period_id)))
+                        .map((row) => String(row.timetable_id)))];
+                    const usedTimetables = timetableIds.length
+                        ? await getPagedRows(() => supabaseClient.from("school_timetables")
+                            .select("id, status")
+                            .in("id", timetableIds)
+                            .in("status", ["published", "archived"]), ["id"])
+                        : [];
+                    if (usedTimetables.length) {
+                        throw httpError("A period used by a published or archived timetable cannot be deactivated.", 409);
+                    }
+                }
+                const rows = normalizedPeriods.map(({ prior, ...period }) => period);
+                if (rows.length) {
+                    const { error } = await supabaseClient.from("school_timetable_periods")
+                        .upsert(rows, { onConflict: "id" });
+                    if (error) throw error;
+                }
+                sendJson(res, 200, { success: true });
+                return;
+            }
+
+            if (action === "save-requirements") {
+                if (!Array.isArray(payload.requirements) || payload.requirements.length > 1000) {
+                    throw httpError("Provide timetable requirements for the classes you want to schedule.", 400);
+                }
+                const { data: classRows, error: classesError } = await supabaseClient.from("classes")
+                    .select("id, created_by")
+                    .eq("school_id", schoolId);
+                if (classesError) throw classesError;
+                const classById = new Map((classRows || []).map((row) => [String(row.id), row]));
+                const requested = new Map();
+                for (const item of payload.requirements) {
+                    const classId = String(item?.classId || "").trim();
+                    const teacherId = String(item?.teacherId || "").trim();
+                    const periodsPerWeek = Number(item?.periodsPerWeek);
+                    if (!isUuid(classId) || !classById.has(classId)
+                        || !isUuid(teacherId)
+                        || !Number.isInteger(periodsPerWeek) || periodsPerWeek < 1 || periodsPerWeek > 40
+                        || requested.has(classId)) {
+                        throw httpError("Each scheduled class needs a valid assigned teacher and 1 to 40 periods per week.", 400);
+                    }
+                    requested.set(classId, { class_id: classId, teacher_id: teacherId, periods_per_week: periodsPerWeek });
+                }
+                const teacherIds = [...new Set([...requested.values()].map((item) => item.teacher_id))];
+                const { data: memberships, error: membershipsError } = teacherIds.length
+                    ? await supabaseClient.from("school_memberships")
+                        .select("user_id")
+                        .eq("school_id", schoolId)
+                        .eq("role", "teacher")
+                        .eq("status", "active")
+                        .in("user_id", teacherIds)
+                    : { data: [], error: null };
+                if (membershipsError) throw membershipsError;
+                const activeTeacherIds = new Set((memberships || []).map((row) => String(row.user_id)));
+                for (const item of requested.values()) {
+                    if (!activeTeacherIds.has(String(item.teacher_id))) {
+                        throw httpError("Choose an activated teacher who belongs to this school.", 400);
+                    }
+                }
+                const classTeacherMemberships = [...requested.values()].map((item) => ({
+                    class_id: item.class_id,
+                    user_id: item.teacher_id,
+                    role: "teacher"
+                }));
+                if (classTeacherMemberships.length) {
+                    const { error } = await supabaseClient.from("class_members")
+                        .upsert(classTeacherMemberships, { onConflict: "class_id,user_id" });
+                    if (error) throw error;
+                }
+                const rows = [...requested.values()].map((item) => ({
+                    school_id: schoolId,
+                    academic_year_id: academicYearId,
+                    ...item,
+                    updated_by: user.id,
+                    updated_at: new Date().toISOString()
+                }));
+                if (rows.length) {
+                    const { error } = await supabaseClient.from("class_timetable_requirements")
+                        .upsert(rows, { onConflict: "academic_year_id,class_id" });
+                    if (error) throw error;
+                }
+                const { data: existingRequirements, error: existingRequirementsError } = await supabaseClient.from("class_timetable_requirements")
+                    .select("class_id")
+                    .eq("school_id", schoolId)
+                    .eq("academic_year_id", academicYearId);
+                if (existingRequirementsError) throw existingRequirementsError;
+                const removedClassIds = (existingRequirements || [])
+                    .map((row) => row.class_id)
+                    .filter((classId) => !requested.has(String(classId)));
+                if (removedClassIds.length) {
+                    const { error } = await supabaseClient.from("class_timetable_requirements")
+                        .delete()
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYearId)
+                        .in("class_id", removedClassIds);
+                    if (error) throw error;
+                }
+                sendJson(res, 200, { success: true });
+                return;
+            }
+
+            if (action === "generate") {
+                const [{ data: requirements, error: requirementsError }, { data: periods, error: periodsError }] = await Promise.all([
+                    supabaseClient.from("class_timetable_requirements")
+                        .select("class_id, teacher_id, periods_per_week")
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYearId),
+                    supabaseClient.from("school_timetable_periods")
+                        .select("id, day_of_week, active")
+                        .eq("school_id", schoolId)
+                        .eq("active", true)
+                ]);
+                if (requirementsError) throw requirementsError;
+                if (periodsError) throw periodsError;
+                if (!(requirements || []).length) throw httpError("Save at least one class requirement before generating a timetable.", 400);
+                if (!(periods || []).length) throw httpError("Add active timetable periods before generating a timetable.", 400);
+                const classIds = [...new Set(requirements.map((row) => String(row.class_id)))];
+                const [{ data: classes, error: classesError }, { data: rosters, error: rostersError }] = await Promise.all([
+                    supabaseClient.from("classes")
+                        .select("id, school_id")
+                        .eq("school_id", schoolId)
+                        .in("id", classIds),
+                    getPagedRows(() => supabaseClient.from("class_members")
+                        .select("class_id, user_id")
+                        .in("class_id", classIds)
+                        .eq("role", "student"), ["class_id", "user_id"])
+                        .then((rows) => ({ data: rows, error: null }))
+                ]);
+                if (classesError) throw classesError;
+                if (rostersError) throw rostersError;
+                const validClassIds = new Set((classes || []).map((row) => String(row.id)));
+                if (requirements.some((row) => !validClassIds.has(String(row.class_id)))) {
+                    throw httpError("A timetable requirement refers to a class outside this school.", 409);
+                }
+                const studentsByClass = new Map();
+                for (const membership of rosters || []) {
+                    const key = String(membership.class_id);
+                    if (!studentsByClass.has(key)) studentsByClass.set(key, new Set());
+                    studentsByClass.get(key).add(String(membership.user_id));
+                }
+                const teacherLoad = new Map();
+                const studentLoad = new Map();
+                for (const requirement of requirements) {
+                    if (Number(requirement.periods_per_week) > periods.length) {
+                        throw httpError("A class requires more periods than the number of active school periods.", 409);
+                    }
+                    const teacherKey = String(requirement.teacher_id);
+                    teacherLoad.set(teacherKey, (teacherLoad.get(teacherKey) || 0) + Number(requirement.periods_per_week));
+                    for (const studentId of studentsByClass.get(String(requirement.class_id)) || []) {
+                        studentLoad.set(studentId, (studentLoad.get(studentId) || 0) + Number(requirement.periods_per_week));
+                    }
+                }
+                if ([...teacherLoad.values()].some((count) => count > periods.length)
+                    || [...studentLoad.values()].some((count) => count > periods.length)) {
+                    throw httpError("A teacher or student has more weekly class periods than the school timetable can hold.", 409);
+                }
+                const shuffledPeriods = [...periods];
+                for (let index = shuffledPeriods.length - 1; index > 0; index -= 1) {
+                    const swapIndex = crypto.randomInt(index + 1);
+                    [shuffledPeriods[index], shuffledPeriods[swapIndex]] = [shuffledPeriods[swapIndex], shuffledPeriods[index]];
+                }
+                const assignments = [...requirements]
+                    .sort((left, right) =>
+                        (teacherLoad.get(String(right.teacher_id)) || 0) - (teacherLoad.get(String(left.teacher_id)) || 0)
+                        || (studentsByClass.get(String(right.class_id))?.size || 0)
+                        - (studentsByClass.get(String(left.class_id))?.size || 0)
+                    )
+                    .flatMap((requirement) => Array.from({ length: Number(requirement.periods_per_week) }, () => ({
+                        class_id: requirement.class_id,
+                        teacher_id: requirement.teacher_id
+                    })))
+                const allocated = new Array(assignments.length);
+                const occupantsByPeriod = new Map();
+                const candidateIndexes = new Array(assignments.length).fill(0);
+                let assignmentIndex = 0;
+                let searchNodes = 0;
+                while (assignmentIndex >= 0 && assignmentIndex < assignments.length && searchNodes < 100000) {
+                    const assignment = assignments[assignmentIndex];
+                    let placed = false;
+                    while (candidateIndexes[assignmentIndex] < shuffledPeriods.length && searchNodes < 100000) {
+                        const period = shuffledPeriods[candidateIndexes[assignmentIndex]++];
+                        searchNodes += 1;
+                        const periodOccupants = occupantsByPeriod.get(String(period.id)) || [];
+                        const assignmentStudents = studentsByClass.get(String(assignment.class_id)) || new Set();
+                        const conflicts = periodOccupants.some((other) => {
+                            if (String(other.class_id) === String(assignment.class_id)
+                                || String(other.teacher_id) === String(assignment.teacher_id)) return true;
+                            const otherStudents = studentsByClass.get(String(other.class_id)) || new Set();
+                            for (const studentId of assignmentStudents) if (otherStudents.has(studentId)) return true;
+                            return false;
+                        });
+                        if (conflicts) continue;
+                        const entry = { ...assignment, time_period_id: period.id };
+                        allocated[assignmentIndex] = entry;
+                        periodOccupants.push(entry);
+                        occupantsByPeriod.set(String(period.id), periodOccupants);
+                        assignmentIndex += 1;
+                        if (assignmentIndex < assignments.length) candidateIndexes[assignmentIndex] = 0;
+                        placed = true;
+                        break;
+                    }
+                    if (!placed) {
+                        candidateIndexes[assignmentIndex] = 0;
+                        assignmentIndex -= 1;
+                        if (assignmentIndex >= 0) {
+                            const previous = allocated[assignmentIndex];
+                            const previousKey = String(previous.time_period_id);
+                            const previousOccupants = occupantsByPeriod.get(previousKey) || [];
+                            occupantsByPeriod.set(previousKey, previousOccupants.filter((entry) => entry !== previous));
+                            allocated[assignmentIndex] = undefined;
+                        }
+                    }
+                }
+                if (assignmentIndex !== assignments.length) {
+                    throw httpError("Could not generate a conflict-free timetable. Add more available periods or reduce weekly class requirements.", 409);
+                }
+                let { data: timetable, error: timetableError } = await supabaseClient.from("school_timetables")
+                    .select("id, status")
+                    .eq("school_id", schoolId)
+                    .eq("academic_year_id", academicYearId)
+                    .eq("status", "draft")
+                    .maybeSingle();
+                if (timetableError) throw timetableError;
+                if (!timetable) {
+                    const created = await supabaseClient.from("school_timetables")
+                        .insert({ school_id: schoolId, academic_year_id: academicYearId, created_by: user.id })
+                        .select("id, status")
+                        .single();
+                    timetable = created.data;
+                    timetableError = created.error;
+                    if (timetableError?.code === "23505") {
+                        const retry = await supabaseClient.from("school_timetables")
+                            .select("id, status")
+                            .eq("school_id", schoolId)
+                            .eq("academic_year_id", academicYearId)
+                            .eq("status", "draft")
+                            .maybeSingle();
+                        timetable = retry.data;
+                        timetableError = retry.error;
+                    }
+                    if (timetableError) throw timetableError;
+                }
+                const { error: replaceError } = await supabaseClient.rpc("replace_school_timetable_draft", {
+                    p_timetable_id: timetable.id,
+                    p_entries: allocated.map((entry) => ({
+                        classId: entry.class_id,
+                        teacherId: entry.teacher_id,
+                        timePeriodId: entry.time_period_id
+                    })),
+                    p_created_by: user.id
+                });
+                if (replaceError) throw replaceError;
+                sendJson(res, 200, { success: true, timetableId: timetable.id, entryCount: allocated.length });
+                return;
+            }
+
+            if (action === "move-entry") {
+                const timetableId = String(payload.timetableId || "").trim();
+                const entryId = String(payload.entryId || "").trim();
+                const timePeriodId = String(payload.timePeriodId || "").trim();
+                if (!isUuid(timetableId) || !isUuid(entryId) || !isUuid(timePeriodId)) {
+                    throw httpError("Choose a valid draft timetable entry and period.", 400);
+                }
+                const [{ data: timetable, error: timetableError }, { data: entry, error: entryError }, { data: period, error: periodError }] = await Promise.all([
+                    supabaseClient.from("school_timetables")
+                        .select("id, status")
+                        .eq("id", timetableId)
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYearId)
+                        .maybeSingle(),
+                    supabaseClient.from("class_schedule_periods")
+                        .select("id, class_id, teacher_id, time_period_id")
+                        .eq("id", entryId)
+                        .eq("timetable_id", timetableId)
+                        .maybeSingle(),
+                    supabaseClient.from("school_timetable_periods")
+                        .select("id, active")
+                        .eq("id", timePeriodId)
+                        .eq("school_id", schoolId)
+                        .maybeSingle()
+                ]);
+                if (timetableError) throw timetableError;
+                if (entryError) throw entryError;
+                if (periodError) throw periodError;
+                if (timetable?.status !== "draft") throw httpError("Only draft timetable entries can be edited.", 409);
+                if (!entry || !period?.active) throw httpError("The timetable entry or active period was not found.", 404);
+                const otherEntries = await getPagedRows(() => supabaseClient.from("class_schedule_periods")
+                    .select("id, class_id, teacher_id, time_period_id")
+                    .eq("timetable_id", timetableId)
+                    .neq("id", entryId), ["id"]);
+                const conflictingEntries = (otherEntries || []).filter((other) =>
+                    String(other.time_period_id) === timePeriodId
+                    && (String(other.class_id) === String(entry.class_id)
+                        || String(other.teacher_id) === String(entry.teacher_id))
+                );
+                if (conflictingEntries.length) throw httpError("That period is already assigned to this class or teacher.", 409);
+                const classIdsForConflict = [...new Set([String(entry.class_id), ...(otherEntries || [])
+                    .filter((other) => String(other.time_period_id) === timePeriodId)
+                    .map((other) => String(other.class_id))])];
+                const conflictingRoster = classIdsForConflict.length > 1
+                    ? await getPagedRows(() => supabaseClient.from("class_members")
+                        .select("class_id, user_id")
+                        .in("class_id", classIdsForConflict)
+                        .eq("role", "student"), ["class_id", "user_id"])
+                    : [];
+                const targetStudents = new Set(conflictingRoster
+                    .filter((member) => String(member.class_id) === String(entry.class_id))
+                    .map((member) => String(member.user_id)));
+                const sharedStudentConflict = conflictingRoster.some((member) =>
+                    String(member.class_id) !== String(entry.class_id) && targetStudents.has(String(member.user_id))
+                    && (otherEntries || []).some((other) => String(other.class_id) === String(member.class_id)
+                        && String(other.time_period_id) === timePeriodId)
+                );
+                if (sharedStudentConflict) throw httpError("That period overlaps another class attended by one or more of these students.", 409);
+                const { data: movedEntry, error } = await supabaseClient.from("class_schedule_periods")
+                    .update({ time_period_id: timePeriodId })
+                    .eq("id", entryId)
+                    .eq("timetable_id", timetableId)
+                    .select("id")
+                    .maybeSingle();
+                if (error) throw error;
+                if (!movedEntry) throw httpError("The draft entry changed before it could be saved. Reload the timetable.", 409);
+                sendJson(res, 200, { success: true });
+                return;
+            }
+
+            if (action === "publish") {
+                const { data: timetable, error: timetableError } = await supabaseClient.from("school_timetables")
+                    .select("id, status")
+                    .eq("school_id", schoolId)
+                    .eq("academic_year_id", academicYearId)
+                    .eq("status", "draft")
+                    .maybeSingle();
+                if (timetableError) throw timetableError;
+                if (!timetable) throw httpError("Generate a draft timetable before publishing.", 409);
+                const [requirements, entries] = await Promise.all([
+                    getPagedRows(() => supabaseClient.from("class_timetable_requirements")
+                        .select("class_id, teacher_id, periods_per_week")
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYearId), ["class_id"]),
+                    getPagedRows(() => supabaseClient.from("class_schedule_periods")
+                        .select("id, class_id, teacher_id, time_period_id")
+                        .eq("timetable_id", timetable.id), ["id"])
+                ]);
+                const expectedByClass = new Map((requirements || []).map((row) => [String(row.class_id), {
+                    count: Number(row.periods_per_week),
+                    teacherId: String(row.teacher_id)
+                }]));
+                const actualByClass = new Map();
+                for (const entry of entries || []) {
+                    const key = String(entry.class_id);
+                    actualByClass.set(key, (actualByClass.get(key) || 0) + 1);
+                    if (expectedByClass.get(key)?.teacherId !== String(entry.teacher_id)) {
+                        throw httpError("A draft entry no longer matches its saved class teacher. Generate the draft again.", 409);
+                    }
+                }
+                if (!expectedByClass.size
+                    || [...expectedByClass].some(([classId, requirement]) =>
+                        (actualByClass.get(classId) || 0) !== requirement.count)
+                    || [...actualByClass.keys()].some((classId) => !expectedByClass.has(classId))) {
+                    throw httpError("The draft does not match the saved weekly class requirements. Generate it again before publishing.", 409);
+                }
+                const usedPeriodIds = [...new Set((entries || []).map((entry) => String(entry.time_period_id)))];
+                const activePeriodRows = usedPeriodIds.length
+                    ? await getPagedRows(() => supabaseClient.from("school_timetable_periods")
+                        .select("id")
+                        .eq("school_id", schoolId)
+                        .eq("active", true)
+                        .in("id", usedPeriodIds), ["id"])
+                    : [];
+                if (activePeriodRows.length !== usedPeriodIds.length) {
+                    throw httpError("The draft contains a period that is no longer active. Generate it again before publishing.", 409);
+                }
+                const classIds = [...new Set((entries || []).map((entry) => String(entry.class_id)))];
+                const studentMemberships = classIds.length
+                    ? await getPagedRows(() => supabaseClient.from("class_members")
+                        .select("class_id, user_id")
+                        .in("class_id", classIds)
+                        .eq("role", "student"), ["class_id", "user_id"])
+                    : [];
+                const studentsByClass = new Map();
+                for (const membership of studentMemberships) {
+                    const classKey = String(membership.class_id);
+                    if (!studentsByClass.has(classKey)) studentsByClass.set(classKey, new Set());
+                    studentsByClass.get(classKey).add(String(membership.user_id));
+                }
+                const occupied = new Map();
+                for (const entry of entries || []) {
+                    const periodKey = String(entry.time_period_id);
+                    const samePeriod = occupied.get(periodKey) || [];
+                    const entryStudents = studentsByClass.get(String(entry.class_id)) || new Set();
+                    const conflict = samePeriod.some((other) => {
+                        if (String(other.class_id) === String(entry.class_id)
+                            || String(other.teacher_id) === String(entry.teacher_id)) return true;
+                        const otherStudents = studentsByClass.get(String(other.class_id)) || new Set();
+                        for (const studentId of entryStudents) if (otherStudents.has(studentId)) return true;
+                        return false;
+                    });
+                    if (conflict) throw httpError("The draft contains a class, teacher, or student scheduling conflict.", 409);
+                    samePeriod.push(entry);
+                    occupied.set(periodKey, samePeriod);
+                }
+                const { error } = await supabaseClient.rpc("publish_school_timetable", {
+                    p_timetable_id: timetable.id
+                });
+                if (error) throw error;
+                sendJson(res, 200, { success: true, timetableId: timetable.id });
+                return;
+            }
+
+            throw httpError("Choose a valid timetable action.", 400);
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
         return;
     }
 
@@ -2786,7 +4056,7 @@ function handleRequest(req, res) {
             const email = String(user.email || "").trim().toLowerCase();
             const { data: claims, error } = await supabase
                 .from("roster_claim_codes")
-                .select("school_id")
+                .select("school_id, account_role")
                 .eq("email", email)
                 .is("used_at", null)
                 .gt("expires_at", new Date().toISOString())
@@ -2807,7 +4077,8 @@ function handleRequest(req, res) {
                 success: true,
                 matched: Boolean(school),
                 schoolId: school?.id || null,
-                schoolName: school?.name || "this school"
+                schoolName: school?.name || "this school",
+                accountRole: match.account_role || "student"
             });
         })().catch((error) => sendJson(res, error.statusCode || 500, {
             success: false,
@@ -2839,10 +4110,8 @@ function handleRequest(req, res) {
                     const user = await getAuthenticatedUser(req);
                     const email = String(user.email).trim().toLowerCase();
                     const membershipRole = getSchoolMembershipRole(user.status);
-                    if (!membershipRole) {
-                        sendJson(res, 400, { success: false, error: "Guest accounts cannot join a school" });
-                        return;
-                    }
+                    const claimCode = normalizeClaimCode(payload.claimCode);
+                    if (!membershipRole && !claimCode) throw httpError("Guest accounts cannot join a school.", 400);
                     const isGlobalAdministrator = isGlobalAdministratorUser(user);
                     const { data: school, error: schoolError } = await supabase.from("schools").select("id, config_json").eq("id", schoolId).maybeSingle();
                     if (schoolError) throw schoolError;
@@ -2853,23 +4122,22 @@ function handleRequest(req, res) {
 
                     const { data: existingMembership, error: existingMembershipError } = await supabase
                         .from("school_memberships")
-                        .select("school_id")
+                        .select("school_id, role")
                         .eq("user_id", user.id)
                         .eq("school_id", school.id)
                         .eq("status", "active")
                         .maybeSingle();
                     if (existingMembershipError) throw existingMembershipError;
-                    if (existingMembership) {
+                    if (existingMembership && !claimCode) {
                         sendJson(res, 200, { success: true, joined: true, alreadyMember: true, school_id: school.id });
                         return;
                     }
 
-                    const claimCode = String(payload.claimCode || "").trim().replace(/\s+/g, "").toUpperCase();
                     if (claimCode) {
                         const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
                         const { data: claim, error: claimError } = await supabase
                             .from("roster_claim_codes")
-                            .select("id, email, expires_at, used_at")
+                            .select("id, email, account_role, expires_at, used_at")
                             .eq("school_id", school.id)
                             .eq("email", email)
                             .eq("code_hash", codeHash)
@@ -2879,6 +4147,39 @@ function handleRequest(req, res) {
                         if (claim.used_at) throw httpError("This claim code has already been used.", 400);
                         if (new Date(claim.expires_at).getTime() <= Date.now()) throw httpError("This claim code has expired.", 400);
 
+                        const accountRole = claim.account_role || "student";
+                        if (accountRole === "teacher") {
+                            const { data: userStatus, error: activationError } = await supabase.rpc("claim_teacher_roster_invitation", {
+                                p_claim_id: claim.id,
+                                p_school_id: school.id,
+                                p_user_id: user.id,
+                                p_email: email
+                            });
+                            if (activationError?.code === "P0001") throw httpError(activationError.message, 400);
+                            if (activationError) throw activationError;
+                            const resolvedStatus = normalizeUserStatus(userStatus || "Teacher");
+                            sendJson(res, 200, {
+                                success: true,
+                                joined: true,
+                                claimed: true,
+                                accountRole,
+                                userStatus: resolvedStatus,
+                                school_id: school.id
+                            });
+                            return;
+                        }
+                        if (accountRole !== "student") throw httpError("This invitation has an unsupported account type.", 400);
+                        if (!membershipRole) throw httpError("Guest accounts cannot claim student invitations.", 400);
+                        if (existingMembership) {
+                            sendJson(res, 200, {
+                                success: true,
+                                joined: true,
+                                alreadyMember: true,
+                                accountRole,
+                                school_id: school.id
+                            });
+                            return;
+                        }
                         const { error: membershipError } = await supabase
                             .from("school_memberships")
                             .upsert({
@@ -2904,6 +4205,8 @@ function handleRequest(req, res) {
                             success: true,
                             joined: true,
                             claimed: true,
+                            accountRole,
+                            userStatus: normalizeUserStatus(user.status),
                             school_id: school.id
                         });
                         return;
@@ -2911,7 +4214,7 @@ function handleRequest(req, res) {
 
                     const { data: matchingClaim, error: matchingClaimError } = await supabase
                         .from("roster_claim_codes")
-                        .select("id")
+                        .select("id, account_role")
                         .eq("school_id", school.id)
                         .eq("email", email)
                         .is("used_at", null)
@@ -2925,7 +4228,7 @@ function handleRequest(req, res) {
                                 success: true,
                                 requiresSchoolConfirmation: true,
                                 school_id: school.id,
-                                message: "This email matches an imported roster record. Confirm that this is your school."
+                                message: "This email matches an imported invitation. Confirm that this is your school."
                             });
                             return;
                         }
@@ -2933,7 +4236,7 @@ function handleRequest(req, res) {
                             success: true,
                             requiresClaim: true,
                             school_id: school.id,
-                            message: "This email matches an imported roster record. Enter the claim code sent to you."
+                            message: "This email matches an imported invitation. Enter the claim code sent to you."
                         });
                         return;
                     }
