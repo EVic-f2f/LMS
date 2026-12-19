@@ -9,10 +9,9 @@ const UI = {
 
   openTab(evt, tabName) {
     const normalizedTabName = tabName === "Student" ? "Classes" : tabName;
-    this.currentTab = normalizedTabName;
 
-    if (normalizedTabName === "Settings" && !Auth.isTeacherOrHigher()) {
-      AppDialogs.alert("Only teachers and administrators can access Settings.");
+    if (normalizedTabName === "Settings" && !Auth.isSchoolAdministrator(App.currentAccount)) {
+      AppDialogs.alert("Only school administrators can access School Settings.");
       return;
     }
 
@@ -20,6 +19,8 @@ const UI = {
       AppDialogs.alert("Only school administrators can access HD.");
       return;
     }
+
+    this.currentTab = normalizedTabName;
 
     const tabcontent = document.querySelectorAll(".tabcontent");
     tabcontent.forEach(tab => tab.style.display = "none");

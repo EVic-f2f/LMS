@@ -3819,6 +3819,23 @@ body.lms-app .class-attendance-session-heading h4 {
   font-size: 0.9rem;
 }
 
+body.lms-app .class-attendance-session-meta,
+body.lms-app .class-attendance-session-date {
+  display: grid;
+  gap: 4px;
+}
+
+body.lms-app .class-attendance-session-date span {
+  color: var(--app-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+body.lms-app .class-attendance-session-date strong {
+  color: var(--app-ink);
+  font-size: 0.78rem;
+}
+
 body.lms-app .class-attendance-schedule-form,
 body.lms-app .class-attendance-open-controls,
 body.lms-app .class-attendance-report-filters {
@@ -3845,7 +3862,6 @@ body.lms-app .class-attendance-open-controls input,
 body.lms-app .class-attendance-open-controls select,
 body.lms-app .class-attendance-report-filters input,
 body.lms-app .class-attendance-bulk select,
-body.lms-app .class-grade-table [data-attendance-record-status],
 body.lms-app .class-grade-table [data-attendance-record-note] {
   min-width: 0;
   min-height: 38px;
@@ -3915,6 +3931,64 @@ body.lms-app .class-attendance-bulk {
   display: flex;
   align-items: end;
   gap: 8px;
+}
+
+body.lms-app .class-attendance-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+body.lms-app .class-attendance-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: box-shadow 120ms ease, transform 120ms ease;
+}
+
+body.lms-app .class-attendance-mark:hover {
+  transform: translateY(-1px);
+}
+
+body.lms-app .class-attendance-mark:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+
+body.lms-app .class-attendance-mark-present {
+  border-color: #9bd8b2;
+  background: #e8f7ed;
+  color: #176b37;
+}
+
+body.lms-app .class-attendance-mark-absent {
+  border-color: #f0b4b1;
+  background: #fff0ef;
+  color: #a12621;
+}
+
+body.lms-app .class-attendance-mark-late {
+  border-color: #f1d08a;
+  background: #fff7e5;
+  color: #8a5700;
+}
+
+body.lms-app .class-attendance-mark-excused {
+  border-color: #a8c9ef;
+  background: #edf5ff;
+  color: #235d98;
+}
+
+body.lms-app .class-attendance-mark.is-selected {
+  box-shadow: inset 0 0 0 2px currentColor;
 }
 
 body.lms-app .class-attendance-summary {

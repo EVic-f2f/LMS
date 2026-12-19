@@ -308,7 +308,7 @@ const App = {
   },
 
   applyAccessControl() {
-    const canEdit = Auth.isTeacherOrHigher(this.currentAccount);
+    const canManageSchoolSettings = Auth.isSchoolAdministrator(this.currentAccount);
     const classesTab = document.querySelector('.tablinks[data-tab="Classes"]');
     const settingsTab = document.querySelector('.tablinks[data-tab="Settings"]');
 
@@ -316,11 +316,11 @@ const App = {
       classesTab.style.display = 'flex';
     }
     if (settingsTab) {
-      settingsTab.style.display = canEdit ? 'flex' : 'none';
+      settingsTab.style.display = canManageSchoolSettings ? 'flex' : 'none';
     }
     const quickSettings = document.querySelector('[data-quick-settings]');
     if (quickSettings) {
-      quickSettings.style.display = canEdit ? 'flex' : 'none';
+      quickSettings.style.display = canManageSchoolSettings ? 'flex' : 'none';
     }
 
     const hdTab = document.querySelector('.tablinks[data-tab="HD"]');

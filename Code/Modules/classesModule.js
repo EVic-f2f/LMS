@@ -586,12 +586,29 @@ const Classes = {
     container.querySelector("[data-attendance-create-session]")?.addEventListener("click", async () => {
       const status = container.querySelector("[data-attendance-session-status]");
       status.textContent = "";
+      const scheduleId = container.querySelector("[data-attendance-schedule-choice]").value;
+      const sessionDate = container.querySelector("[data-attendance-session-date]").value;
+      const selectedSchedule = scheduleById.get(String(scheduleId));
+      if (!sessionDate) {
+        status.textContent = "Choose a class date before opening attendance.";
+        return;
+      }
+      if (!selectedSchedule) {
+        status.textContent = "Choose a published timetable period.";
+        return;
+      }
+      const selectedDate = new Date(`${sessionDate}T12:00:00`);
+      const scheduleDay = Number(selectedSchedule.day_of_week);
+      if (Number.isNaN(selectedDate.getTime()) || selectedDate.getDay() !== scheduleDay) {
+        status.textContent = `Choose a ${days[scheduleDay] || "valid date"} for the selected period.`;
+        return;
+      }
       try {
         const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance/sessions`, {
           method: "POST",
           body: {
-            schedulePeriodId: container.querySelector("[data-attendance-schedule-choice]").value,
-            sessionDate: container.querySelector("[data-attendance-session-date]").value
+            schedulePeriodId: scheduleId,
+            sessionDate
           }
         });
         await this.openAttendanceSession(classId, result.session.id);
@@ -645,18 +662,23 @@ const Classes = {
     const editor = document.querySelector("#class-tab-attendance [data-attendance-session-editor]");
     if (!editor || classId !== this.selectedClassId) return;
     const statusOptions = [
-      ["present", "Present"],
-      ["absent", "Absent"],
-      ["late", "Late"],
-      ["excused", "Excused"]
+      ["present", "Present", "P"],
+      ["absent", "Absent", "A"],
+      ["late", "Late", "L"],
+      ["excused", "Excused", "E"]
     ];
     editor.innerHTML = `
       <div class="class-attendance-session-heading">
-        <h4>${this.formatAttendanceDate(result.session.session_date)} attendance</h4>
-        <div class="class-attendance-bulk">
-          <label><span>Set all</span><select data-attendance-bulk-status><option value="">Choose status</option>${statusOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>
-          <button type="button" class="app-secondary-button" data-attendance-apply-bulk>Apply</button>
+        <div class="class-attendance-session-meta">
+          <h4>Attendance</h4>
+          <span class="class-attendance-session-date"><span>Class date</span><strong>${this.formatAttendanceDate(result.session.session_date)}</strong></span>
         </div>
+        ${result.canManage ? `
+          <div class="class-attendance-bulk">
+            <label><span>Set all</span><select data-attendance-bulk-status><option value="">Choose status</option>${statusOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>
+            <button type="button" class="app-secondary-button" data-attendance-apply-bulk>Apply</button>
+          </div>
+        ` : ""}
       </div>
       ${(result.records || []).length ? `
         <div class="class-table-wrap">
@@ -665,10 +687,17 @@ const Classes = {
             <tbody>${result.records.map((record) => `
               <tr data-attendance-student="${this.escapeHtml(record.studentId)}">
                 <td>${this.escapeHtml(record.studentName || "You")}</td>
-                <td><select data-attendance-record-status aria-label="${this.escapeHtml(`Attendance status for ${record.studentName || "you"}`)}"><option value="">Choose status</option>${statusOptions.map(([value, label]) =>
-                  `<option value="${value}" ${record.status === value ? "selected" : ""}>${label}</option>`
-                ).join("")}</select></td>
-                <td><input type="text" maxlength="500" data-attendance-record-note value="${this.escapeHtml(record.note || "")}" aria-label="Attendance note"></td>
+                <td>
+                  <div class="class-attendance-marks" role="group" aria-label="${this.escapeHtml(`Attendance for ${record.studentName || "you"}`)}">
+                    ${statusOptions.map(([value, label, mark]) => `
+                      <button type="button" class="class-attendance-mark class-attendance-mark-${value}${record.status === value ? " is-selected" : ""}" data-attendance-status-option="${value}" aria-label="${this.escapeHtml(label)}" title="${label}" aria-pressed="${record.status === value}">
+                        ${mark}
+                      </button>
+                    `).join("")}
+                  </div>
+                  <input type="hidden" data-attendance-record-status value="${this.escapeHtml(record.status || "")}">
+                </td>
+                <td><input type="text" maxlength="500" data-attendance-record-note value="${this.escapeHtml(record.note || "")}" aria-label="${this.escapeHtml(`Attendance note for ${record.studentName || "you"}`)}"></td>
               </tr>
             `).join("")}</tbody>
           </table>
@@ -678,16 +707,29 @@ const Classes = {
       ` : '<p class="class-detail-empty">No students are enrolled in this class.</p>'}
     `;
     if (!result.canManage) {
-      editor.querySelectorAll("[data-attendance-record-status], [data-attendance-record-note]").forEach((input) => {
+      editor.querySelectorAll("[data-attendance-status-option], [data-attendance-record-note]").forEach((input) => {
         input.disabled = true;
       });
       return;
     }
+    const setRecordStatus = (row, value) => {
+      row.querySelector("[data-attendance-record-status]").value = value;
+      row.querySelectorAll("[data-attendance-status-option]").forEach((button) => {
+        const selected = button.dataset.attendanceStatusOption === value;
+        button.classList.toggle("is-selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      });
+    };
+    editor.querySelectorAll("[data-attendance-student]").forEach((row) => {
+      row.querySelectorAll("[data-attendance-status-option]").forEach((button) => {
+        button.addEventListener("click", () => setRecordStatus(row, button.dataset.attendanceStatusOption));
+      });
+    });
     editor.querySelector("[data-attendance-apply-bulk]")?.addEventListener("click", () => {
       const statusValue = editor.querySelector("[data-attendance-bulk-status]").value;
       if (!statusValue) return;
-      editor.querySelectorAll("[data-attendance-record-status]").forEach((select) => {
-        select.value = statusValue;
+      editor.querySelectorAll("[data-attendance-student]").forEach((row) => {
+        setRecordStatus(row, statusValue);
       });
     });
     editor.querySelector("[data-attendance-save]")?.addEventListener("click", async () => {

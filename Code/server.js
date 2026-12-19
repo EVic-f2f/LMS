@@ -583,6 +583,18 @@ async function listClassesForUser(user, schoolId) {
     });
 }
 
+async function isAssignedClassTeacher(user, classId) {
+    if (normalizeUserStatus(user.status) !== "Teacher") return false;
+    const { data: membership, error } = await requireSupabase()
+        .from("class_members")
+        .select("role")
+        .eq("class_id", classId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+    if (error) throw error;
+    return String(membership?.role || "").toLowerCase() === "teacher";
+}
+
 async function getClassDetails(classRow, viewer) {
     const [members, classwork, quizzes] = await Promise.all([
         getPagedRows(
@@ -603,9 +615,12 @@ async function getClassDetails(classRow, viewer) {
     ]);
     const isOwner = String(classRow.created_by) === String(viewer.id);
     const isAdministrator = await hasSchoolAdministratorAccess(viewer, classRow.school_id);
-    const canManage = isOwner || isAdministrator;
     const viewerMembership = members.find((member) => String(member.user_id) === String(viewer.id));
-    if (!canManage && !viewerMembership) throw httpError("You do not have access to this class.", 403);
+    const membershipRole = String(viewerMembership?.role || "").toLowerCase();
+    const isAssignedTeacher = normalizeUserStatus(viewer.status) === "Teacher" && membershipRole === "teacher";
+    const isEnrolledStudent = normalizeUserStatus(viewer.status) === "Student" && membershipRole === "student";
+    const canManage = isOwner || isAdministrator || isAssignedTeacher;
+    if (!canManage && !isEnrolledStudent) throw httpError("You do not have access to this class.", 403);
 
     const requestQuery = () => {
         let query = requireSupabase()
@@ -716,14 +731,13 @@ async function getClassDetails(classRow, viewer) {
             const student = usersById.get(String(request.student_id));
             return { id: request.id, studentEmail: student?.email || "", studentName: student?.name || "Student", requestedAt: request.requested_at };
         }) : [],
-        isEnrolled: Boolean(viewerMembership && String(viewerMembership.role).toLowerCase() === "student"),
+        isEnrolled: isEnrolledStudent,
         studentGrades
     };
 }
 
 async function getQuizAccess(user, classRow) {
     const isOwner = String(classRow.created_by) === String(user.id);
-    const canManage = isOwner || await hasSchoolAdministratorAccess(user, classRow.school_id);
     const { data: membership, error } = await requireSupabase()
         .from("class_members")
         .select("role")
@@ -731,8 +745,11 @@ async function getQuizAccess(user, classRow) {
         .eq("user_id", user.id)
         .maybeSingle();
     if (error) throw error;
+    const isAssignedTeacher = normalizeUserStatus(user.status) === "Teacher"
+        && String(membership?.role || "").toLowerCase() === "teacher";
+    const canManage = isOwner || isAssignedTeacher || await hasSchoolAdministratorAccess(user, classRow.school_id);
     const isStudent = String(membership?.role || "").toLowerCase() === "student"
-        && String(user.status) === "Student";
+        && normalizeUserStatus(user.status) === "Student";
     if (!canManage && !isStudent) throw httpError("You do not have access to this class's quizzes.", 403);
     return { canManage, isStudent };
 }
@@ -1142,18 +1159,21 @@ async function getStorageScope(req) {
     }
 
     const ownsClass = String(classRow.created_by) === String(user.id);
-    const isMember = Boolean(membership);
-    if (!ownsClass && !isMember && !isAdministrator) {
+    const memberRole = String(membership?.role || "").toLowerCase();
+    const isAssignedTeacher = normalizeUserStatus(user.status) === "Teacher" && memberRole === "teacher";
+    const isStudentMember = normalizeUserStatus(user.status) === "Student" && memberRole === "student";
+    const canManage = ownsClass || isAdministrator || isAssignedTeacher;
+    if (!canManage && !isStudentMember) {
         const error = new Error("You do not have access to this class.");
         error.statusCode = 403;
         throw error;
     }
-    if (req.method === "POST" && !ownsClass && !isAdministrator) {
+    if (req.method === "POST" && !canManage) {
         const error = new Error("Only the class teacher or a school administrator can upload class files.");
         error.statusCode = 403;
         throw error;
     }
-    if (req.method === "DELETE" && !ownsClass && !isAdministrator) {
+    if (req.method === "DELETE" && !canManage) {
         const error = new Error("Only the class teacher or a school administrator can delete class files.");
         error.statusCode = 403;
         throw error;
@@ -1163,7 +1183,7 @@ async function getStorageScope(req) {
         user,
         schoolId,
         prefix: `schools/${schoolId}/classes/${classId}`,
-        canWrite: ownsClass || isAdministrator
+        canWrite: canManage
     };
 }
 
@@ -2287,7 +2307,9 @@ function handleRequest(req, res) {
                 if (action !== "accept" && action !== "reject") throw httpError("Choose accept or reject.", 400);
                 const isOwner = String(classRow.created_by) === String(user.id);
                 const isAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
-                if (!isOwner && !isAdministrator) throw httpError("Only the class teacher or a school administrator can review requests.", 403);
+                const isAssignedTeacher = !isOwner && !isAdministrator
+                    && await isAssignedClassTeacher(user, classId);
+                if (!isOwner && !isAdministrator && !isAssignedTeacher) throw httpError("Only the class teacher or a school administrator can review requests.", 403);
 
                 const requestId = segments[4];
                 if (!isUuid(requestId)) throw httpError("Invalid join request identifier.", 400);
@@ -2337,7 +2359,9 @@ function handleRequest(req, res) {
             if (req.method === "PUT" && segments.length === 4 && segments[3] === "grades") {
                 const isOwner = String(classRow.created_by) === String(user.id);
                 const isAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
-                if (!isOwner && !isAdministrator) throw httpError("Only the class teacher or a school administrator can save grades.", 403);
+                const isAssignedTeacher = !isOwner && !isAdministrator
+                    && await isAssignedClassTeacher(user, classId);
+                if (!isOwner && !isAdministrator && !isAssignedTeacher) throw httpError("Only the class teacher or a school administrator can save grades.", 403);
 
                 const body = await readJsonBody(req);
                 const studentGrades = body.studentGrades;
@@ -3302,6 +3326,14 @@ function handleRequest(req, res) {
                 });
                 const candidatePeriods = new Map((existingPeriods || []).map((period) => [String(period.id), period]));
                 for (const period of normalizedPeriods) candidatePeriods.set(period.id, period);
+                const periodOrders = new Set();
+                for (const period of candidatePeriods.values()) {
+                    const orderKey = `${period.day_of_week}:${period.period_order}`;
+                    if (periodOrders.has(orderKey)) {
+                        throw httpError("Each period on the same day needs a unique order number.", 409);
+                    }
+                    periodOrders.add(orderKey);
+                }
                 const dailyPeriods = new Map();
                 for (const period of candidatePeriods.values()) {
                     if (!period.active) continue;

@@ -341,6 +341,9 @@ const Settings = {
         <td><input class="settings-input" data-requirement-count type="number" min="0" max="40" value="${this.escapeHtml(requirement?.periods_per_week || 0)}" aria-label="Periods per week for ${this.escapeHtml(classRow.name)}"></td>
       </tr>`;
     }).join("");
+    const availableTeacherCount = new Set((data.classes || []).flatMap((classRow) =>
+      (classRow.teachers || []).map((teacher) => String(teacher.id))
+    )).size;
     const activePeriods = (data.periods || []).filter((period) => period.active);
     const timetable = data.timetable;
     const isDraft = timetable?.status === "draft";
@@ -378,6 +381,7 @@ const Settings = {
           <section class="timetable-editor-section">
             <h4>Weekly class requirements</h4>
             <p>Choose the teacher and number of periods per week for each class. Leave the count at 0 to exclude a class.</p>
+            ${data.classes?.length && !availableTeacherCount ? '<p class="class-attendance-error">No active teachers are available. Import and activate a teacher before assigning weekly periods.</p>' : ""}
             <div class="class-table-wrap"><table class="class-grade-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="3">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
             <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
           </section>
@@ -394,15 +398,31 @@ const Settings = {
       this.loadTimetable(container);
     });
     const status = container.querySelector("[data-timetable-status]");
+    const showError = (message) => {
+      status.textContent = message;
+      status.classList.add("class-attendance-error");
+    };
     const submit = async (payload, successMessage) => {
       status.textContent = "";
+      status.classList.remove("class-attendance-error");
+      const controls = [...container.querySelectorAll(".timetable-admin button, .timetable-admin select, .timetable-admin input")];
+      const previousDisabledStates = controls.map((control) => control.disabled);
+      controls.forEach((control) => { control.disabled = true; });
+      status.textContent = "Saving timetable changes...";
       try {
         await this.requestTimetable({ ...payload, academicYearId: data.academicYear?.id });
         await this.loadTimetable(container);
         const refreshedStatus = container.querySelector("[data-timetable-status]");
-        if (refreshedStatus) refreshedStatus.textContent = successMessage;
+        if (refreshedStatus) {
+          refreshedStatus.textContent = successMessage;
+          refreshedStatus.classList.remove("class-attendance-error");
+        }
       } catch (error) {
-        status.textContent = error.message || "Could not update the timetable.";
+        showError(error.message || "Could not update the timetable.");
+      } finally {
+        controls.forEach((control, index) => {
+          control.disabled = previousDisabledStates[index];
+        });
       }
     };
     container.querySelector("[data-timetable-save-periods]")?.addEventListener("click", () => {
@@ -415,14 +435,64 @@ const Settings = {
         endsAt: row.querySelector("[data-period-end]").value,
         active: row.querySelector("[data-period-active]").value === "true"
       })).filter((period) => period.id || period.label);
+      const invalidPeriod = periods.find((period) => {
+        const validTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+        return !period.label
+          || period.label.length > 80
+          || !Number.isInteger(period.dayOfWeek) || period.dayOfWeek < 0 || period.dayOfWeek > 6
+          || !Number.isInteger(period.periodOrder) || period.periodOrder < 1 || period.periodOrder > 40
+          || !validTime(period.startsAt)
+          || !validTime(period.endsAt)
+          || period.endsAt <= period.startsAt;
+      });
+      if (invalidPeriod) {
+        showError("Complete each period with a label, valid day and order, and an end time after its start time.");
+        return;
+      }
+      const periodOrders = new Set();
+      for (const period of periods) {
+        const orderKey = `${period.dayOfWeek}:${period.periodOrder}`;
+        if (periodOrders.has(orderKey)) {
+          showError("Each period on the same day needs a unique order number.");
+          return;
+        }
+        periodOrders.add(orderKey);
+      }
+      const periodsByDay = new Map();
+      for (const period of periods.filter((item) => item.active)) {
+        const dayPeriods = periodsByDay.get(period.dayOfWeek) || [];
+        if (dayPeriods.some((other) => period.startsAt < other.endsAt && period.endsAt > other.startsAt)) {
+          showError("Active periods on the same day cannot overlap. Adjust the times before saving.");
+          return;
+        }
+        dayPeriods.push(period);
+        periodsByDay.set(period.dayOfWeek, dayPeriods);
+      }
       submit({ action: "save-periods", periods }, "Time periods saved.");
     });
     container.querySelector("[data-timetable-save-requirements]")?.addEventListener("click", () => {
-      const requirements = [...container.querySelectorAll("[data-requirement-class]")].map((row) => ({
-        classId: row.dataset.requirementClass,
-        teacherId: row.querySelector("[data-requirement-teacher]").value,
-        periodsPerWeek: Number(row.querySelector("[data-requirement-count]").value)
-      })).filter((item) => item.periodsPerWeek > 0);
+      const requirements = [];
+      for (const row of container.querySelectorAll("[data-requirement-class]")) {
+        const teacherSelect = row.querySelector("[data-requirement-teacher]");
+        const periodsPerWeek = Number(row.querySelector("[data-requirement-count]").value);
+        if (!Number.isInteger(periodsPerWeek) || periodsPerWeek < 0 || periodsPerWeek > 40) {
+          showError("Periods per week must be a whole number from 0 to 40.");
+          return;
+        }
+        if (periodsPerWeek === 0) continue;
+        if (!teacherSelect.value) {
+          showError(teacherSelect.options.length < 2
+            ? "Activate a teacher before assigning weekly periods."
+            : "Choose an activated teacher for every class with weekly periods.");
+          teacherSelect.focus();
+          return;
+        }
+        requirements.push({
+          classId: row.dataset.requirementClass,
+          teacherId: teacherSelect.value,
+          periodsPerWeek
+        });
+      }
       submit({ action: "save-requirements", requirements }, "Class requirements saved.");
     });
     container.querySelector("[data-timetable-generate]")?.addEventListener("click", async () => {
