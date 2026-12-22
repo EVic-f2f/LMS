@@ -321,13 +321,12 @@ const Settings = {
     }
   },
 
-  timetableBlockEditorRow(block = {}, periodType = "lesson") {
-    const type = block.period_type === "break" ? "break" : periodType;
+  timetableSpecialBlockRow(block = {}, periodType = "break") {
+    const type = ["break", "activity"].includes(block.period_type) ? block.period_type : periodType;
     return `<div class="timetable-block-editor-row" data-timetable-block-row data-period-type="${type}">
-      <label class="settings-field"><span>${type === "break" ? "Break name" : "Period name"}</span><input class="settings-input" data-block-label maxlength="80" value="${this.escapeHtml(block.label || (type === "break" ? "Break" : ""))}" placeholder="${type === "break" ? "e.g. Lunch" : "e.g. Period 1"}"></label>
-      <label class="settings-field"><span>Starts</span><input class="settings-input" data-block-start type="time" value="${this.escapeHtml(this.formatTimetableTime(block.starts_at))}"></label>
-      <label class="settings-field"><span>Ends</span><input class="settings-input" data-block-end type="time" value="${this.escapeHtml(this.formatTimetableTime(block.ends_at))}"></label>
-      ${type === "lesson" ? `<label class="settings-field"><span>Available</span><select class="settings-input" data-block-active><option value="true" ${block.active !== false ? "selected" : ""}>Yes</option><option value="false" ${block.active === false ? "selected" : ""}>No</option></select></label>` : ""}
+      <label class="settings-field"><span>Block name</span><input class="settings-input" data-block-label maxlength="80" value="${this.escapeHtml(block.label || (type === "activity" ? "Devotion" : "Break"))}" placeholder="${type === "activity" ? "e.g. Devotion" : "e.g. Lunch"}"></label>
+      <label class="settings-field"><span>Starts at</span><input class="settings-input" data-block-start type="time" value="${this.escapeHtml(this.formatTimetableTime(block.starts_at))}"></label>
+      <label class="settings-field"><span>Duration (periods)</span><input class="settings-input" data-block-period-count type="number" min="1" max="40" step="1" value="${this.escapeHtml(block.period_count || 1)}"></label>
       <button type="button" class="timetable-remove-block" data-remove-timetable-block aria-label="Remove ${type}">Remove</button>
     </div>`;
   },
@@ -346,99 +345,88 @@ const Settings = {
     return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
   },
 
-  generateDayPeriods(day, breaks) {
+  groupTimetableBlocks(periods, periodType, periodLengthMinutes) {
+    const groups = [];
+    const orderedBlocks = periods
+      .filter((period) => period.period_type === periodType)
+      .slice()
+      .sort((left, right) => String(left.starts_at).localeCompare(String(right.starts_at)));
+    for (const period of orderedBlocks) {
+      const start = this.timetableMinutes(this.formatTimetableTime(period.starts_at));
+      const end = this.timetableMinutes(this.formatTimetableTime(period.ends_at));
+      if (start === null || end === null || end <= start) continue;
+      const slotLength = end - start;
+      const previous = groups[groups.length - 1];
+      if (slotLength === periodLengthMinutes && previous
+        && previous.label === period.label
+        && this.timetableMinutes(this.formatTimetableTime(previous.ends_at)) === start) {
+        previous.period_count += 1;
+        previous.ends_at = period.ends_at;
+      } else {
+        groups.push({
+          period_type: periodType,
+          label: period.label,
+          starts_at: period.starts_at,
+          ends_at: period.ends_at,
+          period_count: Math.max(1, Math.round(slotLength / periodLengthMinutes))
+        });
+      }
+    }
+    return groups;
+  },
+
+  generateDayPeriods(day, specialBlocks, periodLengthMinutes) {
     const dayStart = this.timetableMinutes(day.startsAt);
     const dayEnd = this.timetableMinutes(day.endsAt);
     if (dayStart === null || dayEnd === null || dayEnd <= dayStart) {
       throw new Error(`Enter valid start and end times for ${day.name}.`);
     }
-    const normalizedBreaks = breaks.map((block) => {
+    const periodLength = Number(periodLengthMinutes);
+    if (!Number.isInteger(periodLength) || periodLength < 5 || periodLength > 240) {
+      throw new Error("Set a period length from 5 to 240 minutes.");
+    }
+    const availableSlots = Math.floor((dayEnd - dayStart) / periodLength);
+    if (availableSlots < 1) throw new Error(`${day.name} is shorter than one period.`);
+    if (availableSlots > 40) throw new Error(`${day.name} cannot contain more than 40 periods.`);
+    const slots = new Array(availableSlots).fill(null);
+    for (const block of specialBlocks) {
       const start = this.timetableMinutes(block.startsAt);
-      const end = this.timetableMinutes(block.endsAt);
-      if (!block.label || start === null || end === null || end <= start || start < dayStart || end > dayEnd) {
-        throw new Error(`Each break on ${day.name} needs a name and valid times within the school day.`);
+      const periodCount = Number(block.periodCount);
+      const periodType = block.periodType;
+      if (!block.label || block.label.length > 80 || start === null
+        || !Number.isInteger(periodCount) || periodCount < 1 || periodCount > 40
+        || !["break", "activity"].includes(periodType)) {
+        throw new Error(`Each break or activity on ${day.name} needs a name, start time, and period count.`);
       }
-      return { ...block, start, end, periodType: "break", active: false };
-    }).sort((left, right) => left.start - right.start);
-    if (normalizedBreaks.some((block, index) => index > 0 && block.start < normalizedBreaks[index - 1].end)) {
-      throw new Error(`Breaks on ${day.name} cannot overlap.`);
+      const startOffset = start - dayStart;
+      const firstSlot = startOffset / periodLength;
+      const lastSlot = firstSlot + periodCount;
+      if (startOffset < 0 || !Number.isInteger(firstSlot) || lastSlot > availableSlots) {
+        throw new Error(`${block.label} on ${day.name} must start on a period boundary and fit within school hours.`);
+      }
+      for (let index = firstSlot; index < lastSlot; index += 1) {
+        if (slots[index]) throw new Error(`Breaks and activities on ${day.name} cannot overlap.`);
+        const slotStart = dayStart + index * periodLength;
+        slots[index] = {
+          label: block.label,
+          startsAt: this.timetableTimeFromMinutes(slotStart),
+          endsAt: this.timetableTimeFromMinutes(slotStart + periodLength),
+          periodType,
+          active: false
+        };
+      }
     }
-
-    const segments = [];
-    let cursor = dayStart;
-    for (const block of normalizedBreaks) {
-      if (block.start > cursor) segments.push({ start: cursor, end: block.start });
-      cursor = block.end;
-    }
-    if (cursor < dayEnd) segments.push({ start: cursor, end: dayEnd });
-    const lessons = [];
-    let lessonIndex = 1;
-    if (day.periodMode === "duration") {
-      const duration = Number(day.lessonDurationMinutes);
-      if (!Number.isInteger(duration) || duration < 5 || duration > 240) {
-        throw new Error(`Set a lesson duration from 5 to 240 minutes for ${day.name}.`);
-      }
-      for (const segment of segments) {
-        for (let start = segment.start; start + duration <= segment.end; start += duration) {
-          lessons.push({
-            label: `Period ${lessonIndex++}`,
-            startsAt: this.timetableTimeFromMinutes(start),
-            endsAt: this.timetableTimeFromMinutes(start + duration),
-            periodType: "lesson",
-            active: true
-          });
-        }
-      }
-    } else if (day.periodMode === "count") {
-      const periodCount = Number(day.periodsPerDay);
-      const availableMinutes = segments.reduce((total, segment) => total + segment.end - segment.start, 0);
-      if (!Number.isInteger(periodCount) || periodCount < 1 || periodCount > 40
-        || periodCount > availableMinutes || periodCount < segments.length) {
-        throw new Error(`The period count for ${day.name} cannot fit around the school hours and breaks.`);
-      }
-      const counts = segments.map(() => 1);
-      for (let remaining = periodCount - counts.length; remaining > 0; remaining -= 1) {
-        let bestIndex = -1;
-        let bestScore = -1;
-        segments.forEach((segment, index) => {
-          const length = segment.end - segment.start;
-          if (counts[index] >= length) return;
-          const score = length / (counts[index] + 1);
-          if (score > bestScore) {
-            bestIndex = index;
-            bestScore = score;
-          }
-        });
-        if (bestIndex < 0) throw new Error(`The period count for ${day.name} cannot fit around the school hours and breaks.`);
-        counts[bestIndex] += 1;
-      }
-      segments.forEach((segment, index) => {
-        const count = counts[index];
-        const segmentLength = segment.end - segment.start;
-        const baseLength = Math.floor(segmentLength / count);
-        let extraMinutes = segmentLength % count;
-        let start = segment.start;
-        for (let slot = 0; slot < count; slot += 1) {
-          const length = baseLength + (extraMinutes > 0 ? 1 : 0);
-          extraMinutes -= extraMinutes > 0 ? 1 : 0;
-          lessons.push({
-            label: `Period ${lessonIndex++}`,
-            startsAt: this.timetableTimeFromMinutes(start),
-            endsAt: this.timetableTimeFromMinutes(start + length),
-            periodType: "lesson",
-            active: true
-          });
-          start += length;
-        }
-      });
-    }
-    return [...lessons, ...normalizedBreaks].map((block) => ({
-      ...block,
+    return slots.map((block, index) => ({
+      ...(block || {
+        label: `Period ${index + 1}`,
+        startsAt: this.timetableTimeFromMinutes(dayStart + index * periodLength),
+        endsAt: this.timetableTimeFromMinutes(dayStart + (index + 1) * periodLength),
+        periodType: "lesson",
+        active: true
+      }),
       dayOfWeek: Number(day.dayOfWeek),
-      startsAt: block.startsAt || this.timetableTimeFromMinutes(block.start),
-      endsAt: block.endsAt || this.timetableTimeFromMinutes(block.end)
-    })).sort((left, right) => left.startsAt.localeCompare(right.startsAt))
-      .map((block, index) => ({ ...block, periodOrder: index + 1 }));
+      periodOrder: index + 1
+    }));
   },
 
   renderTimetable(container, data) {
@@ -456,13 +444,20 @@ const Settings = {
           `<option value="${this.escapeHtml(teacher.id)}" ${String(requirement?.teacher_id) === String(teacher.id) ? "selected" : ""}>${this.escapeHtml(teacher.name)}</option>`
         ).join("")}</select></td>
         <td><input class="settings-input" data-requirement-count type="number" min="0" max="40" value="${this.escapeHtml(requirement?.periods_per_week || 0)}" aria-label="Periods per week for ${this.escapeHtml(classRow.name)}"></td>
+        <td><input class="settings-input" data-requirement-daily-cap type="number" min="1" max="40" value="${this.escapeHtml(requirement?.max_periods_per_day || 3)}" aria-label="Maximum periods per day for ${this.escapeHtml(classRow.name)}"></td>
       </tr>`;
     }).join("");
     const availableTeacherCount = new Set((data.classes || []).flatMap((classRow) =>
       (classRow.teachers || []).map((teacher) => String(teacher.id))
     )).size;
     const currentPeriods = (data.periods || []).filter((period) => period.is_current !== false);
-    const activePeriods = currentPeriods.filter((period) => period.active && period.period_type !== "break");
+    const activePeriods = currentPeriods.filter((period) => period.active && period.period_type === "lesson");
+    const configuredPeriodLength = Number((data.daySettings || []).find((day) =>
+      Number.isInteger(Number(day.lesson_duration_minutes))
+      && Number(day.lesson_duration_minutes) >= 5
+      && Number(day.lesson_duration_minutes) <= 240
+    )?.lesson_duration_minutes);
+    const periodLengthMinutes = configuredPeriodLength || 30;
     const timetable = data.timetable;
     const isDraft = timetable?.status === "draft";
     const entries = (data.entries || []).slice().sort((left, right) => {
@@ -491,10 +486,9 @@ const Settings = {
     const dayRows = days.map((name, dayOfWeek) => {
       const settings = daySettingsByDay.get(dayOfWeek) || {};
       const isSchoolDay = settings.is_school_day !== false;
-      const mode = ["duration", "count", "manual"].includes(settings.period_mode) ? settings.period_mode : "duration";
       const dayPeriods = currentPeriods.filter((period) => Number(period.day_of_week) === dayOfWeek);
-      const lessonRows = dayPeriods.filter((period) => period.period_type !== "break");
-      const breakRows = dayPeriods.filter((period) => period.period_type === "break");
+      const breakRows = this.groupTimetableBlocks(dayPeriods, "break", periodLengthMinutes);
+      const activityRows = this.groupTimetableBlocks(dayPeriods, "activity", periodLengthMinutes);
       return `<article class="timetable-day-settings" data-timetable-day-row data-day-of-week="${dayOfWeek}">
         <header class="timetable-day-heading">
           <label><input type="checkbox" data-day-open ${isSchoolDay ? "checked" : ""}><span>${name}</span></label>
@@ -504,23 +498,16 @@ const Settings = {
           <div class="timetable-day-hours">
             <label class="settings-field"><span>School starts</span><input class="settings-input" type="time" data-day-start value="${this.escapeHtml(this.formatTimetableTime(settings.starts_at || "08:00"))}"></label>
             <label class="settings-field"><span>School ends</span><input class="settings-input" type="time" data-day-end value="${this.escapeHtml(this.formatTimetableTime(settings.ends_at || "15:00"))}"></label>
-            <label class="settings-field"><span>Period setup</span><select class="settings-input" data-period-mode>
-              <option value="duration" ${mode === "duration" ? "selected" : ""}>By lesson duration</option>
-              <option value="count" ${mode === "count" ? "selected" : ""}>By periods per day</option>
-              <option value="manual" ${mode === "manual" ? "selected" : ""}>Manual periods</option>
-            </select></label>
-            <label class="settings-field" data-mode-panel="duration" ${mode === "duration" ? "" : "hidden"}><span>Lesson length (minutes)</span><input class="settings-input" type="number" min="5" max="240" step="1" data-lesson-duration value="${this.escapeHtml(settings.lesson_duration_minutes || 40)}"></label>
-            <label class="settings-field" data-mode-panel="count" ${mode === "count" ? "" : "hidden"}><span>Periods per day</span><input class="settings-input" type="number" min="1" max="40" step="1" data-period-count value="${this.escapeHtml(settings.periods_per_day || Math.max(1, lessonRows.length))}"></label>
           </div>
-          <section class="timetable-block-editor" data-manual-blocks ${mode === "manual" ? "" : "hidden"}>
-            <h5>Lesson periods</h5>
-            <div data-manual-block-list>${lessonRows.map((period) => this.timetableBlockEditorRow(period, "lesson")).join("")}</div>
-            <button type="button" class="app-secondary-button" data-add-manual-block>Add lesson period</button>
-          </section>
           <section class="timetable-block-editor">
             <h5>Breaks</h5>
-            <div data-break-list>${breakRows.map((period) => this.timetableBlockEditorRow(period, "break")).join("")}</div>
+            <div data-break-list>${breakRows.map((period) => this.timetableSpecialBlockRow(period, "break")).join("")}</div>
             <button type="button" class="app-secondary-button" data-add-break>Add break</button>
+          </section>
+          <section class="timetable-block-editor">
+            <h5>School activities</h5>
+            <div data-activity-list>${activityRows.map((period) => this.timetableSpecialBlockRow(period, "activity")).join("")}</div>
+            <button type="button" class="app-secondary-button" data-add-activity>Add activity</button>
           </section>
         </div>
       </article>`;
@@ -540,8 +527,9 @@ const Settings = {
       if (settings?.is_school_day === false) return `<td><span class="timetable-grid-closed">Closed</span></td>`;
       if (!period) return "<td><span class=\"timetable-grid-empty\">—</span></td>";
       const time = `${this.formatTimetableTime(period.starts_at)}–${this.formatTimetableTime(period.ends_at)}`;
-      if (period.period_type === "break") {
-        return `<td><div class="timetable-grid-block timetable-grid-break"><strong>${this.escapeHtml(period.label || "Break")}</strong><small>${time}</small></div></td>`;
+      if (period.period_type !== "lesson") {
+        const blockClass = period.period_type === "activity" ? "timetable-grid-activity" : "timetable-grid-break";
+        return `<td><div class="timetable-grid-block ${blockClass}"><strong>${this.escapeHtml(period.label || (period.period_type === "activity" ? "Activity" : "Break"))}</strong><small>${time}</small></div></td>`;
       }
       const assigned = matchingEntries.map((entry) => `<div class="timetable-grid-class"><strong>${this.escapeHtml(entry.class_name)}</strong><small>${this.escapeHtml(entry.teacher_name)}</small>${isDraft ? moveSelect(entry) : ""}</div>`).join("");
       const periodLabel = period.label || `Period ${order}`;
@@ -556,15 +544,16 @@ const Settings = {
         ${data.academicYear ? `
           <section class="timetable-editor-section">
             <h4>School hours and period setup</h4>
-            <p>Set each day's hours, choose how lessons are divided, and add breaks. Breaks are excluded from generated lesson periods.</p>
+            <p>Set one lesson length for the whole school. Breaks and activities occupy whole periods; any short remainder at the end of a day stays unused.</p>
+            <label class="settings-field timetable-period-length"><span>Period length (minutes)</span><input class="settings-input" type="number" min="5" max="240" step="1" data-period-length value="${periodLengthMinutes}"></label>
             <div class="timetable-day-settings-list">${dayRows}</div>
             <button type="button" class="app-primary-button" data-timetable-save-days>Save school hours and periods</button>
           </section>
           <section class="timetable-editor-section">
             <h4>Weekly class requirements</h4>
-            <p>Choose the teacher and number of periods per week for each class. Leave the count at 0 to exclude a class.</p>
+            <p>Set a weekly target and a maximum per day (for example, 6 periods per week with no more than 3 on one day). Set the weekly count to 0 to exclude a class.</p>
             ${data.classes?.length && !availableTeacherCount ? '<p class="class-attendance-error">No active teachers are available. Import and activate a teacher before assigning weekly periods.</p>' : ""}
-            <div class="class-table-wrap"><table class="class-grade-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="3">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
+            <div class="class-table-wrap"><table class="class-grade-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="4">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
             <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
           </section>
           <section class="timetable-editor-section">
@@ -610,66 +599,62 @@ const Settings = {
         });
       }
     };
-    const updateDayControls = (dayRow) => {
-      const isOpen = dayRow.querySelector("[data-day-open]").checked;
-      dayRow.querySelector("[data-day-controls]").hidden = !isOpen;
-      const mode = dayRow.querySelector("[data-period-mode]").value;
-      dayRow.querySelectorAll("[data-mode-panel]").forEach((panel) => {
-        panel.hidden = panel.dataset.modePanel !== mode;
-      });
-      dayRow.querySelector("[data-manual-blocks]").hidden = mode !== "manual";
-      dayRow.querySelector(".timetable-day-heading > span").textContent = isOpen ? "School day" : "Closed";
-    };
     container.querySelectorAll("[data-timetable-day-row]").forEach((dayRow) => {
-      dayRow.querySelector("[data-day-open]").addEventListener("change", () => updateDayControls(dayRow));
-      dayRow.querySelector("[data-period-mode]").addEventListener("change", () => updateDayControls(dayRow));
+      dayRow.querySelector("[data-day-open]").addEventListener("change", (event) => {
+        dayRow.querySelector("[data-day-controls]").hidden = !event.target.checked;
+        dayRow.querySelector(".timetable-day-heading > span").textContent = event.target.checked ? "School day" : "Closed";
+      });
     });
-    const defaultBlockTimes = (dayRow, duration) => {
+    const defaultBlockStart = (dayRow, periodCount) => {
+      const periodLength = Number(container.querySelector("[data-period-length]").value);
       const start = this.timetableMinutes(dayRow.querySelector("[data-day-start]").value);
       const end = this.timetableMinutes(dayRow.querySelector("[data-day-end]").value);
-      if (start === null || end === null || end - start < duration) {
+      const duration = periodLength * periodCount;
+      if (!Number.isInteger(periodLength) || periodLength < 5 || periodLength > 240
+        || start === null || end === null || end - start < duration) {
         throw new Error("The block does not fit within this day's school hours.");
       }
       const currentRows = [...dayRow.querySelectorAll("[data-timetable-block-row]")];
       let candidateStart = start;
       currentRows.forEach((row) => {
-        const rowEnd = this.timetableMinutes(row.querySelector("[data-block-end]").value);
-        if (rowEnd !== null) candidateStart = Math.max(candidateStart, rowEnd);
+        const rowStart = this.timetableMinutes(row.querySelector("[data-block-start]").value);
+        const rowCount = Number(row.querySelector("[data-block-period-count]").value);
+        if (rowStart !== null && Number.isInteger(rowCount) && rowCount > 0) {
+          candidateStart = Math.max(candidateStart, rowStart + rowCount * periodLength);
+        }
       });
-      if (candidateStart + duration > end) candidateStart = Math.max(start, end - duration);
-      return {
-        startsAt: this.timetableTimeFromMinutes(candidateStart),
-        endsAt: this.timetableTimeFromMinutes(candidateStart + duration)
-      };
+      const offset = candidateStart - start;
+      candidateStart = start + Math.ceil(offset / periodLength) * periodLength;
+      if (candidateStart + duration > end) throw new Error("There is no room for another block at the end of this day.");
+      return this.timetableTimeFromMinutes(candidateStart);
     };
-    container.querySelectorAll("[data-add-manual-block]").forEach((button) => {
+    container.querySelectorAll("[data-add-break]").forEach((button) => {
       button.addEventListener("click", () => {
         const dayRow = button.closest("[data-timetable-day-row]");
         try {
-          const times = defaultBlockTimes(dayRow, 40);
-          const list = dayRow.querySelector("[data-manual-block-list]");
-          list.insertAdjacentHTML("beforeend", this.timetableBlockEditorRow({
-            label: `Period ${list.querySelectorAll("[data-timetable-block-row]").length + 1}`,
-            starts_at: times.startsAt,
-            ends_at: times.endsAt,
-            active: true
-          }, "lesson"));
+          const startsAt = defaultBlockStart(dayRow, 1);
+          dayRow.querySelector("[data-break-list]").insertAdjacentHTML("beforeend", this.timetableSpecialBlockRow({
+            label: "Break",
+            starts_at: startsAt,
+            period_count: 1,
+            period_type: "break"
+          }, "break"));
         } catch (error) {
           showError(error.message);
         }
       });
     });
-    container.querySelectorAll("[data-add-break]").forEach((button) => {
+    container.querySelectorAll("[data-add-activity]").forEach((button) => {
       button.addEventListener("click", () => {
         const dayRow = button.closest("[data-timetable-day-row]");
         try {
-          const times = defaultBlockTimes(dayRow, 15);
-          dayRow.querySelector("[data-break-list]").insertAdjacentHTML("beforeend", this.timetableBlockEditorRow({
-            label: "Break",
-            starts_at: times.startsAt,
-            ends_at: times.endsAt,
-            period_type: "break"
-          }, "break"));
+          const startsAt = defaultBlockStart(dayRow, 1);
+          dayRow.querySelector("[data-activity-list]").insertAdjacentHTML("beforeend", this.timetableSpecialBlockRow({
+            label: "Devotion",
+            starts_at: startsAt,
+            period_count: 1,
+            period_type: "activity"
+          }, "activity"));
         } catch (error) {
           showError(error.message);
         }
@@ -693,30 +678,27 @@ const Settings = {
     });
     container.querySelector("[data-timetable-save-days]")?.addEventListener("click", () => {
       try {
+        const periodLength = Number(container.querySelector("[data-period-length]").value);
+        if (!Number.isInteger(periodLength) || periodLength < 5 || periodLength > 240) {
+          throw new Error("Period length must be a whole number from 5 to 240 minutes.");
+        }
         const daysToSave = [];
         const periods = [];
         for (const dayRow of container.querySelectorAll("[data-timetable-day-row]")) {
           const dayOfWeek = Number(dayRow.dataset.dayOfWeek);
           const name = days[dayOfWeek];
           const isSchoolDay = dayRow.querySelector("[data-day-open]").checked;
-          const periodMode = dayRow.querySelector("[data-period-mode]").value;
-          const durationValue = Number(dayRow.querySelector("[data-lesson-duration]").value);
-          const countValue = Number(dayRow.querySelector("[data-period-count]").value);
           const day = {
             dayOfWeek,
             name,
             isSchoolDay,
             startsAt: dayRow.querySelector("[data-day-start]").value,
             endsAt: dayRow.querySelector("[data-day-end]").value,
-            periodMode,
-            lessonDurationMinutes: periodMode === "duration" && isSchoolDay
-              ? durationValue
-              : Number.isInteger(durationValue) && durationValue >= 5 && durationValue <= 240 ? durationValue : 40,
-            periodsPerDay: periodMode === "count" && isSchoolDay
-              ? countValue
-              : Number.isInteger(countValue) && countValue >= 1 && countValue <= 40 ? countValue : 1
+            periodMode: "duration",
+            lessonDurationMinutes: periodLength,
+            periodsPerDay: 1
           };
-          daysToSave.push({
+          const dayPayload = {
             dayOfWeek,
             isSchoolDay,
             startsAt: day.startsAt,
@@ -724,45 +706,22 @@ const Settings = {
             periodMode: day.periodMode,
             lessonDurationMinutes: day.lessonDurationMinutes,
             periodsPerDay: day.periodsPerDay
-          });
+          };
+          daysToSave.push(dayPayload);
           if (!isSchoolDay) continue;
           const readBlockRows = (selector, periodType) => [...dayRow.querySelectorAll(selector)].map((row) => ({
             label: row.querySelector("[data-block-label]").value.trim(),
             startsAt: row.querySelector("[data-block-start]").value,
-            endsAt: row.querySelector("[data-block-end]").value,
-            periodType,
-            active: periodType === "lesson" ? row.querySelector("[data-block-active]").value === "true" : false
+            periodCount: Number(row.querySelector("[data-block-period-count]").value),
+            periodType
           }));
           const breaks = readBlockRows("[data-break-list] [data-timetable-block-row]", "break");
-          let dayPeriods;
-          if (day.periodMode === "manual") {
-            dayPeriods = [...readBlockRows("[data-manual-block-list] [data-timetable-block-row]", "lesson"), ...breaks]
-              .map((period) => ({ ...period, dayOfWeek }));
-          } else {
-            dayPeriods = this.generateDayPeriods(day, breaks);
-          }
-          const dayStart = this.timetableMinutes(day.startsAt);
-          const dayEnd = this.timetableMinutes(day.endsAt);
-          if (dayStart === null || dayEnd === null || dayEnd <= dayStart) {
-            throw new Error(`Enter valid start and end times for ${name}.`);
-          }
-          const normalized = dayPeriods.map((period) => {
-            const start = this.timetableMinutes(period.startsAt);
-            const end = this.timetableMinutes(period.endsAt);
-            if (!period.label || period.label.length > 80 || start === null || end === null || end <= start || start < dayStart || end > dayEnd) {
-              throw new Error(`Each period and break on ${name} needs a name and valid times within the school day.`);
-            }
-            return { ...period, start, end };
-          }).sort((left, right) => left.start - right.start);
-          if (normalized.some((period, index) => index > 0 && period.start < normalized[index - 1].end)) {
-            throw new Error(`Periods and breaks on ${name} cannot overlap.`);
-          }
-          if (normalized.length > 40) throw new Error(`${name} cannot have more than 40 periods and breaks.`);
-          normalized.forEach((period, index) => {
-            const { start, end, ...payload } = period;
-            periods.push({ ...payload, periodOrder: index + 1 });
-          });
+          const activities = readBlockRows("[data-activity-list] [data-timetable-block-row]", "activity");
+          const dayPeriods = this.generateDayPeriods(day, [...breaks, ...activities], periodLength);
+          dayPayload.periodsPerDay = Math.max(1, dayPeriods.filter((period) => period.periodType === "lesson").length);
+          periods.push(...dayPeriods);
         }
+        if (periods.length > 200) throw new Error("The complete school week cannot contain more than 200 periods.");
         submit({ action: "save-day-configuration", days: daysToSave, periods }, "School hours and periods saved.");
       } catch (error) {
         showError(error.message || "Could not save school hours and periods.");
@@ -773,11 +732,16 @@ const Settings = {
       for (const row of container.querySelectorAll("[data-requirement-class]")) {
         const teacherSelect = row.querySelector("[data-requirement-teacher]");
         const periodsPerWeek = Number(row.querySelector("[data-requirement-count]").value);
+        const maxPeriodsPerDay = Number(row.querySelector("[data-requirement-daily-cap]").value);
         if (!Number.isInteger(periodsPerWeek) || periodsPerWeek < 0 || periodsPerWeek > 40) {
           showError("Periods per week must be a whole number from 0 to 40.");
           return;
         }
         if (periodsPerWeek === 0) continue;
+        if (!Number.isInteger(maxPeriodsPerDay) || maxPeriodsPerDay < 1 || maxPeriodsPerDay > 40) {
+          showError("Maximum periods per day must be a whole number from 1 to 40.");
+          return;
+        }
         if (!teacherSelect.value) {
           showError(teacherSelect.options.length < 2
             ? "Activate a teacher before assigning weekly periods."
@@ -788,7 +752,8 @@ const Settings = {
         requirements.push({
           classId: row.dataset.requirementClass,
           teacherId: teacherSelect.value,
-          periodsPerWeek
+          periodsPerWeek,
+          maxPeriodsPerDay
         });
       }
       submit({ action: "save-requirements", requirements }, "Class requirements saved.");

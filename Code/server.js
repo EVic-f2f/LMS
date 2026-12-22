@@ -3229,7 +3229,7 @@ function handleRequest(req, res) {
                             ? orderedPeriods[orderedPeriods.length - 1].ends_at
                             : "15:00",
                         period_mode: dayPeriods.length ? "manual" : "duration",
-                        lesson_duration_minutes: 40,
+                        lesson_duration_minutes: 30,
                         periods_per_day: Math.max(1, dayPeriods.filter((period) =>
                             period.period_type !== "break" && period.active
                         ).length)
@@ -3275,7 +3275,7 @@ function handleRequest(req, res) {
                         || (timetables || [])[0]
                         || null;
                     const { data: requirementRows, error: requirementsError } = await supabaseClient.from("class_timetable_requirements")
-                        .select("school_id, academic_year_id, class_id, teacher_id, periods_per_week")
+                        .select("school_id, academic_year_id, class_id, teacher_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYear.id)
                         .order("class_id", { ascending: true });
@@ -3346,10 +3346,10 @@ function handleRequest(req, res) {
                     if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6
                         || daysByNumber.has(dayOfWeek)
                         || !validTime(startsAt) || !validTime(endsAt) || endsAt <= startsAt
-                        || !["duration", "count", "manual"].includes(periodMode)
+                        || periodMode !== "duration"
                         || !Number.isInteger(lessonDurationMinutes) || lessonDurationMinutes < 5 || lessonDurationMinutes > 240
                         || !Number.isInteger(periodsPerDay) || periodsPerDay < 1 || periodsPerDay > 40) {
-                        throw httpError("Each day needs valid hours and period settings.", 400);
+                        throw httpError("Each day needs valid hours and the school-wide period length.", 400);
                     }
                     const normalized = {
                         dayOfWeek,
@@ -3366,6 +3366,15 @@ function handleRequest(req, res) {
                 if (daysByNumber.size !== 7) {
                     throw httpError("Settings must include each day of the week exactly once.", 400);
                 }
+                const periodLengths = new Set(normalizedDays.map((day) => day.lessonDurationMinutes));
+                if (periodLengths.size !== 1) {
+                    throw httpError("Use the same period length for every school day.", 400);
+                }
+                const periodLength = normalizedDays[0].lessonDurationMinutes;
+                const minutesFromTime = (value) => {
+                    const [hours, minutes] = value.split(":").map(Number);
+                    return hours * 60 + minutes;
+                };
                 const normalizedBlocks = payload.periods.map((block) => {
                     const dayOfWeek = Number(block?.dayOfWeek);
                     const periodOrder = Number(block?.periodOrder);
@@ -3377,9 +3386,16 @@ function handleRequest(req, res) {
                     if (!day || !day.isSchoolDay || !label || label.length > 80
                         || !Number.isInteger(periodOrder) || periodOrder < 1 || periodOrder > 40
                         || !validTime(startsAt) || !validTime(endsAt) || endsAt <= startsAt
-                        || !["lesson", "break"].includes(periodType)
+                        || !["lesson", "break", "activity"].includes(periodType)
                         || startsAt < day.startsAt || endsAt > day.endsAt) {
-                        throw httpError("Each timetable block must fit within an open school day and have valid times.", 400);
+                        throw httpError("Each period, break, or activity must fit within an open school day.", 400);
+                    }
+                    const startsAtMinutes = minutesFromTime(startsAt);
+                    const endsAtMinutes = minutesFromTime(endsAt);
+                    const dayStartMinutes = minutesFromTime(day.startsAt);
+                    if (endsAtMinutes - startsAtMinutes !== periodLength
+                        || (startsAtMinutes - dayStartMinutes) % periodLength !== 0) {
+                        throw httpError("Every timetable slot must match the school-wide period length and align with the school-day start.", 400);
                     }
                     return {
                         dayOfWeek,
@@ -3401,10 +3417,24 @@ function handleRequest(req, res) {
                     orders.add(orderKey);
                     const dayBlocks = blocksByDay.get(block.dayOfWeek) || [];
                     if (dayBlocks.some((other) => block.startsAt < other.endsAt && block.endsAt > other.startsAt)) {
-                        throw httpError("Lessons and breaks on the same day cannot overlap.", 409);
+                        throw httpError("Periods, breaks, and activities on the same day cannot overlap.", 409);
                     }
                     dayBlocks.push(block);
                     blocksByDay.set(block.dayOfWeek, dayBlocks);
+                }
+                for (const day of normalizedDays.filter((item) => item.isSchoolDay)) {
+                    const start = minutesFromTime(day.startsAt);
+                    const end = minutesFromTime(day.endsAt);
+                    const expectedCount = Math.floor((end - start) / periodLength);
+                    const dayBlocks = (blocksByDay.get(day.dayOfWeek) || [])
+                        .slice()
+                        .sort((left, right) => left.periodOrder - right.periodOrder);
+                    if (expectedCount < 1 || expectedCount > 40 || dayBlocks.length !== expectedCount
+                        || dayBlocks.some((block, index) => block.periodOrder !== index + 1
+                            || minutesFromTime(block.startsAt) !== start + index * periodLength
+                            || minutesFromTime(block.endsAt) !== start + (index + 1) * periodLength)) {
+                        throw httpError("Every open school day must contain one aligned timetable slot for each complete period.", 400);
+                    }
                 }
                 const { error: replaceError } = await supabaseClient.rpc("replace_school_timetable_configuration", {
                     p_school_id: schoolId,
@@ -3551,13 +3581,20 @@ function handleRequest(req, res) {
                     const classId = String(item?.classId || "").trim();
                     const teacherId = String(item?.teacherId || "").trim();
                     const periodsPerWeek = Number(item?.periodsPerWeek);
+                    const maxPeriodsPerDay = Number(item?.maxPeriodsPerDay ?? 3);
                     if (!isUuid(classId) || !classById.has(classId)
                         || !isUuid(teacherId)
                         || !Number.isInteger(periodsPerWeek) || periodsPerWeek < 1 || periodsPerWeek > 40
+                        || !Number.isInteger(maxPeriodsPerDay) || maxPeriodsPerDay < 1 || maxPeriodsPerDay > 40
                         || requested.has(classId)) {
-                        throw httpError("Each scheduled class needs a valid assigned teacher and 1 to 40 periods per week.", 400);
+                        throw httpError("Each scheduled class needs a teacher, 1 to 40 periods per week, and a daily maximum from 1 to 40.", 400);
                     }
-                    requested.set(classId, { class_id: classId, teacher_id: teacherId, periods_per_week: periodsPerWeek });
+                    requested.set(classId, {
+                        class_id: classId,
+                        teacher_id: teacherId,
+                        periods_per_week: periodsPerWeek,
+                        max_periods_per_day: maxPeriodsPerDay
+                    });
                 }
                 const teacherIds = [...new Set([...requested.values()].map((item) => item.teacher_id))];
                 const { data: memberships, error: membershipsError } = teacherIds.length
@@ -3620,7 +3657,7 @@ function handleRequest(req, res) {
             if (action === "generate") {
                 const [{ data: requirements, error: requirementsError }, { data: periods, error: periodsError }] = await Promise.all([
                     supabaseClient.from("class_timetable_requirements")
-                        .select("class_id, teacher_id, periods_per_week")
+                        .select("class_id, teacher_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYearId),
                     supabaseClient.from("school_timetable_periods")
@@ -3660,9 +3697,17 @@ function handleRequest(req, res) {
                 }
                 const teacherLoad = new Map();
                 const studentLoad = new Map();
+                const availablePeriodsByDay = new Map();
+                for (const period of periods) {
+                    const day = Number(period.day_of_week);
+                    availablePeriodsByDay.set(day, (availablePeriodsByDay.get(day) || 0) + 1);
+                }
                 for (const requirement of requirements) {
-                    if (Number(requirement.periods_per_week) > periods.length) {
-                        throw httpError("A class requires more periods than the number of active school periods.", 409);
+                    const dailyMaximum = Number(requirement.max_periods_per_day || 3);
+                    const weeklyCapacity = [...availablePeriodsByDay.values()]
+                        .reduce((capacity, count) => capacity + Math.min(count, dailyMaximum), 0);
+                    if (Number(requirement.periods_per_week) > weeklyCapacity) {
+                        throw httpError("A class needs more weekly periods than its daily maximum allows. Increase the daily maximum or add available school periods.", 409);
                     }
                     const teacherKey = String(requirement.teacher_id);
                     teacherLoad.set(teacherKey, (teacherLoad.get(teacherKey) || 0) + Number(requirement.periods_per_week));
@@ -3687,10 +3732,12 @@ function handleRequest(req, res) {
                     )
                     .flatMap((requirement) => Array.from({ length: Number(requirement.periods_per_week) }, () => ({
                         class_id: requirement.class_id,
-                        teacher_id: requirement.teacher_id
+                        teacher_id: requirement.teacher_id,
+                        max_periods_per_day: Number(requirement.max_periods_per_day || 3)
                     })))
                 const allocated = new Array(assignments.length);
                 const occupantsByPeriod = new Map();
+                const periodsPerClassAndDay = new Map();
                 const candidateIndexes = new Array(assignments.length).fill(0);
                 let assignmentIndex = 0;
                 let searchNodes = 0;
@@ -3700,6 +3747,8 @@ function handleRequest(req, res) {
                     while (candidateIndexes[assignmentIndex] < shuffledPeriods.length && searchNodes < 100000) {
                         const period = shuffledPeriods[candidateIndexes[assignmentIndex]++];
                         searchNodes += 1;
+                        const classDayKey = `${assignment.class_id}:${period.day_of_week}`;
+                        if ((periodsPerClassAndDay.get(classDayKey) || 0) >= assignment.max_periods_per_day) continue;
                         const periodOccupants = occupantsByPeriod.get(String(period.id)) || [];
                         const assignmentStudents = studentsByClass.get(String(assignment.class_id)) || new Set();
                         const conflicts = periodOccupants.some((other) => {
@@ -3710,10 +3759,15 @@ function handleRequest(req, res) {
                             return false;
                         });
                         if (conflicts) continue;
-                        const entry = { ...assignment, time_period_id: period.id };
+                        const entry = {
+                            ...assignment,
+                            time_period_id: period.id,
+                            day_of_week: Number(period.day_of_week)
+                        };
                         allocated[assignmentIndex] = entry;
                         periodOccupants.push(entry);
                         occupantsByPeriod.set(String(period.id), periodOccupants);
+                        periodsPerClassAndDay.set(classDayKey, (periodsPerClassAndDay.get(classDayKey) || 0) + 1);
                         assignmentIndex += 1;
                         if (assignmentIndex < assignments.length) candidateIndexes[assignmentIndex] = 0;
                         placed = true;
@@ -3727,6 +3781,8 @@ function handleRequest(req, res) {
                             const previousKey = String(previous.time_period_id);
                             const previousOccupants = occupantsByPeriod.get(previousKey) || [];
                             occupantsByPeriod.set(previousKey, previousOccupants.filter((entry) => entry !== previous));
+                            const previousClassDayKey = `${previous.class_id}:${previous.day_of_week}`;
+                            periodsPerClassAndDay.set(previousClassDayKey, periodsPerClassAndDay.get(previousClassDayKey) - 1);
                             allocated[assignmentIndex] = undefined;
                         }
                     }
@@ -3794,7 +3850,7 @@ function handleRequest(req, res) {
                         .eq("timetable_id", timetableId)
                         .maybeSingle(),
                     supabaseClient.from("school_timetable_periods")
-                        .select("id, active, period_type, is_current")
+                        .select("id, day_of_week, active, period_type, is_current")
                         .eq("id", timePeriodId)
                         .eq("school_id", schoolId)
                         .maybeSingle()
@@ -3810,6 +3866,36 @@ function handleRequest(req, res) {
                     .select("id, class_id, teacher_id, time_period_id")
                     .eq("timetable_id", timetableId)
                     .neq("id", entryId), ["id"]);
+                const [{ data: classRequirement, error: classRequirementError }, classDayEntries] = await Promise.all([
+                    supabaseClient.from("class_timetable_requirements")
+                        .select("max_periods_per_day")
+                        .eq("school_id", schoolId)
+                        .eq("academic_year_id", academicYearId)
+                        .eq("class_id", entry.class_id)
+                        .maybeSingle(),
+                    (() => {
+                        const classEntries = (otherEntries || []).filter((other) =>
+                            String(other.class_id) === String(entry.class_id)
+                        );
+                        const periodIds = [...new Set(classEntries.map((other) => String(other.time_period_id)))];
+                        return periodIds.length
+                            ? getPagedRows(() => supabaseClient.from("school_timetable_periods")
+                                .select("id, day_of_week")
+                                .eq("school_id", schoolId)
+                                .in("id", periodIds), ["id"])
+                            : Promise.resolve([]);
+                    })()
+                ]);
+                if (classRequirementError) throw classRequirementError;
+                const maxPeriodsPerDay = Number(classRequirement?.max_periods_per_day || 3);
+                const periodsById = new Map(classDayEntries.map((item) => [String(item.id), Number(item.day_of_week)]));
+                const sameDayCount = (otherEntries || []).filter((other) =>
+                    String(other.class_id) === String(entry.class_id)
+                    && periodsById.get(String(other.time_period_id)) === Number(period.day_of_week)
+                ).length;
+                if (sameDayCount >= maxPeriodsPerDay) {
+                    throw httpError("That class has reached its maximum periods for the selected day.", 409);
+                }
                 const conflictingEntries = (otherEntries || []).filter((other) =>
                     String(other.time_period_id) === timePeriodId
                     && (String(other.class_id) === String(entry.class_id)
@@ -3857,7 +3943,7 @@ function handleRequest(req, res) {
                 if (!timetable) throw httpError("Generate a draft timetable before publishing.", 409);
                 const [requirements, entries] = await Promise.all([
                     getPagedRows(() => supabaseClient.from("class_timetable_requirements")
-                        .select("class_id, teacher_id, periods_per_week")
+                        .select("class_id, teacher_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYearId), ["class_id"]),
                     getPagedRows(() => supabaseClient.from("class_schedule_periods")
@@ -3866,7 +3952,8 @@ function handleRequest(req, res) {
                 ]);
                 const expectedByClass = new Map((requirements || []).map((row) => [String(row.class_id), {
                     count: Number(row.periods_per_week),
-                    teacherId: String(row.teacher_id)
+                    teacherId: String(row.teacher_id),
+                    maxPeriodsPerDay: Number(row.max_periods_per_day || 3)
                 }]));
                 const actualByClass = new Map();
                 for (const entry of entries || []) {
@@ -3885,7 +3972,7 @@ function handleRequest(req, res) {
                 const usedPeriodIds = [...new Set((entries || []).map((entry) => String(entry.time_period_id)))];
                 const activePeriodRows = usedPeriodIds.length
                     ? await getPagedRows(() => supabaseClient.from("school_timetable_periods")
-                        .select("id, period_type, is_current")
+                        .select("id, day_of_week, period_type, is_current")
                         .eq("school_id", schoolId)
                         .eq("active", true)
                         .eq("period_type", "lesson")
@@ -3894,6 +3981,17 @@ function handleRequest(req, res) {
                     : [];
                 if (activePeriodRows.length !== usedPeriodIds.length) {
                     throw httpError("The draft contains an outdated or inactive period. Generate it again before publishing.", 409);
+                }
+                const activePeriodsById = new Map(activePeriodRows.map((period) => [String(period.id), period]));
+                const dailyCounts = new Map();
+                for (const entry of entries || []) {
+                    const period = activePeriodsById.get(String(entry.time_period_id));
+                    const key = `${entry.class_id}:${period.day_of_week}`;
+                    const count = (dailyCounts.get(key) || 0) + 1;
+                    dailyCounts.set(key, count);
+                    if (count > expectedByClass.get(String(entry.class_id)).maxPeriodsPerDay) {
+                        throw httpError("A class exceeds its saved maximum periods per day. Adjust the draft before publishing.", 409);
+                    }
                 }
                 const classIds = [...new Set((entries || []).map((entry) => String(entry.class_id)))];
                 const studentMemberships = classIds.length

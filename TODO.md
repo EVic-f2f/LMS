@@ -173,8 +173,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Preserve attendance change history.
 - [x] Add student attendance summaries.
 - [x] Add school/teacher reporting views.
-- [ ] Apply `Code/Database/timetable_visual_editor.sql` and validate weekday hours, duration/count/manual period setup, breaks, and grid/table timetable views.
-- [ ] Apply `class_attendance.sql` in Supabase and validate the full timetable-to-attendance flow.
+- [ ] Apply `Code/Database/class_attendance.sql`, `Code/Database/timetable_visual_editor.sql`, and `Code/Database/timetable_period_units.sql` in order; validate period units, per-day class limits, breaks/activities, and the timetable-to-attendance flow.
 
 **Acceptance:** Teachers can enter and update session attendance for their classes, and administrators can review school summaries.
 

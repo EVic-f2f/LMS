@@ -5549,6 +5549,7 @@ body.lms-app .school-update-remove-image {
 .timetable-admin {
   display: grid;
   gap: 18px;
+  min-width: 0;
 }
 
 .timetable-toolbar,
@@ -5572,6 +5573,7 @@ body.lms-app .school-update-remove-image {
 .timetable-editor-section {
   display: grid;
   gap: 12px;
+  min-width: 0;
   padding: 16px;
   border: 1px solid var(--app-line);
   border-radius: 12px;
@@ -5598,26 +5600,26 @@ body.lms-app .school-update-remove-image {
 
 .timetable-day-settings-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-top: 1px solid var(--app-line);
 }
 
 .timetable-day-settings {
   display: grid;
-  align-content: start;
-  gap: 12px;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
   min-width: 0;
-  padding: 13px;
-  border: 1px solid var(--app-line);
-  border-radius: 11px;
-  background: #fbfcfe;
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--app-line);
 }
 
 .timetable-day-heading {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
   color: var(--app-ink);
   font-size: 0.78rem;
   font-weight: 700;
@@ -5646,10 +5648,18 @@ body.lms-app .school-update-remove-image {
   min-width: 0;
 }
 
+.timetable-day-controls {
+  grid-column: 2;
+}
+
 .timetable-day-hours {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
   gap: 9px;
+}
+
+.timetable-period-length {
+  max-width: 220px;
 }
 
 .timetable-day-settings .settings-field {
@@ -5690,7 +5700,7 @@ body.lms-app .school-update-remove-image {
 
 .timetable-block-editor-row {
   display: grid;
-  grid-template-columns: minmax(120px, 1.3fr) repeat(2, minmax(95px, 0.8fr)) minmax(84px, 0.65fr) min-content;
+  grid-template-columns: minmax(150px, 1.3fr) minmax(130px, 1fr) minmax(135px, 0.9fr) min-content;
   align-items: end;
   gap: 8px;
   min-width: 0;
@@ -5770,6 +5780,7 @@ body.lms-app .school-update-remove-image {
 
 .timetable-week-grid {
   width: 100%;
+  max-width: 100%;
   min-width: 1050px;
   border-collapse: separate;
   border-spacing: 0;
@@ -5856,6 +5867,15 @@ body.lms-app .school-update-remove-image {
   color: #805b14;
 }
 
+.timetable-grid-activity {
+  border-color: #dcd2f1;
+  background: #f8f5ff;
+}
+
+.timetable-grid-activity > strong {
+  color: #624391;
+}
+
 .timetable-grid-empty,
 .timetable-grid-closed {
   color: var(--app-muted);
@@ -5868,15 +5888,30 @@ body.lms-app .school-update-remove-image {
     align-items: stretch;
     flex-direction: column;
   }
-  .timetable-day-settings-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
+}
+
+@media (max-width: 1100px) {
   .timetable-block-editor-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .timetable-remove-block {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .timetable-day-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .timetable-day-heading {
+    align-items: center;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .timetable-day-controls {
+    grid-column: 1;
   }
 }
 

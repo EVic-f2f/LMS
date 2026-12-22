@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS public.school_timetable_day_settings (
     ends_at time NOT NULL DEFAULT '15:00',
     period_mode text NOT NULL DEFAULT 'manual'
         CHECK (period_mode IN ('duration', 'count', 'manual')),
-    lesson_duration_minutes smallint NOT NULL DEFAULT 40
+    lesson_duration_minutes smallint NOT NULL DEFAULT 30
         CHECK (lesson_duration_minutes BETWEEN 5 AND 240),
     periods_per_day smallint NOT NULL DEFAULT 8
         CHECK (periods_per_day BETWEEN 1 AND 40),
