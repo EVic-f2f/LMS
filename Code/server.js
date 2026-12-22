@@ -3177,7 +3177,12 @@ function handleRequest(req, res) {
             if (!isGlobalAdministratorUser(user)) await requireSchoolAdministratorMembership(user, schoolId);
 
             if (req.method === "GET") {
-                const [{ data: academicYears, error: yearsError }, { data: classes, error: classesError }, { data: periods, error: periodsError }] = await Promise.all([
+                const [
+                    { data: academicYears, error: yearsError },
+                    { data: classes, error: classesError },
+                    { data: periods, error: periodsError },
+                    { data: savedDaySettings, error: daySettingsError }
+                ] = await Promise.all([
                     supabaseClient.from("academic_years")
                         .select("id, name, start_date, end_date, status")
                         .eq("school_id", schoolId)
@@ -3187,14 +3192,49 @@ function handleRequest(req, res) {
                         .eq("school_id", schoolId)
                         .order("name", { ascending: true }),
                     supabaseClient.from("school_timetable_periods")
-                        .select("id, label, day_of_week, period_order, starts_at, ends_at, active")
+                        .select("id, label, day_of_week, period_order, starts_at, ends_at, active, period_type, is_current")
                         .eq("school_id", schoolId)
                         .order("day_of_week", { ascending: true })
-                        .order("period_order", { ascending: true })
+                        .order("period_order", { ascending: true }),
+                    supabaseClient.from("school_timetable_day_settings")
+                        .select("day_of_week, is_school_day, starts_at, ends_at, period_mode, lesson_duration_minutes, periods_per_day")
+                        .eq("school_id", schoolId)
                 ]);
                 if (yearsError) throw yearsError;
                 if (classesError) throw classesError;
                 if (periodsError) throw periodsError;
+                if (daySettingsError) throw daySettingsError;
+
+                const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+                const currentPeriods = (periods || []).filter((period) => period.is_current !== false);
+                const savedDaySettingsByDay = new Map((savedDaySettings || []).map((item) => [
+                    Number(item.day_of_week),
+                    item
+                ]));
+                const daySettings = dayNames.map((name, dayOfWeek) => {
+                    const saved = savedDaySettingsByDay.get(dayOfWeek);
+                    const dayPeriods = currentPeriods.filter((period) => Number(period.day_of_week) === dayOfWeek);
+                    const orderedPeriods = dayPeriods.slice().sort((left, right) =>
+                        String(left.starts_at).localeCompare(String(right.starts_at))
+                    );
+                    return saved ? {
+                        ...saved,
+                        name
+                    } : {
+                        day_of_week: dayOfWeek,
+                        name,
+                        is_school_day: dayPeriods.length > 0 || (dayOfWeek >= 1 && dayOfWeek <= 5),
+                        starts_at: orderedPeriods[0]?.starts_at || "08:00",
+                        ends_at: orderedPeriods.length
+                            ? orderedPeriods[orderedPeriods.length - 1].ends_at
+                            : "15:00",
+                        period_mode: dayPeriods.length ? "manual" : "duration",
+                        lesson_duration_minutes: 40,
+                        periods_per_day: Math.max(1, dayPeriods.filter((period) =>
+                            period.period_type !== "break" && period.active
+                        ).length)
+                    };
+                });
 
                 const activeTeacherMemberships = await getPagedRows(() => supabaseClient.from("school_memberships")
                     .select("user_id")
@@ -3258,6 +3298,7 @@ function handleRequest(req, res) {
                         teachers: availableTeachers
                     })),
                     periods: periods || [],
+                    daySettings,
                     timetable,
                     requirements: requirements.map((row) => ({
                         ...row,
@@ -3287,12 +3328,101 @@ function handleRequest(req, res) {
                 if (!academicYear) throw httpError("Academic year not found for this school.", 404);
             }
 
+            if (action === "save-day-configuration") {
+                if (!Array.isArray(payload.days) || payload.days.length !== 7
+                    || !Array.isArray(payload.periods) || payload.periods.length > 200) {
+                    throw httpError("Provide settings for all seven days and no more than 200 timetable blocks.", 400);
+                }
+                const validTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
+                const daysByNumber = new Map();
+                const normalizedDays = payload.days.map((day) => {
+                    const dayOfWeek = Number(day?.dayOfWeek);
+                    const isSchoolDay = day?.isSchoolDay === true;
+                    const startsAt = String(day?.startsAt || "");
+                    const endsAt = String(day?.endsAt || "");
+                    const periodMode = String(day?.periodMode || "");
+                    const lessonDurationMinutes = Number(day?.lessonDurationMinutes);
+                    const periodsPerDay = Number(day?.periodsPerDay);
+                    if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6
+                        || daysByNumber.has(dayOfWeek)
+                        || !validTime(startsAt) || !validTime(endsAt) || endsAt <= startsAt
+                        || !["duration", "count", "manual"].includes(periodMode)
+                        || !Number.isInteger(lessonDurationMinutes) || lessonDurationMinutes < 5 || lessonDurationMinutes > 240
+                        || !Number.isInteger(periodsPerDay) || periodsPerDay < 1 || periodsPerDay > 40) {
+                        throw httpError("Each day needs valid hours and period settings.", 400);
+                    }
+                    const normalized = {
+                        dayOfWeek,
+                        isSchoolDay,
+                        startsAt,
+                        endsAt,
+                        periodMode,
+                        lessonDurationMinutes,
+                        periodsPerDay
+                    };
+                    daysByNumber.set(dayOfWeek, normalized);
+                    return normalized;
+                });
+                if (daysByNumber.size !== 7) {
+                    throw httpError("Settings must include each day of the week exactly once.", 400);
+                }
+                const normalizedBlocks = payload.periods.map((block) => {
+                    const dayOfWeek = Number(block?.dayOfWeek);
+                    const periodOrder = Number(block?.periodOrder);
+                    const label = String(block?.label || "").trim();
+                    const startsAt = String(block?.startsAt || "");
+                    const endsAt = String(block?.endsAt || "");
+                    const periodType = String(block?.periodType || "lesson");
+                    const day = daysByNumber.get(dayOfWeek);
+                    if (!day || !day.isSchoolDay || !label || label.length > 80
+                        || !Number.isInteger(periodOrder) || periodOrder < 1 || periodOrder > 40
+                        || !validTime(startsAt) || !validTime(endsAt) || endsAt <= startsAt
+                        || !["lesson", "break"].includes(periodType)
+                        || startsAt < day.startsAt || endsAt > day.endsAt) {
+                        throw httpError("Each timetable block must fit within an open school day and have valid times.", 400);
+                    }
+                    return {
+                        dayOfWeek,
+                        periodOrder,
+                        label,
+                        startsAt,
+                        endsAt,
+                        periodType,
+                        active: periodType === "lesson" && block.active !== false
+                    };
+                });
+                const orders = new Set();
+                const blocksByDay = new Map();
+                for (const block of normalizedBlocks) {
+                    const orderKey = `${block.dayOfWeek}:${block.periodOrder}`;
+                    if (orders.has(orderKey)) {
+                        throw httpError("Each timetable block on the same day needs a unique order number.", 409);
+                    }
+                    orders.add(orderKey);
+                    const dayBlocks = blocksByDay.get(block.dayOfWeek) || [];
+                    if (dayBlocks.some((other) => block.startsAt < other.endsAt && block.endsAt > other.startsAt)) {
+                        throw httpError("Lessons and breaks on the same day cannot overlap.", 409);
+                    }
+                    dayBlocks.push(block);
+                    blocksByDay.set(block.dayOfWeek, dayBlocks);
+                }
+                const { error: replaceError } = await supabaseClient.rpc("replace_school_timetable_configuration", {
+                    p_school_id: schoolId,
+                    p_day_settings: normalizedDays,
+                    p_periods: normalizedBlocks,
+                    p_updated_by: user.id
+                });
+                if (replaceError) throw replaceError;
+                sendJson(res, 200, { success: true });
+                return;
+            }
+
             if (action === "save-periods") {
                 if (!Array.isArray(payload.periods) || payload.periods.length > 200) {
                     throw httpError("Provide up to 200 timetable periods.", 400);
                 }
                 const { data: existingPeriods, error: existingError } = await supabaseClient.from("school_timetable_periods")
-                    .select("id, label, day_of_week, period_order, starts_at, ends_at, active")
+                    .select("id, label, day_of_week, period_order, starts_at, ends_at, active, period_type, is_current")
                     .eq("school_id", schoolId);
                 if (existingError) throw existingError;
                 const existingById = new Map((existingPeriods || []).map((period) => [String(period.id), period]));
@@ -3306,12 +3436,15 @@ function handleRequest(req, res) {
                     const periodOrder = Number(period.periodOrder);
                     const startsAt = String(period.startsAt || "").trim();
                     const endsAt = String(period.endsAt || "").trim();
-                    if (period.id && !existingById.has(id)) throw httpError("A timetable period does not belong to this school.", 400);
+                    const periodType = String(period.periodType || existingById.get(id)?.period_type || "lesson");
+                    if (period.id && (!existingById.has(id) || existingById.get(id).is_current === false)) {
+                        throw httpError("A timetable period does not belong to the current school schedule.", 400);
+                    }
                     if (!label || label.length > 80 || !Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6
                         || !Number.isInteger(periodOrder) || periodOrder < 1 || periodOrder > 40
                         || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(startsAt)
                         || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(endsAt)
-                        || endsAt <= startsAt) {
+                        || endsAt <= startsAt || !["lesson", "break"].includes(periodType)) {
                         throw httpError("Enter a label, valid weekday and order, and an end time after the start time for every period.", 400);
                     }
                     const prior = existingById.get(id);
@@ -3323,12 +3456,16 @@ function handleRequest(req, res) {
                         period_order: periodOrder,
                         starts_at: startsAt,
                         ends_at: endsAt,
-                        active: period.active !== false,
+                        active: periodType === "lesson" && period.active !== false,
+                        period_type: periodType,
+                        is_current: true,
                         created_by: prior?.created_by || user.id,
                         prior
                     };
                 });
-                const candidatePeriods = new Map((existingPeriods || []).map((period) => [String(period.id), period]));
+                const candidatePeriods = new Map((existingPeriods || [])
+                    .filter((period) => period.is_current !== false)
+                    .map((period) => [String(period.id), period]));
                 for (const period of normalizedPeriods) candidatePeriods.set(period.id, period);
                 const periodOrders = new Set();
                 for (const period of candidatePeriods.values()) {
@@ -3340,7 +3477,7 @@ function handleRequest(req, res) {
                 }
                 const dailyPeriods = new Map();
                 for (const period of candidatePeriods.values()) {
-                    if (!period.active) continue;
+                    if (!period.is_current || (!period.active && period.period_type !== "break")) continue;
                     const day = Number(period.day_of_week);
                     const dayPeriods = dailyPeriods.get(day) || [];
                     const start = String(period.starts_at).slice(0, 5);
@@ -3356,6 +3493,7 @@ function handleRequest(req, res) {
                     || period.period_order !== Number(period.prior.period_order)
                     || period.starts_at !== String(period.prior.starts_at).slice(0, 5)
                     || period.ends_at !== String(period.prior.ends_at).slice(0, 5)
+                    || period.period_type !== String(period.prior.period_type || "lesson")
                 ));
                 const deactivatedPeriods = normalizedPeriods.filter((period) =>
                     period.prior?.active && !period.active
@@ -3486,9 +3624,11 @@ function handleRequest(req, res) {
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYearId),
                     supabaseClient.from("school_timetable_periods")
-                        .select("id, day_of_week, active")
+                        .select("id, day_of_week, active, period_type, is_current")
                         .eq("school_id", schoolId)
                         .eq("active", true)
+                        .eq("period_type", "lesson")
+                        .eq("is_current", true)
                 ]);
                 if (requirementsError) throw requirementsError;
                 if (periodsError) throw periodsError;
@@ -3654,7 +3794,7 @@ function handleRequest(req, res) {
                         .eq("timetable_id", timetableId)
                         .maybeSingle(),
                     supabaseClient.from("school_timetable_periods")
-                        .select("id, active")
+                        .select("id, active, period_type, is_current")
                         .eq("id", timePeriodId)
                         .eq("school_id", schoolId)
                         .maybeSingle()
@@ -3663,7 +3803,9 @@ function handleRequest(req, res) {
                 if (entryError) throw entryError;
                 if (periodError) throw periodError;
                 if (timetable?.status !== "draft") throw httpError("Only draft timetable entries can be edited.", 409);
-                if (!entry || !period?.active) throw httpError("The timetable entry or active period was not found.", 404);
+                if (!entry || !period?.active || period.period_type !== "lesson" || !period.is_current) {
+                    throw httpError("The timetable entry or current lesson period was not found.", 404);
+                }
                 const otherEntries = await getPagedRows(() => supabaseClient.from("class_schedule_periods")
                     .select("id, class_id, teacher_id, time_period_id")
                     .eq("timetable_id", timetableId)
@@ -3743,13 +3885,15 @@ function handleRequest(req, res) {
                 const usedPeriodIds = [...new Set((entries || []).map((entry) => String(entry.time_period_id)))];
                 const activePeriodRows = usedPeriodIds.length
                     ? await getPagedRows(() => supabaseClient.from("school_timetable_periods")
-                        .select("id")
+                        .select("id, period_type, is_current")
                         .eq("school_id", schoolId)
                         .eq("active", true)
+                        .eq("period_type", "lesson")
+                        .eq("is_current", true)
                         .in("id", usedPeriodIds), ["id"])
                     : [];
                 if (activePeriodRows.length !== usedPeriodIds.length) {
-                    throw httpError("The draft contains a period that is no longer active. Generate it again before publishing.", 409);
+                    throw httpError("The draft contains an outdated or inactive period. Generate it again before publishing.", 409);
                 }
                 const classIds = [...new Set((entries || []).map((entry) => String(entry.class_id)))];
                 const studentMemberships = classIds.length
