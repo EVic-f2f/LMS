@@ -156,10 +156,6 @@ const Classes = {
   async renderTeacherView(content, currentUser, classes) {
     const studentCount = classes.reduce((total, classInfo) => total + (Number(classInfo.studentCount) || 0), 0);
     const pendingCount = classes.reduce((total, classInfo) => total + (classInfo.pendingRequests?.length || 0), 0);
-    const reportTo = new Date();
-    const reportFrom = new Date(reportTo);
-    reportFrom.setDate(reportFrom.getDate() - 29);
-    const localDateValue = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const classCards = classes.map((classInfo) => `
       <article class="classes-card">
         <div class="classes-card-heading">
@@ -209,17 +205,6 @@ const Classes = {
         </div>
         <section class="classes-section">
           <div class="classes-section-heading">
-            <div><div class="section-eyebrow">ATTENDANCE</div><h3>Attendance reports</h3></div>
-          </div>
-          <form class="class-attendance-report-filters" data-school-attendance-report-form>
-            <label><span>From</span><input type="date" name="from" value="${localDateValue(reportFrom)}" required></label>
-            <label><span>Through</span><input type="date" name="until" value="${localDateValue(reportTo)}" required></label>
-            <button type="submit" class="app-secondary-button">Update report</button>
-          </form>
-          <div data-school-attendance-report><p class="class-detail-empty">Loading attendance report…</p></div>
-        </section>
-        <section class="classes-section">
-          <div class="classes-section-heading">
             <div><div class="section-eyebrow">CLASSROOMS</div><h3>My classes</h3></div>
             <span class="classes-count">${classes.length}</span>
           </div>
@@ -229,46 +214,6 @@ const Classes = {
         </section>
       </div>
     `;
-    content.querySelector("[data-school-attendance-report-form]")?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      this.loadSchoolAttendanceReport();
-    });
-    this.loadSchoolAttendanceReport();
-  },
-
-  async loadSchoolAttendanceReport() {
-    const container = document.querySelector("[data-school-attendance-report]");
-    const form = document.querySelector("[data-school-attendance-report-form]");
-    if (!container || !form) return;
-    const from = form.elements.from.value;
-    const until = form.elements.until.value;
-    container.innerHTML = '<p class="class-detail-empty">Loading attendance report…</p>';
-    try {
-      const report = await this.apiRequest(`/api/attendance/reports?from=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`);
-      if (!container.isConnected) return;
-      const overall = report.overall || {};
-      container.innerHTML = `
-        <div class="class-attendance-summary">
-          <article><span>Sessions</span><strong>${overall.sessionCount || 0}</strong></article>
-          <article><span>Present</span><strong>${overall.present || 0}</strong></article>
-          <article><span>Absent</span><strong>${overall.absent || 0}</strong></article>
-          <article><span>Late</span><strong>${overall.late || 0}</strong></article>
-          <article><span>Excused</span><strong>${overall.excused || 0}</strong></article>
-          <article><span>Attendance rate</span><strong>${overall.attendanceRate === null || overall.attendanceRate === undefined ? "—" : `${overall.attendanceRate}%`}</strong></article>
-        </div>
-        <div class="class-table-wrap">
-          <table class="class-grade-table">
-            <thead><tr><th>Class</th><th>Sessions</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th><th>Attendance rate</th></tr></thead>
-            <tbody>${(report.classes || []).length ? report.classes.map((classSummary) => `
-              <tr><td>${this.escapeHtml(classSummary.className)}</td><td>${classSummary.sessionCount}</td><td>${classSummary.present}</td><td>${classSummary.absent}</td><td>${classSummary.late}</td><td>${classSummary.excused}</td><td>${classSummary.attendanceRate === null ? "—" : `${classSummary.attendanceRate}%`}</td></tr>
-            `).join("") : '<tr><td colspan="7">No classes are available for this report.</td></tr>'}</tbody>
-          </table>
-        </div>
-      `;
-    } catch (error) {
-      if (!container.isConnected) return;
-      container.innerHTML = `<p class="class-detail-empty class-attendance-error">${this.escapeHtml(error.message || "Could not load attendance report.")}</p>`;
-    }
   },
 
   async openClassDetail(classId) {

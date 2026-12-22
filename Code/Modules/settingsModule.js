@@ -104,28 +104,40 @@ const Settings = {
           <p>Manage your school's identity, academic structure, timetable, student CSV imports, grade weights, and API connection. <a class="docs-inline-link" href="/Docs/doc.html#school-settings" target="_blank" rel="noopener" aria-label="Read settings documentation" title="Read settings documentation"><span class="icon-mask icon-info" aria-hidden="true"></span></a></p>
         </div>
         <nav class="settings-tabs" aria-label="Settings sections">
-          <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
-          <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
-          <div class="settings-academic-picker" data-academic-picker hidden>
-            <button type="button" data-academic-section="academic-years">Academic Years</button>
-            <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
-            <button type="button" data-academic-section="levels">Levels &amp; Streams</button>
-            <button type="button" data-academic-section="subjects">Subject Catalog</button>
-            <button type="button" data-academic-section="rules">Subject Rules</button>
-            <button type="button" data-academic-section="grade-fields">Grade Fields</button>
-            <button type="button" data-academic-section="settings">Academic Settings</button>
+          <div class="settings-nav-group">
+            <span class="settings-nav-label">School</span>
+            <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
           </div>
-          ${canManageTimetable ? `<button type="button" class="settings-tab ${this.activeTab === "timetable" ? "active" : ""}" data-settings-tab="timetable">Timetable</button>` : ""}
-          <button type="button" class="settings-tab ${this.activeTab === "imports" ? "active" : ""}" data-settings-tab="imports">CSV imports</button>
-          <div class="settings-csv-import-picker" data-csv-import-picker hidden>
-            <button type="button" data-csv-import-section="students" class="${this.activeImportSection === "students" ? "active" : ""}">Student imports</button>
-            <button type="button" disabled><span>Subject import</span><small>Coming soon</small></button>
-            <button type="button" disabled><span>Class import</span><small>Coming soon</small></button>
-            <button type="button" data-csv-import-section="teachers" class="${this.activeImportSection === "teachers" ? "active" : ""}">Teacher imports</button>
-            <button type="button" disabled><span>Staff import</span><small>Coming soon</small></button>
+          <div class="settings-nav-group">
+            <span class="settings-nav-label">Academics</span>
+            <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
+            <div class="settings-academic-picker" data-academic-picker hidden>
+              <button type="button" data-academic-section="academic-years">Academic Years</button>
+              <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
+              <button type="button" data-academic-section="levels">Levels &amp; Streams</button>
+              <button type="button" data-academic-section="subjects">Subject Catalog</button>
+              <button type="button" data-academic-section="rules">Subject Rules</button>
+              <button type="button" data-academic-section="grade-fields">Grade Fields</button>
+              <button type="button" data-academic-section="settings">Academic Settings</button>
+            </div>
+            ${canManageTimetable ? `<button type="button" class="settings-tab ${this.activeTab === "timetable" ? "active" : ""}" data-settings-tab="timetable">Timetable</button>` : ""}
           </div>
-          <button type="button" class="settings-tab ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-tab="gradeweights">Grade weights</button>
-          <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API</button>
+          <div class="settings-nav-group">
+            <span class="settings-nav-label">Data &amp; grading</span>
+            <button type="button" class="settings-tab ${this.activeTab === "imports" ? "active" : ""}" data-settings-tab="imports">CSV imports</button>
+            <div class="settings-csv-import-picker" data-csv-import-picker hidden>
+              <button type="button" data-csv-import-section="students" class="${this.activeImportSection === "students" ? "active" : ""}">Student imports</button>
+              <button type="button" disabled><span>Subject import</span><small>Coming soon</small></button>
+              <button type="button" disabled><span>Class import</span><small>Coming soon</small></button>
+              <button type="button" data-csv-import-section="teachers" class="${this.activeImportSection === "teachers" ? "active" : ""}">Teacher imports</button>
+              <button type="button" disabled><span>Staff import</span><small>Coming soon</small></button>
+            </div>
+            <button type="button" class="settings-tab ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-tab="gradeweights">Grade weights</button>
+          </div>
+          <div class="settings-nav-group">
+            <span class="settings-nav-label">Integrations</span>
+            <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API connection</button>
+          </div>
         </nav>
         <form id="settings-form" class="settings-form">
           <section class="settings-panel ${this.activeTab === "edit" ? "active" : ""}" data-settings-panel="edit">

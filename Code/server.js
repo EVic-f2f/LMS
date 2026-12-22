@@ -3211,6 +3211,10 @@ function handleRequest(req, res) {
                     id: teacher.id,
                     name: teacher.name || "Teacher"
                 }));
+                const teacherNames = new Map(availableTeachers.map((teacher) => [
+                    String(teacher.id),
+                    teacher.name
+                ]));
                 const requestedYearId = String(url.searchParams.get("academicYearId") || "").trim();
                 const academicYear = (academicYears || []).find((row) => String(row.id) === requestedYearId)
                     || (academicYears || []).find((row) => String(row.status || "").toLowerCase() === "active")

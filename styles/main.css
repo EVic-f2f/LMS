@@ -1241,24 +1241,6 @@ body:not(.lms-app).sidebar-expanded .sidebar {
   padding: 24px 16px 20px;
 }
 
-body:not(.lms-app).sidebar-expanded .main {
-  width: calc(100% - min(var(--sidebar-expanded), calc(100vw - 24px))) !important;
-  margin-left: min(var(--sidebar-expanded), calc(100vw - 24px)) !important;
-}
-
-body:not(.lms-app).sidebar-expanded header.topbar {
-  left: 0;
-}
-
-body:not(.lms-app).sidebar-expanded .main > h2,
-body:not(.lms-app).sidebar-expanded .tabcontent {
-  margin-left: 0 !important;
-}
-
-body.lms-app.sidebar-expanded .topbar {
-  left: min(var(--sidebar-expanded), calc(100vw - 24px));
-}
-
 /* Responsive */
 @media (max-width: 768px) {
   .sidebar {
@@ -1277,11 +1259,6 @@ body.lms-app.sidebar-expanded .topbar {
   body.lms-app .main {
     width: calc(100% - 60px);
     margin-left: 60px;
-  }
-
-  body:not(.lms-app).sidebar-expanded .main {
-    width: calc(100% - 180px) !important;
-    margin-left: 180px !important;
   }
 
   .main > h2 {
@@ -1332,10 +1309,6 @@ body.lms-app.sidebar-expanded .topbar {
   .main {
     margin-left: 0;
     padding: 15px;
-  }
-
-  body:not(.lms-app).sidebar-expanded .main {
-    margin-left: 0 !important;
   }
 
   .main > h2 {
@@ -1742,15 +1715,6 @@ body.lms-app .main {
   margin: var(--topbar-height) 0 0 var(--sidebar-collapsed);
   padding: 30px clamp(20px, 4vw, 56px) 48px;
   gap: 24px;
-}
-
-body.lms-app.sidebar-expanded .main {
-  width: calc(100% - min(var(--sidebar-expanded), calc(100vw - 24px)));
-  margin-left: min(var(--sidebar-expanded), calc(100vw - 24px));
-}
-
-body.lms-app.sidebar-expanded .topbar {
-  left: min(var(--sidebar-expanded), calc(100vw - 24px));
 }
 
 body.lms-app .page-heading {
@@ -5433,6 +5397,140 @@ body.lms-app .quiz-grade-cell {
   }
   .settings-tabs {
     position: static;
+  }
+}
+
+body.lms-app .settings-page {
+  min-width: 0;
+  grid-template-columns: 220px minmax(0, 1fr);
+  column-gap: 22px;
+  row-gap: 16px;
+  align-items: start;
+}
+
+body.lms-app .settings-overview-card {
+  background: var(--app-surface);
+}
+
+body.lms-app .settings-intro {
+  margin: 0;
+}
+
+body.lms-app .settings-tabs {
+  grid-column: 1;
+  position: sticky;
+  top: 18px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  background: var(--app-surface);
+}
+
+body.lms-app .settings-nav-group {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+body.lms-app .settings-nav-label {
+  padding: 4px 9px 3px;
+  color: var(--app-muted);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+body.lms-app .settings-tab {
+  width: 100%;
+  min-height: 40px;
+  justify-content: flex-start;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--app-ink);
+  text-align: left;
+}
+
+body.lms-app .settings-tab:hover {
+  background: var(--app-surface-subtle);
+}
+
+body.lms-app .settings-tab.active {
+  border-color: var(--app-ink);
+  border-radius: 9px;
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+
+body.lms-app .settings-academic-picker,
+body.lms-app .settings-csv-import-picker {
+  gap: 3px;
+  padding: 4px 0 6px 10px;
+  border: 0;
+  background: transparent;
+}
+
+body.lms-app .settings-academic-picker button,
+body.lms-app .settings-csv-import-picker button {
+  min-height: 34px;
+  padding: 7px 9px;
+  border-left: 2px solid var(--app-line);
+  border-radius: 0 7px 7px 0;
+  font-size: 0.72rem;
+}
+
+body.lms-app .settings-academic-picker button.active,
+body.lms-app .settings-academic-picker button:hover,
+body.lms-app .settings-csv-import-picker button.active,
+body.lms-app .settings-csv-import-picker button:hover:not(:disabled) {
+  border-left-color: var(--app-accent);
+  background: var(--app-surface-subtle);
+  color: var(--app-ink);
+}
+
+body.lms-app .settings-form {
+  grid-column: 2;
+  min-width: 0;
+  padding: clamp(20px, 3vw, 30px);
+}
+
+body.lms-app .settings-panel {
+  width: 100%;
+  max-width: none;
+}
+
+body.lms-app .settings-panel-heading {
+  margin-bottom: 24px;
+}
+
+@media (max-width: 1100px) {
+  body.lms-app .settings-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.lms-app .settings-tabs,
+  body.lms-app .settings-form {
+    grid-column: 1;
+  }
+
+  body.lms-app .settings-tabs {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  body.lms-app .settings-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.lms-app .settings-form {
+    padding: 18px 14px;
   }
 }
 
