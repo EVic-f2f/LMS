@@ -2111,8 +2111,13 @@ body.lms-app .app-secondary-button:hover {
 }
 
 dialog.app-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   width: min(460px, calc(100vw - 32px));
   max-width: none;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
   padding: 0;
   border: 1px solid #e8dfdc;
   border-radius: 18px;
@@ -5662,6 +5667,88 @@ body.lms-app .school-update-remove-image {
   max-width: 220px;
 }
 
+.timetable-master-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  color: var(--app-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.timetable-master-switch input {
+  appearance: none;
+  position: relative;
+  width: 42px;
+  min-width: 42px;
+  height: 24px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #cbd3df;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.timetable-master-switch input::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transition: transform 140ms ease;
+}
+
+.timetable-master-switch input:checked {
+  background: var(--app-accent);
+}
+
+.timetable-master-switch input:checked::before {
+  transform: translateX(18px);
+}
+
+.timetable-master-switch input:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 3px;
+}
+
+.timetable-advanced-settings {
+  min-width: 0;
+  border: 1px solid var(--app-line);
+  border-radius: 9px;
+}
+
+.timetable-advanced-settings > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  padding: 11px 12px;
+  color: var(--app-ink);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.timetable-advanced-settings > summary span {
+  color: var(--app-muted);
+  font-size: 0.68rem;
+  font-weight: 400;
+}
+
+.timetable-advanced-settings > .timetable-period-length {
+  margin: 0 12px 12px;
+}
+
+.timetable-advanced-settings[open] > .timetable-day-settings-list {
+  padding: 0 12px 10px;
+}
+
 .timetable-day-settings .settings-field {
   min-width: 0;
 }
@@ -5773,7 +5860,83 @@ body.lms-app .school-update-remove-image {
   background: #f1f6ff;
 }
 
+.timetable-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+body.lms-app .timetable-table-wrap .class-grade-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+body.lms-app .timetable-table-wrap .class-grade-table th,
+body.lms-app .timetable-table-wrap .class-grade-table td,
+body.lms-app .timetable-table-wrap .class-grade-table th:first-child,
+body.lms-app .timetable-table-wrap .class-grade-table td:first-child {
+  width: auto;
+  min-width: 0;
+  padding: 9px 10px;
+  overflow-wrap: anywhere;
+}
+
+body.lms-app .timetable-requirements-table th:first-child,
+body.lms-app .timetable-requirements-table td:first-child {
+  width: 32%;
+}
+
+body.lms-app .timetable-requirements-table th:nth-child(2),
+body.lms-app .timetable-requirements-table td:nth-child(2) {
+  width: 30%;
+}
+
+body.lms-app .timetable-requirements-table th:nth-child(3),
+body.lms-app .timetable-requirements-table th:nth-child(4),
+body.lms-app .timetable-requirements-table td:nth-child(3),
+body.lms-app .timetable-requirements-table td:nth-child(4) {
+  width: 19%;
+}
+
+body.lms-app .timetable-entries-table th:first-child,
+body.lms-app .timetable-entries-table td:first-child {
+  width: 24%;
+}
+
+body.lms-app .timetable-entries-table th:nth-child(2),
+body.lms-app .timetable-entries-table td:nth-child(2) {
+  width: 23%;
+}
+
+body.lms-app .timetable-entries-table th:nth-child(3),
+body.lms-app .timetable-entries-table td:nth-child(3) {
+  width: 15%;
+}
+
+body.lms-app .timetable-entries-table th:nth-child(4),
+body.lms-app .timetable-entries-table td:nth-child(4) {
+  width: 22%;
+}
+
+body.lms-app .timetable-entries-table th:nth-child(5),
+body.lms-app .timetable-entries-table td:nth-child(5) {
+  width: 12%;
+}
+
+body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 8px;
+  font-size: 0.72rem;
+}
+
 .timetable-grid-wrap {
+  width: 100%;
+  max-width: 100%;
   max-height: 72vh;
   overflow: auto;
 }
@@ -5781,7 +5944,8 @@ body.lms-app .school-update-remove-image {
 .timetable-week-grid {
   width: 100%;
   max-width: 100%;
-  min-width: 1050px;
+  min-width: 760px;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   background: #fff;
@@ -5789,7 +5953,7 @@ body.lms-app .school-update-remove-image {
 
 .timetable-week-grid th,
 .timetable-week-grid td {
-  min-width: 130px;
+  min-width: 76px;
   padding: 9px;
   border-right: 1px solid var(--app-line);
   border-bottom: 1px solid var(--app-line);
@@ -5806,12 +5970,25 @@ body.lms-app .school-update-remove-image {
   font-size: 0.72rem;
 }
 
-.timetable-week-grid th:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  min-width: 95px;
-  background: #f5f7fa;
+.timetable-week-grid tbody td {
+  padding: 0;
+}
+
+.timetable-day-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--timetable-lane-count), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--timetable-slot-count), 64px);
+  grid-auto-rows: 64px;
+  position: relative;
+  min-width: 0;
+}
+
+.timetable-day-grid.is-drop-target {
+  background: #f1f6ff;
+}
+
+.timetable-drop-slot {
+  pointer-events: none;
 }
 
 .timetable-grid-block,
@@ -5822,10 +5999,14 @@ body.lms-app .school-update-remove-image {
 }
 
 .timetable-grid-block {
-  padding: 8px;
+  align-content: center;
+  min-height: 0;
+  margin: 3px;
+  padding: 5px 7px;
   border: 1px solid #dce5f0;
   border-radius: 8px;
   background: #f8fbff;
+  overflow: hidden;
 }
 
 .timetable-grid-block > strong {
@@ -5840,11 +6021,26 @@ body.lms-app .school-update-remove-image {
 }
 
 .timetable-grid-class {
-  margin-top: 5px;
-  padding: 7px;
+  align-content: center;
+  min-height: 0;
+  margin: 3px;
+  padding: 5px 7px;
   border-left: 3px solid var(--app-accent);
   border-radius: 4px;
   background: #fff;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  cursor: grab;
+  touch-action: none;
+}
+
+.timetable-grid-class.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.timetable-grid-class[draggable="true"]:active {
+  cursor: grabbing;
 }
 
 .timetable-grid-class > strong {

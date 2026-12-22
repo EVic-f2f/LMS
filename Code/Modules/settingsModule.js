@@ -12,6 +12,7 @@ const Settings = {
   activeImportSection: "students",
   timetableYearId: "",
   timetableView: "grid",
+  staleTimetableWarningId: "",
 
   async load() {
     try {
@@ -317,7 +318,11 @@ const Settings = {
       this.renderTimetable(container, result);
     } catch (error) {
       if (!container.isConnected || requestedYearId !== this.timetableYearId) return;
-      container.innerHTML = `<p class="class-attendance-error">${this.escapeHtml(error.message)}</p>`;
+      container.innerHTML = "";
+      await AppDialogs.alert(error.message || "Could not load the school timetable.", {
+        title: "Could not load timetable",
+        danger: true
+      });
     }
   },
 
@@ -366,6 +371,7 @@ const Settings = {
         groups.push({
           period_type: periodType,
           label: period.label,
+          period_order: Number(period.period_order),
           starts_at: period.starts_at,
           ends_at: period.ends_at,
           period_count: Math.max(1, Math.round(slotLength / periodLengthMinutes))
@@ -373,6 +379,57 @@ const Settings = {
       }
     }
     return groups;
+  },
+
+  groupTimetableEntries(entries) {
+    const groupsByClassDay = new Map();
+    entries.forEach((entry) => {
+      const period = entry.period || {};
+      if (!period.id || period.period_type !== "lesson") return;
+      const key = `${entry.class_id}:${entry.teacher_id}:${period.day_of_week}`;
+      const classPeriods = groupsByClassDay.get(key) || [];
+      classPeriods.push(entry);
+      groupsByClassDay.set(key, classPeriods);
+    });
+    const sessions = [];
+    groupsByClassDay.forEach((classPeriods) => {
+      classPeriods.sort((left, right) =>
+        Number(left.period.period_order) - Number(right.period.period_order)
+      );
+      let session = null;
+      for (const entry of classPeriods) {
+        const period = entry.period;
+        const continues = session
+          && Number(period.period_order) === session.endOrder + 1
+          && this.formatTimetableTime(session.endsAt) === this.formatTimetableTime(period.starts_at);
+        if (!continues) {
+          session = {
+            class_id: entry.class_id,
+            teacher_id: entry.teacher_id,
+            class_name: entry.class_name,
+            teacher_name: entry.teacher_name,
+            day_of_week: Number(period.day_of_week),
+            startOrder: Number(period.period_order),
+            endOrder: Number(period.period_order),
+            startsAt: period.starts_at,
+            endsAt: period.ends_at,
+            period_count: 1,
+            entries: [entry]
+          };
+          sessions.push(session);
+        } else {
+          session.endOrder = Number(period.period_order);
+          session.endsAt = period.ends_at;
+          session.period_count += 1;
+          session.entries.push(entry);
+        }
+      }
+    });
+    return sessions.sort((left, right) =>
+      left.day_of_week - right.day_of_week
+      || left.startOrder - right.startOrder
+      || String(left.class_name).localeCompare(String(right.class_name))
+    );
   },
 
   generateDayPeriods(day, specialBlocks, periodLengthMinutes) {
@@ -469,20 +526,20 @@ const Settings = {
     });
     const staleDraft = isDraft && entries.some((entry) => entry.period?.is_current === false
       || !activePeriods.some((period) => String(period.id) === String(entry.time_period_id)));
-    const moveSelect = (entry) => {
-      const period = entry.period || {};
-      const periodName = `${days[Number(period.day_of_week)] || "Day"} · ${this.formatTimetableTime(period.starts_at)}–${this.formatTimetableTime(period.ends_at)}${period.label ? ` · ${period.label}` : ""}`;
-      const availablePeriods = activePeriods.some((item) => String(item.id) === String(entry.time_period_id))
-        ? activePeriods
-        : [...activePeriods, period.id ? { ...period, id: entry.time_period_id, active: false } : null].filter(Boolean);
-      return isDraft ? `<select class="settings-input" data-timetable-move-entry="${this.escapeHtml(entry.id)}" aria-label="Move ${this.escapeHtml(entry.class_name)} to another period">${availablePeriods.map((item) => `<option value="${this.escapeHtml(item.id)}" ${String(item.id) === String(entry.time_period_id) ? "selected" : ""}>${days[Number(item.day_of_week)] || "Day"} · ${this.formatTimetableTime(item.starts_at)}–${this.formatTimetableTime(item.ends_at)}${item.label ? ` · ${this.escapeHtml(item.label)}` : ""}</option>`).join("")}</select>` : periodName;
-    };
-    const entryRows = entries.map((entry) => {
-      const period = entry.period || {};
-      const periodName = `${days[Number(period.day_of_week)] || "Day"} · ${this.formatTimetableTime(period.starts_at)}–${this.formatTimetableTime(period.ends_at)}${period.label ? ` · ${period.label}` : ""}`;
-      return `<tr><td>${this.escapeHtml(entry.class_name)}</td><td>${this.escapeHtml(entry.teacher_name)}</td><td>${this.escapeHtml(periodName)}</td><td>${moveSelect(entry)}</td></tr>`;
-    }).join("");
     const daySettingsByDay = new Map((data.daySettings || []).map((day) => [Number(day.day_of_week), day]));
+    const openDays = days.map((name, dayOfWeek) => ({
+      name,
+      dayOfWeek,
+      settings: daySettingsByDay.get(dayOfWeek) || {}
+    })).filter((day) => day.settings.is_school_day !== false);
+    const sessions = this.groupTimetableEntries(entries);
+    const sessionRows = sessions.map((session) => `<tr>
+      <td>${this.escapeHtml(session.class_name)}</td>
+      <td>${this.escapeHtml(session.teacher_name)}</td>
+      <td>${days[session.day_of_week]}</td>
+      <td>${this.formatTimetableTime(session.startsAt)}–${this.formatTimetableTime(session.endsAt)}</td>
+      <td>${session.period_count}</td>
+    </tr>`).join("");
     const dayRows = days.map((name, dayOfWeek) => {
       const settings = daySettingsByDay.get(dayOfWeek) || {};
       const isSchoolDay = settings.is_school_day !== false;
@@ -513,28 +570,46 @@ const Settings = {
       </article>`;
     }).join("");
 
-    const currentByDayOrder = new Map(currentPeriods.map((period) => [`${period.day_of_week}:${period.period_order}`, period]));
-    const gridOrders = new Set(currentPeriods.map((period) => Number(period.period_order)));
-    entries.forEach((entry) => {
-      if (Number.isInteger(Number(entry.period?.period_order))) gridOrders.add(Number(entry.period.period_order));
-    });
-    const orderedGridRows = [...gridOrders].filter((order) => order > 0).sort((left, right) => left - right);
-    const scheduleGridRows = orderedGridRows.map((order) => `<tr><th scope="row">Period ${order}</th>${days.map((name, dayOfWeek) => {
-      const matchingEntries = entries.filter((entry) => Number(entry.period?.day_of_week) === dayOfWeek
-        && Number(entry.period?.period_order) === order);
-      const period = matchingEntries[0]?.period || currentByDayOrder.get(`${dayOfWeek}:${order}`);
-      const settings = daySettingsByDay.get(dayOfWeek);
-      if (settings?.is_school_day === false) return `<td><span class="timetable-grid-closed">Closed</span></td>`;
-      if (!period) return "<td><span class=\"timetable-grid-empty\">—</span></td>";
-      const time = `${this.formatTimetableTime(period.starts_at)}–${this.formatTimetableTime(period.ends_at)}`;
-      if (period.period_type !== "lesson") {
-        const blockClass = period.period_type === "activity" ? "timetable-grid-activity" : "timetable-grid-break";
-        return `<td><div class="timetable-grid-block ${blockClass}"><strong>${this.escapeHtml(period.label || (period.period_type === "activity" ? "Activity" : "Break"))}</strong><small>${time}</small></div></td>`;
-      }
-      const assigned = matchingEntries.map((entry) => `<div class="timetable-grid-class"><strong>${this.escapeHtml(entry.class_name)}</strong><small>${this.escapeHtml(entry.teacher_name)}</small>${isDraft ? moveSelect(entry) : ""}</div>`).join("");
-      const periodLabel = period.label || `Period ${order}`;
-      return `<td><div class="timetable-grid-block"><strong>${this.escapeHtml(periodLabel)}</strong><small>${time}</small>${assigned || `<span class="timetable-grid-empty">${period.active === false ? "Unavailable" : "No class assigned"}</span>`}</div></td>`;
-    }).join("")}</tr>`).join("");
+    const timetableDayCells = openDays.map((day) => {
+      const dayPeriods = currentPeriods.filter((period) =>
+        Number(period.day_of_week) === day.dayOfWeek
+      ).sort((left, right) => Number(left.period_order) - Number(right.period_order));
+      const gridRowByOrder = new Map(dayPeriods.map((period, index) => [Number(period.period_order), index + 1]));
+      const daySessions = sessions.filter((session) => session.day_of_week === day.dayOfWeek);
+      const laneEnds = [];
+      daySessions.forEach((session) => {
+        let lane = laneEnds.findIndex((endOrder) => endOrder < session.startOrder);
+        if (lane === -1) lane = laneEnds.length;
+        session.lane = lane;
+        laneEnds[lane] = session.endOrder;
+      });
+      const laneCount = Math.max(1, laneEnds.length);
+      const specialBlocks = [
+        ...this.groupTimetableBlocks(dayPeriods, "break", periodLengthMinutes),
+        ...this.groupTimetableBlocks(dayPeriods, "activity", periodLengthMinutes)
+      ];
+      const specialMarkup = specialBlocks.map((block) => {
+        const label = block.label || (block.period_type === "activity" ? "Activity" : "Break");
+        const kind = block.period_type === "activity" ? "timetable-grid-activity" : "timetable-grid-break";
+        const time = `${this.formatTimetableTime(block.starts_at)}–${this.formatTimetableTime(block.ends_at)}`;
+        return `<div class="timetable-grid-block ${kind}" style="grid-row:${gridRowByOrder.get(block.period_order)} / span ${block.period_count};grid-column:1 / -1"><strong>${this.escapeHtml(label)}</strong><small>${time}${block.period_count > 1 ? ` · ${block.period_count} periods` : ""}</small></div>`;
+      }).join("");
+      const sessionMarkup = daySessions.map((session) => {
+        const entryIds = session.entries.map((entry) => String(entry.id)).join(",");
+        const time = `${this.formatTimetableTime(session.startsAt)}–${this.formatTimetableTime(session.endsAt)}`;
+        return `<div class="timetable-grid-class" style="grid-row:${gridRowByOrder.get(session.startOrder)} / span ${session.period_count};grid-column:${session.lane + 1}" ${isDraft ? `draggable="true" data-class-block data-entry-ids="${this.escapeHtml(entryIds)}" aria-label="Drag ${this.escapeHtml(session.class_name)}, ${session.period_count} periods, to another time"` : ""}><strong>${this.escapeHtml(session.class_name)}</strong><small>${this.escapeHtml(session.teacher_name)} · ${time} · ${session.period_count} ${session.period_count === 1 ? "period" : "periods"}</small></div>`;
+      }).join("");
+      const dropPeriodIds = dayPeriods.map((period) =>
+        period.active && period.period_type === "lesson" ? String(period.id) : ""
+      ).join(",");
+      const dropSlots = dayPeriods.filter((period) => period.active && period.period_type === "lesson")
+        .map((period) => `<span class="timetable-drop-slot" style="grid-row:${gridRowByOrder.get(Number(period.period_order))};grid-column:1 / -1" aria-hidden="true"></span>`)
+        .join("");
+      return `<td data-day-label="${day.name}"><div class="timetable-day-grid" style="--timetable-slot-count:${Math.max(1, dayPeriods.length)};--timetable-lane-count:${laneCount}" ${isDraft ? `data-day-grid data-day-of-week="${day.dayOfWeek}" data-period-ids="${dropPeriodIds}"` : ""}>${dropSlots}${specialMarkup}${sessionMarkup}</div></td>`;
+    }).join("");
+    const scheduleGrid = openDays.length
+      ? `<div class="class-table-wrap timetable-grid-wrap"><table class="timetable-week-grid"><thead><tr>${openDays.map((day) => `<th scope="col">${day.name}</th>`).join("")}</tr></thead><tbody><tr>${timetableDayCells}</tr></tbody></table></div>`
+      : '<p class="class-detail-empty">Mark at least one weekday as open to build the timetable.</p>';
     container.innerHTML = `
       <div class="timetable-admin">
         <div class="timetable-toolbar">
@@ -545,36 +620,50 @@ const Settings = {
           <section class="timetable-editor-section">
             <h4>School hours and period setup</h4>
             <p>Set one lesson length for the whole school. Breaks and activities occupy whole periods; any short remainder at the end of a day stays unused.</p>
-            <label class="settings-field timetable-period-length"><span>Period length (minutes)</span><input class="settings-input" type="number" min="5" max="240" step="1" data-period-length value="${periodLengthMinutes}"></label>
-            <div class="timetable-day-settings-list">${dayRows}</div>
+            <label class="timetable-master-switch"><input type="checkbox" data-timetable-enabled ${openDays.length ? "checked" : ""}><span>Enable the school timetable</span></label>
+            <details class="timetable-advanced-settings">
+              <summary>Advanced settings <span>School hours, breaks, and activities by weekday</span></summary>
+              <label class="settings-field timetable-period-length"><span>Period length (minutes)</span><input class="settings-input" type="number" min="5" max="240" step="1" data-period-length value="${periodLengthMinutes}"></label>
+              <div class="timetable-day-settings-list">${dayRows}</div>
+            </details>
             <button type="button" class="app-primary-button" data-timetable-save-days>Save school hours and periods</button>
           </section>
           <section class="timetable-editor-section">
             <h4>Weekly class requirements</h4>
             <p>Set a weekly target and a maximum per day (for example, 6 periods per week with no more than 3 on one day). Set the weekly count to 0 to exclude a class.</p>
-            ${data.classes?.length && !availableTeacherCount ? '<p class="class-attendance-error">No active teachers are available. Import and activate a teacher before assigning weekly periods.</p>' : ""}
-            <div class="class-table-wrap"><table class="class-grade-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="4">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
+            ${data.classes?.length && !availableTeacherCount ? '<p class="class-detail-empty">No active teachers are available. Import and activate a teacher before assigning weekly periods.</p>' : ""}
+            <div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-requirements-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="4">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
             <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
           </section>
           <section class="timetable-editor-section">
             <div class="timetable-draft-heading"><div><h4>Weekly timetable</h4><p>Generation avoids class, teacher, and shared-student conflicts. Draft entries can be moved before publishing.</p></div><div class="timetable-draft-actions"><button type="button" class="app-secondary-button" data-timetable-generate>Generate draft</button>${isDraft && !staleDraft ? '<button type="button" class="app-primary-button" data-timetable-publish>Publish timetable</button>' : ""}</div></div>
-            ${staleDraft ? '<p class="class-attendance-error">This draft uses periods from an older school schedule. Generate a new draft before publishing.</p>' : ""}
             <div class="timetable-view-toggle" role="group" aria-label="Timetable view"><button type="button" class="app-secondary-button ${this.timetableView === "grid" ? "active" : ""}" data-timetable-view-toggle="grid" aria-pressed="${this.timetableView === "grid"}">Weekly grid</button><button type="button" class="app-secondary-button ${this.timetableView === "table" ? "active" : ""}" data-timetable-view-toggle="table" aria-pressed="${this.timetableView === "table"}">Table view</button></div>
-            <div data-timetable-view-panel="grid" ${this.timetableView === "grid" ? "" : "hidden"}><div class="class-table-wrap timetable-grid-wrap"><table class="timetable-week-grid"><thead><tr><th>Period</th>${days.map((day) => `<th>${day}</th>`).join("")}</tr></thead><tbody>${scheduleGridRows || '<tr><td colspan="8" class="class-detail-empty">Set school hours to create timetable periods.</td></tr>'}</tbody></table></div></div>
-            <div data-timetable-view-panel="table" ${this.timetableView === "table" ? "" : "hidden"}>${entryRows ? `<div class="class-table-wrap"><table class="class-grade-table"><thead><tr><th>Class</th><th>Teacher</th><th>Current period</th><th>${isDraft ? "Move to" : ""}</th></tr></thead><tbody>${entryRows}</tbody></table></div>` : '<p class="class-detail-empty">Save requirements and generate a draft to see class assignments here.</p>'}</div>
+            <div data-timetable-view-panel="grid" ${this.timetableView === "grid" ? "" : "hidden"}>${scheduleGrid}</div>
+            <div data-timetable-view-panel="table" ${this.timetableView === "table" ? "" : "hidden"}>${sessionRows ? `<div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-entries-table"><thead><tr><th>Class</th><th>Teacher</th><th>Day</th><th>Time</th><th>Periods</th></tr></thead><tbody>${sessionRows}</tbody></table></div>` : '<p class="class-detail-empty">Save requirements and generate a draft to see class assignments here.</p>'}</div>
           </section>
         ` : ""}
         <p class="class-attendance-status" data-timetable-status role="status" aria-live="polite"></p>
       </div>
     `;
+    if (staleDraft && this.staleTimetableWarningId !== timetable.id) {
+      this.staleTimetableWarningId = timetable.id;
+      void AppDialogs.alert("This draft uses periods from an older school schedule. Generate a new draft before publishing.", {
+        title: "Timetable draft needs updating",
+        danger: true
+      });
+    }
     container.querySelector("[data-timetable-year]")?.addEventListener("change", (event) => {
       this.timetableYearId = event.target.value;
       this.loadTimetable(container);
     });
     const status = container.querySelector("[data-timetable-status]");
     const showError = (message) => {
-      status.textContent = message;
-      status.classList.add("class-attendance-error");
+      status.textContent = "";
+      status.classList.remove("class-attendance-error");
+      return AppDialogs.alert(message, {
+        title: "Timetable error",
+        danger: true
+      });
     };
     const submit = async (payload, successMessage) => {
       status.textContent = "";
@@ -599,10 +688,38 @@ const Settings = {
         });
       }
     };
+    const timetableSwitch = container.querySelector("[data-timetable-enabled]");
+    let rememberedOpenDays = null;
+    timetableSwitch?.addEventListener("change", () => {
+      const dayRows = [...container.querySelectorAll("[data-timetable-day-row]")];
+      if (!timetableSwitch.checked) {
+        rememberedOpenDays = dayRows.map((dayRow) => dayRow.querySelector("[data-day-open]").checked);
+        dayRows.forEach((dayRow) => {
+          dayRow.querySelector("[data-day-open]").checked = false;
+          dayRow.querySelector("[data-day-controls]").hidden = true;
+          dayRow.querySelector(".timetable-day-heading > span").textContent = "Closed";
+        });
+        return;
+      }
+      const hadOpenDays = dayRows.some((dayRow) => dayRow.querySelector("[data-day-open]").checked);
+      dayRows.forEach((dayRow, index) => {
+        const shouldOpen = hadOpenDays
+          ? dayRow.querySelector("[data-day-open]").checked
+          : rememberedOpenDays?.[index] ?? (Number(dayRow.dataset.dayOfWeek) >= 1 && Number(dayRow.dataset.dayOfWeek) <= 5);
+        dayRow.querySelector("[data-day-open]").checked = shouldOpen;
+        dayRow.querySelector("[data-day-controls]").hidden = !shouldOpen;
+        dayRow.querySelector(".timetable-day-heading > span").textContent = shouldOpen ? "School day" : "Closed";
+      });
+    });
     container.querySelectorAll("[data-timetable-day-row]").forEach((dayRow) => {
       dayRow.querySelector("[data-day-open]").addEventListener("change", (event) => {
         dayRow.querySelector("[data-day-controls]").hidden = !event.target.checked;
         dayRow.querySelector(".timetable-day-heading > span").textContent = event.target.checked ? "School day" : "Closed";
+        if (event.target.checked && timetableSwitch) timetableSwitch.checked = true;
+        if (!event.target.checked && timetableSwitch
+          && ![...container.querySelectorAll("[data-day-open]")].some((checkbox) => checkbox.checked)) {
+          timetableSwitch.checked = false;
+        }
       });
     });
     const defaultBlockStart = (dayRow, periodCount) => {
@@ -640,7 +757,7 @@ const Settings = {
             period_type: "break"
           }, "break"));
         } catch (error) {
-          showError(error.message);
+          void showError(error.message);
         }
       });
     });
@@ -656,7 +773,7 @@ const Settings = {
             period_type: "activity"
           }, "activity"));
         } catch (error) {
-          showError(error.message);
+          void showError(error.message);
         }
       });
     });
@@ -675,6 +792,45 @@ const Settings = {
           panel.hidden = panel.dataset.timetableViewPanel !== this.timetableView;
         });
       }
+    });
+    container.querySelectorAll("[data-class-block]").forEach((block) => {
+      block.addEventListener("dragstart", (event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", block.dataset.entryIds);
+        block.classList.add("is-dragging");
+      });
+      block.addEventListener("dragend", () => block.classList.remove("is-dragging"));
+    });
+    container.querySelectorAll("[data-day-grid]").forEach((dayGrid) => {
+      dayGrid.addEventListener("dragover", (event) => {
+        if (!event.dataTransfer.types.includes("text/plain")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        dayGrid.classList.add("is-drop-target");
+      });
+      dayGrid.addEventListener("dragleave", (event) => {
+        if (!dayGrid.contains(event.relatedTarget)) dayGrid.classList.remove("is-drop-target");
+      });
+      dayGrid.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dayGrid.classList.remove("is-drop-target");
+        const entryIds = event.dataTransfer.getData("text/plain").split(",").filter(Boolean);
+        if (!entryIds.length) return;
+        const bounds = dayGrid.getBoundingClientRect();
+        const slotCount = Number(dayGrid.style.getPropertyValue("--timetable-slot-count"));
+        const slotIndex = Math.floor((event.clientY - bounds.top) / (bounds.height / slotCount));
+        const targetPeriodId = dayGrid.dataset.periodIds.split(",")[slotIndex];
+        if (!targetPeriodId) {
+          void showError("Drop the class block on an open lesson period.");
+          return;
+        }
+        submit({
+          action: "move-class-block",
+          timetableId: timetable.id,
+          entryIds,
+          targetPeriodId
+        }, "Class block moved.");
+      });
     });
     container.querySelector("[data-timetable-save-days]")?.addEventListener("click", () => {
       try {
@@ -724,7 +880,7 @@ const Settings = {
         if (periods.length > 200) throw new Error("The complete school week cannot contain more than 200 periods.");
         submit({ action: "save-day-configuration", days: daysToSave, periods }, "School hours and periods saved.");
       } catch (error) {
-        showError(error.message || "Could not save school hours and periods.");
+        void showError(error.message || "Could not save school hours and periods.");
       }
     });
     container.querySelector("[data-timetable-save-requirements]")?.addEventListener("click", () => {
@@ -734,16 +890,16 @@ const Settings = {
         const periodsPerWeek = Number(row.querySelector("[data-requirement-count]").value);
         const maxPeriodsPerDay = Number(row.querySelector("[data-requirement-daily-cap]").value);
         if (!Number.isInteger(periodsPerWeek) || periodsPerWeek < 0 || periodsPerWeek > 40) {
-          showError("Periods per week must be a whole number from 0 to 40.");
+          void showError("Periods per week must be a whole number from 0 to 40.");
           return;
         }
         if (periodsPerWeek === 0) continue;
         if (!Number.isInteger(maxPeriodsPerDay) || maxPeriodsPerDay < 1 || maxPeriodsPerDay > 40) {
-          showError("Maximum periods per day must be a whole number from 1 to 40.");
+          void showError("Maximum periods per day must be a whole number from 1 to 40.");
           return;
         }
         if (!teacherSelect.value) {
-          showError(teacherSelect.options.length < 2
+          void showError(teacherSelect.options.length < 2
             ? "Activate a teacher before assigning weekly periods."
             : "Choose an activated teacher for every class with weekly periods.");
           teacherSelect.focus();
@@ -765,14 +921,6 @@ const Settings = {
         danger: true
       })) return;
       submit({ action: "generate" }, "Conflict-checked draft generated.");
-    });
-    container.querySelectorAll("[data-timetable-move-entry]").forEach((select) => {
-      select.addEventListener("change", () => submit({
-        action: "move-entry",
-        timetableId: timetable.id,
-        entryId: select.dataset.timetableMoveEntry,
-        timePeriodId: select.value
-      }, "Draft entry moved."));
     });
     container.querySelector("[data-timetable-publish]")?.addEventListener("click", async () => {
       if (!await AppDialogs.confirm("Publish this timetable? It will become the active timetable for its academic year.", {
