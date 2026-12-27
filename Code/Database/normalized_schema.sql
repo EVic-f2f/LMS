@@ -14,6 +14,9 @@
 -- school_join_requests: user_id, school_id, status, reviewed_by
 -- classes: id uuid, school_id, name, subject, created_by uuid, created_at
 -- class_members: class_id uuid, user_id uuid, role, joined_at
+-- school_teacher_subjects: school_id uuid, teacher_id uuid, subject_id uuid,
+--                          assigned_by uuid, assigned_at
+-- class_schedule_period_teachers: schedule_period_id uuid, teacher_id uuid
 -- class_join_requests: id uuid, class_id uuid, student_id uuid, status, requested_at,
 --                     reviewed_at, reviewed_by
 -- school_announcements: id uuid, school_id uuid, title, category, content, image_path,
@@ -27,6 +30,8 @@
 -- files: id uuid, school_id uuid, class_id uuid, uploaded_by uuid,
 --        filename, storage_path, created_at
 -- global_settings: key, value, updated_at
+-- class_timetable_requirements: school_id, academic_year_id, class_id,
+--                               periods_per_week, max_periods_per_day
 
 -- The migration reads legacy data from:
 -- users.school_id, users_legacy_class_backup.enrolled_classes,

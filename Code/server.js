@@ -3359,6 +3359,219 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/schools/staff") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (!["GET", "POST"].includes(req.method)) {
+            sendJson(res, 405, { success: false, error: "Method not allowed." });
+            return;
+        }
+        (async () => {
+            const supabaseClient = requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const payload = req.method === "POST" ? await readJsonBody(req) : {};
+            const schoolId = String(
+                (req.method === "GET" ? url.searchParams.get("schoolId") : payload.schoolId)
+                || user.school_id || ""
+            ).trim();
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+            if (!isGlobalAdministratorUser(user)) await requireSchoolAdministratorMembership(user, schoolId);
+
+            if (req.method === "POST") {
+                const teacherId = String(payload.teacherId || "").trim();
+                const subjectIds = payload.subjectIds;
+                const classIds = payload.classIds;
+                if (!isUuid(teacherId) || !Array.isArray(subjectIds) || !Array.isArray(classIds)
+                    || subjectIds.length > 500 || classIds.length > 2000
+                    || subjectIds.some((id) => !isUuid(String(id)))
+                    || classIds.some((id) => !isUuid(String(id)))
+                    || new Set(subjectIds.map(String)).size !== subjectIds.length
+                    || new Set(classIds.map(String)).size !== classIds.length) {
+                    throw httpError("Choose a teacher and provide valid, unique subject and class assignments.", 400);
+                }
+                const activeSubjects = subjectIds.length
+                    ? await getPagedRows(() => supabaseClient.from("school_subjects")
+                        .select("id")
+                        .eq("school_id", schoolId)
+                        .eq("active", true)
+                        .in("id", subjectIds), ["id"])
+                    : [];
+                if (activeSubjects.length !== subjectIds.length) {
+                    throw httpError("Choose only active subjects from this school's subject catalog.", 400);
+                }
+                const { error } = await supabaseClient.rpc("replace_school_teacher_assignments", {
+                    p_school_id: schoolId,
+                    p_teacher_id: teacherId,
+                    p_subject_ids: subjectIds,
+                    p_class_ids: classIds,
+                    p_updated_by: user.id
+                });
+                if (error) throw error;
+                sendJson(res, 200, { success: true });
+                return;
+            }
+
+            const [teacherMemberships, classes, subjects] = await Promise.all([
+                getPagedRows(() => supabaseClient.from("school_memberships")
+                    .select("user_id")
+                    .eq("school_id", schoolId)
+                    .eq("role", "teacher")
+                    .eq("status", "active"), ["user_id"]),
+                getPagedRows(
+                    () => supabaseClient.from("classes")
+                        .select("id, name, subject")
+                        .eq("school_id", schoolId),
+                    ["name", "id"]
+                ),
+                getPagedRows(
+                    () => supabaseClient.from("school_subjects")
+                        .select("id, name, code, active")
+                        .eq("school_id", schoolId),
+                    ["name", "id"]
+                )
+            ]);
+
+            const teacherIds = [...new Set(teacherMemberships.map((membership) => String(membership.user_id)))];
+            const teacherRows = teacherIds.length
+                ? await getPagedRows(() => supabaseClient.from("users")
+                    .select("id, name")
+                    .in("id", teacherIds), ["id"])
+                : [];
+            const classIds = (classes || []).map((classRow) => classRow.id);
+            const [classMemberships, teacherSubjectRows] = await Promise.all([
+                classIds.length
+                    ? getPagedRows(() => supabaseClient.from("class_members")
+                        .select("class_id, user_id")
+                        .eq("role", "teacher")
+                        .in("class_id", classIds), ["class_id", "user_id"])
+                    : Promise.resolve([]),
+                teacherIds.length
+                    ? getPagedRows(() => supabaseClient.from("school_teacher_subjects")
+                        .select("teacher_id, subject_id")
+                        .eq("school_id", schoolId)
+                        .in("teacher_id", teacherIds), ["teacher_id", "subject_id"])
+                    : Promise.resolve([])
+            ]);
+            const teacherIdsByClass = new Map();
+            for (const membership of classMemberships) {
+                const key = String(membership.class_id);
+                const assigned = teacherIdsByClass.get(key) || [];
+                assigned.push(String(membership.user_id));
+                teacherIdsByClass.set(key, assigned);
+            }
+            const teacherNames = new Map(teacherRows.map((teacher) => [
+                String(teacher.id),
+                teacher.name || "Teacher"
+            ]));
+            const accurateClassCounts = new Map();
+            for (const membership of classMemberships) {
+                const key = String(membership.user_id);
+                accurateClassCounts.set(key, (accurateClassCounts.get(key) || 0) + 1);
+            }
+            const teachers = teacherRows.map((teacher) => ({
+                id: teacher.id,
+                name: teacher.name || "Teacher",
+                class_count: accurateClassCounts.get(String(teacher.id)) || 0
+            }));
+
+            const requestedTeacherId = String(url.searchParams.get("teacherId") || "").trim();
+            const selectedTeacher = teachers.find((teacher) => String(teacher.id) === requestedTeacherId)
+                || teachers[0]
+                || null;
+            const selectedTeacherId = selectedTeacher ? String(selectedTeacher.id) : "";
+            const activeSubjects = (subjects || []).filter((subject) => subject.active === true);
+            const subjectById = new Map(activeSubjects.map((subject) => [String(subject.id), subject]));
+            const teacherSubjects = teacherSubjectRows
+                .filter((row) => String(row.teacher_id) === selectedTeacherId)
+                .map((row) => subjectById.get(String(row.subject_id)))
+                .filter(Boolean);
+            const assignedTeacherClasses = new Set((teacherIdsByClass.size
+                ? (classes || []).filter((classRow) =>
+                    (teacherIdsByClass.get(String(classRow.id)) || []).includes(selectedTeacherId)
+                )
+                : []).map((classRow) => String(classRow.id)));
+
+            let timetableEntries = [];
+            if (selectedTeacherId) {
+                const teacherScheduleRows = await getPagedRows(() => supabaseClient.from("class_schedule_period_teachers")
+                    .select("schedule_period_id")
+                    .eq("teacher_id", selectedTeacherId), ["schedule_period_id"]);
+                const schedulePeriodIds = [...new Set(teacherScheduleRows.map((row) => String(row.schedule_period_id)))];
+                const scheduleRows = schedulePeriodIds.length
+                    ? await getPagedRows(() => supabaseClient.from("class_schedule_periods")
+                        .select("id, timetable_id, class_id, teacher_id, time_period_id")
+                        .eq("school_id", schoolId)
+                        .in("id", schedulePeriodIds), ["time_period_id", "id"])
+                    : [];
+                const timetableIds = [...new Set(scheduleRows.map((row) => String(row.timetable_id)))];
+                const [timetables, periods] = await Promise.all([
+                    timetableIds.length
+                        ? getPagedRows(() => supabaseClient.from("school_timetables")
+                            .select("id, academic_year_id, status")
+                            .eq("school_id", schoolId)
+                            .in("status", ["draft", "published"])
+                            .in("id", timetableIds), ["id"])
+                        : Promise.resolve([]),
+                    scheduleRows.length
+                        ? getPagedRows(() => supabaseClient.from("school_timetable_periods")
+                            .select("id, day_of_week, period_order, starts_at, ends_at, period_type")
+                            .in("id", [...new Set(scheduleRows.map((row) => row.time_period_id))]), ["day_of_week", "period_order"])
+                        : Promise.resolve([])
+                ]);
+                const activeTimetableIds = new Set(timetables.map((timetable) => String(timetable.id)));
+                const visibleScheduleRows = scheduleRows.filter((row) => activeTimetableIds.has(String(row.timetable_id)));
+                const yearIds = [...new Set(timetables.map((timetable) => String(timetable.academic_year_id)))];
+                const yearRows = yearIds.length
+                    ? await getPagedRows(() => supabaseClient.from("academic_years")
+                        .select("id, name")
+                        .in("id", yearIds), ["id"])
+                    : [];
+                const classNames = new Map((classes || []).map((classRow) => [
+                    String(classRow.id),
+                    classRow.name
+                ]));
+                const periodById = new Map(periods.map((period) => [String(period.id), period]));
+                const timetableById = new Map(timetables.map((timetable) => [String(timetable.id), timetable]));
+                const yearNames = new Map(yearRows.map((year) => [String(year.id), year.name]));
+                timetableEntries = visibleScheduleRows.map((row) => {
+                    const timetable = timetableById.get(String(row.timetable_id));
+                    return {
+                        ...row,
+                        class_name: classNames.get(String(row.class_id)) || "Class",
+                        teacher_name: teacherNames.get(String(row.teacher_id)) || selectedTeacher.name,
+                        academic_year_name: yearNames.get(String(timetable?.academic_year_id)) || "Academic year",
+                        timetable_status: timetable?.status || "",
+                        period: periodById.get(String(row.time_period_id)) || null
+                    };
+                });
+            }
+
+            sendJson(res, 200, {
+                success: true,
+                teachers: teachers.map((teacher) => ({
+                    ...teacher,
+                    class_count: accurateClassCounts.get(String(teacher.id)) || 0
+                })),
+                selectedTeacher,
+                subjects: activeSubjects,
+                teacherSubjects,
+                classes: classes || [],
+                assignedClasses: (classes || []).filter((classRow) =>
+                    assignedTeacherClasses.has(String(classRow.id))
+                ),
+                timetableEntries
+            });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     if (url.pathname === "/api/schools/academic/timetable") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -3441,25 +3654,6 @@ function handleRequest(req, res) {
                     };
                 });
 
-                const activeTeacherMemberships = await getPagedRows(() => supabaseClient.from("school_memberships")
-                    .select("user_id")
-                    .eq("school_id", schoolId)
-                    .eq("role", "teacher")
-                    .eq("status", "active"), ["user_id"]);
-                const teacherIds = [...new Set(activeTeacherMemberships.map((membership) => String(membership.user_id)))];
-                const teacherRows = teacherIds.length
-                    ? await getPagedRows(() => supabaseClient.from("users")
-                        .select("id, name")
-                        .in("id", teacherIds), ["id"])
-                    : [];
-                const availableTeachers = teacherRows.map((teacher) => ({
-                    id: teacher.id,
-                    name: teacher.name || "Teacher"
-                }));
-                const teacherNames = new Map(availableTeachers.map((teacher) => [
-                    String(teacher.id),
-                    teacher.name
-                ]));
                 const requestedYearId = String(url.searchParams.get("academicYearId") || "").trim();
                 const academicYear = (academicYears || []).find((row) => String(row.id) === requestedYearId)
                     || (academicYears || []).find((row) => String(row.status || "").toLowerCase() === "active")
@@ -3480,7 +3674,7 @@ function handleRequest(req, res) {
                         || (timetables || [])[0]
                         || null;
                     const { data: requirementRows, error: requirementsError } = await supabaseClient.from("class_timetable_requirements")
-                        .select("school_id, academic_year_id, class_id, teacher_id, periods_per_week, max_periods_per_day")
+                        .select("school_id, academic_year_id, class_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYear.id)
                         .order("class_id", { ascending: true });
@@ -3494,26 +3688,50 @@ function handleRequest(req, res) {
                 }
                 const classNames = new Map((classes || []).map((classRow) => [String(classRow.id), classRow.name]));
                 const periodNames = new Map((periods || []).map((period) => [String(period.id), period]));
+                const scheduleTeacherRows = entries.length
+                    ? await getPagedRows(() => supabaseClient.from("class_schedule_period_teachers")
+                        .select("schedule_period_id, teacher_id")
+                        .in("schedule_period_id", entries.map((entry) => entry.id)), ["schedule_period_id", "teacher_id"])
+                    : [];
+                const scheduleTeacherIds = [...new Set([
+                    ...scheduleTeacherRows.map((row) => String(row.teacher_id)),
+                    ...entries.map((entry) => String(entry.teacher_id))
+                ])];
+                const scheduleTeacherUsers = scheduleTeacherIds.length
+                    ? await getPagedRows(() => supabaseClient.from("users")
+                        .select("id, name")
+                        .in("id", scheduleTeacherIds), ["id"])
+                    : [];
+                const teacherNames = new Map(scheduleTeacherUsers.map((teacher) => [
+                    String(teacher.id),
+                    teacher.name || "Teacher"
+                ]));
+                const teacherIdsByEntry = new Map();
+                for (const row of scheduleTeacherRows) {
+                    const key = String(row.schedule_period_id);
+                    const ids = teacherIdsByEntry.get(key) || [];
+                    ids.push(String(row.teacher_id));
+                    teacherIdsByEntry.set(key, ids);
+                }
                 sendJson(res, 200, {
                     success: true,
                     academicYears: academicYears || [],
                     academicYear,
-                    classes: (classes || []).map((classRow) => ({
-                        ...classRow,
-                        teachers: availableTeachers
-                    })),
+                    classes: classes || [],
                     periods: periods || [],
                     daySettings,
                     timetable,
                     requirements: requirements.map((row) => ({
                         ...row,
-                        class_name: classNames.get(String(row.class_id)) || "Class",
-                        teacher_name: teacherNames.get(String(row.teacher_id)) || "Teacher"
+                        class_name: classNames.get(String(row.class_id)) || "Class"
                     })),
                     entries: entries.map((row) => ({
                         ...row,
                         class_name: classNames.get(String(row.class_id)) || "Class",
-                        teacher_name: teacherNames.get(String(row.teacher_id)) || "Teacher",
+                        teacher_ids: teacherIdsByEntry.get(String(row.id)) || [String(row.teacher_id)],
+                        teacher_name: (teacherIdsByEntry.get(String(row.id)) || [String(row.teacher_id)])
+                            .map((teacherId) => teacherNames.get(String(teacherId)) || "Teacher")
+                            .join(", "),
                         period: periodNames.get(String(row.time_period_id)) || null
                     }))
                 });
@@ -3782,50 +4000,24 @@ function handleRequest(req, res) {
                 if (classesError) throw classesError;
                 const classById = new Map((classRows || []).map((row) => [String(row.id), row]));
                 const requested = new Map();
+                const seenClasses = new Set();
                 for (const item of payload.requirements) {
                     const classId = String(item?.classId || "").trim();
-                    const teacherId = String(item?.teacherId || "").trim();
                     const periodsPerWeek = Number(item?.periodsPerWeek);
                     const maxPeriodsPerDay = Number(item?.maxPeriodsPerDay ?? 3);
                     if (!isUuid(classId) || !classById.has(classId)
-                        || !isUuid(teacherId)
-                        || !Number.isInteger(periodsPerWeek) || periodsPerWeek < 1 || periodsPerWeek > 40
+                        || !Number.isInteger(periodsPerWeek) || periodsPerWeek < 0 || periodsPerWeek > 40
                         || !Number.isInteger(maxPeriodsPerDay) || maxPeriodsPerDay < 1 || maxPeriodsPerDay > 40
-                        || requested.has(classId)) {
-                        throw httpError("Each scheduled class needs a teacher, 1 to 40 periods per week, and a daily maximum from 1 to 40.", 400);
+                        || seenClasses.has(classId)) {
+                        throw httpError("Each class needs 0 to 40 periods per week and a daily maximum from 1 to 40.", 400);
                     }
+                    seenClasses.add(classId);
+                    if (periodsPerWeek === 0) continue;
                     requested.set(classId, {
                         class_id: classId,
-                        teacher_id: teacherId,
                         periods_per_week: periodsPerWeek,
                         max_periods_per_day: maxPeriodsPerDay
                     });
-                }
-                const teacherIds = [...new Set([...requested.values()].map((item) => item.teacher_id))];
-                const { data: memberships, error: membershipsError } = teacherIds.length
-                    ? await supabaseClient.from("school_memberships")
-                        .select("user_id")
-                        .eq("school_id", schoolId)
-                        .eq("role", "teacher")
-                        .eq("status", "active")
-                        .in("user_id", teacherIds)
-                    : { data: [], error: null };
-                if (membershipsError) throw membershipsError;
-                const activeTeacherIds = new Set((memberships || []).map((row) => String(row.user_id)));
-                for (const item of requested.values()) {
-                    if (!activeTeacherIds.has(String(item.teacher_id))) {
-                        throw httpError("Choose an activated teacher who belongs to this school.", 400);
-                    }
-                }
-                const classTeacherMemberships = [...requested.values()].map((item) => ({
-                    class_id: item.class_id,
-                    user_id: item.teacher_id,
-                    role: "teacher"
-                }));
-                if (classTeacherMemberships.length) {
-                    const { error } = await supabaseClient.from("class_members")
-                        .upsert(classTeacherMemberships, { onConflict: "class_id,user_id" });
-                    if (error) throw error;
                 }
                 const rows = [...requested.values()].map((item) => ({
                     school_id: schoolId,
@@ -3862,7 +4054,7 @@ function handleRequest(req, res) {
             if (action === "generate") {
                 const [{ data: requirements, error: requirementsError }, { data: periods, error: periodsError }] = await Promise.all([
                     supabaseClient.from("class_timetable_requirements")
-                        .select("class_id, teacher_id, periods_per_week, max_periods_per_day")
+                        .select("class_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYearId),
                     supabaseClient.from("school_timetable_periods")
@@ -3877,7 +4069,12 @@ function handleRequest(req, res) {
                 if (!(requirements || []).length) throw httpError("Save at least one class requirement before generating a timetable.", 400);
                 if (!(periods || []).length) throw httpError("Add active timetable periods before generating a timetable.", 400);
                 const classIds = [...new Set(requirements.map((row) => String(row.class_id)))];
-                const [{ data: classes, error: classesError }, { data: rosters, error: rostersError }] = await Promise.all([
+                const [
+                    { data: classes, error: classesError },
+                    { data: rosters, error: rostersError },
+                    teacherMemberships,
+                    activeTeacherMemberships
+                ] = await Promise.all([
                     supabaseClient.from("classes")
                         .select("id, school_id, name")
                         .eq("school_id", schoolId)
@@ -3886,13 +4083,43 @@ function handleRequest(req, res) {
                         .select("class_id, user_id")
                         .in("class_id", classIds)
                         .eq("role", "student"), ["class_id", "user_id"])
-                        .then((rows) => ({ data: rows, error: null }))
+                        .then((rows) => ({ data: rows, error: null })),
+                    getPagedRows(() => supabaseClient.from("class_members")
+                        .select("class_id, user_id")
+                        .in("class_id", classIds)
+                        .eq("role", "teacher"), ["class_id", "user_id"]),
+                    getPagedRows(() => supabaseClient.from("school_memberships")
+                        .select("user_id")
+                        .eq("school_id", schoolId)
+                        .eq("role", "teacher")
+                        .eq("status", "active"), ["user_id"])
                 ]);
                 if (classesError) throw classesError;
                 if (rostersError) throw rostersError;
                 const validClassIds = new Set((classes || []).map((row) => String(row.id)));
                 if (requirements.some((row) => !validClassIds.has(String(row.class_id)))) {
                     throw httpError("A timetable requirement refers to a class outside this school.", 409);
+                }
+                const activeTeacherIds = new Set(activeTeacherMemberships.map((membership) => String(membership.user_id)));
+                const teacherIdsByClass = new Map();
+                for (const membership of teacherMemberships) {
+                    const teacherId = String(membership.user_id);
+                    if (!activeTeacherIds.has(teacherId)) continue;
+                    const key = String(membership.class_id);
+                    const assigned = teacherIdsByClass.get(key) || [];
+                    assigned.push(teacherId);
+                    teacherIdsByClass.set(key, assigned);
+                }
+                for (const requirement of requirements) {
+                    requirement.teacher_ids = [...new Set(
+                        (teacherIdsByClass.get(String(requirement.class_id)) || []).map(String)
+                    )].sort();
+                    if (!requirement.teacher_ids.length) {
+                        const className = classes.find((classRow) =>
+                            String(classRow.id) === String(requirement.class_id)
+                        )?.name || "This class";
+                        throw httpError(`Assign at least one active teacher to ${className} in Settings > Staff before generating a timetable.`, 409);
+                    }
                 }
                 const studentsByClass = new Map();
                 for (const membership of rosters || []) {
@@ -3920,8 +4147,9 @@ function handleRequest(req, res) {
                             409
                         );
                     }
-                    const teacherKey = String(requirement.teacher_id);
-                    teacherLoad.set(teacherKey, (teacherLoad.get(teacherKey) || 0) + Number(requirement.periods_per_week));
+                    for (const teacherId of requirement.teacher_ids) {
+                        teacherLoad.set(teacherId, (teacherLoad.get(teacherId) || 0) + Number(requirement.periods_per_week));
+                    }
                     for (const studentId of studentsByClass.get(String(requirement.class_id)) || []) {
                         studentLoad.set(studentId, (studentLoad.get(studentId) || 0) + Number(requirement.periods_per_week));
                     }
@@ -3980,7 +4208,8 @@ function handleRequest(req, res) {
                 }
                 const units = [...requirements]
                     .sort((left, right) =>
-                        (teacherLoad.get(String(right.teacher_id)) || 0) - (teacherLoad.get(String(left.teacher_id)) || 0)
+                        Math.max(...right.teacher_ids.map((teacherId) => teacherLoad.get(teacherId) || 0))
+                        - Math.max(...left.teacher_ids.map((teacherId) => teacherLoad.get(teacherId) || 0))
                         || (studentsByClass.get(String(right.class_id))?.size || 0)
                         - (studentsByClass.get(String(left.class_id))?.size || 0)
                     )
@@ -3992,7 +4221,7 @@ function handleRequest(req, res) {
                             const periodCount = Math.min(maxPeriodsPerDay, remaining);
                             unitsForClass.push({
                                 class_id: requirement.class_id,
-                                teacher_id: requirement.teacher_id,
+                                teacher_ids: requirement.teacher_ids,
                                 max_periods_per_day: maxPeriodsPerDay,
                                 period_count: periodCount
                             });
@@ -4021,7 +4250,7 @@ function handleRequest(req, res) {
                         const hasConflict = window.some((period) =>
                             (occupantsByPeriod.get(String(period.id)) || []).some((other) => {
                                 if (String(other.class_id) === String(unit.class_id)
-                                    || String(other.teacher_id) === String(unit.teacher_id)) return true;
+                                    || other.teacher_ids.some((teacherId) => unit.teacher_ids.includes(teacherId))) return true;
                                 const otherStudents = studentsByClass.get(String(other.class_id)) || new Set();
                                 for (const studentId of assignmentStudents) if (otherStudents.has(studentId)) return true;
                                 return false;
@@ -4030,7 +4259,8 @@ function handleRequest(req, res) {
                         if (hasConflict) continue;
                         const entriesForUnit = window.map((period) => ({
                             class_id: unit.class_id,
-                            teacher_id: unit.teacher_id,
+                            teacher_id: unit.teacher_ids[0],
+                            teacher_ids: unit.teacher_ids,
                             time_period_id: period.id,
                             day_of_week: dayOfWeek
                         }));
@@ -4098,6 +4328,7 @@ function handleRequest(req, res) {
                     p_entries: allocated.map((entry) => ({
                         classId: entry.class_id,
                         teacherId: entry.teacher_id,
+                        teacherIds: entry.teacher_ids,
                         timePeriodId: entry.time_period_id
                     })),
                     p_created_by: user.id
@@ -4146,24 +4377,77 @@ function handleRequest(req, res) {
                 if (!timetable) throw httpError("Generate a draft timetable before publishing.", 409);
                 const [requirements, entries] = await Promise.all([
                     getPagedRows(() => supabaseClient.from("class_timetable_requirements")
-                        .select("class_id, teacher_id, periods_per_week, max_periods_per_day")
+                        .select("class_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
                         .eq("academic_year_id", academicYearId), ["class_id"]),
                     getPagedRows(() => supabaseClient.from("class_schedule_periods")
                         .select("id, class_id, teacher_id, time_period_id")
                         .eq("timetable_id", timetable.id), ["id"])
                 ]);
-                const expectedByClass = new Map((requirements || []).map((row) => [String(row.class_id), {
+                const classIds = [...new Set([
+                    ...(requirements || []).map((row) => String(row.class_id)),
+                    ...(entries || []).map((entry) => String(entry.class_id))
+                ])];
+                const [teacherSnapshots, classTeacherMemberships, activeTeacherMemberships] = await Promise.all([
+                    entries.length
+                        ? getPagedRows(() => supabaseClient.from("class_schedule_period_teachers")
+                            .select("schedule_period_id, teacher_id")
+                            .in("schedule_period_id", entries.map((entry) => entry.id)), ["schedule_period_id", "teacher_id"])
+                        : Promise.resolve([]),
+                    classIds.length
+                        ? getPagedRows(() => supabaseClient.from("class_members")
+                            .select("class_id, user_id")
+                            .in("class_id", classIds)
+                            .eq("role", "teacher"), ["class_id", "user_id"])
+                        : Promise.resolve([]),
+                    getPagedRows(() => supabaseClient.from("school_memberships")
+                        .select("user_id")
+                        .eq("school_id", schoolId)
+                        .eq("role", "teacher")
+                        .eq("status", "active"), ["user_id"])
+                ]);
+                const activeTeacherIds = new Set(activeTeacherMemberships.map((membership) => String(membership.user_id)));
+                const teacherIdsByClass = new Map();
+                for (const membership of classTeacherMemberships) {
+                    const teacherId = String(membership.user_id);
+                    if (!activeTeacherIds.has(teacherId)) continue;
+                    const classId = String(membership.class_id);
+                    const assigned = teacherIdsByClass.get(classId) || [];
+                    assigned.push(teacherId);
+                    teacherIdsByClass.set(classId, assigned);
+                }
+                const currentTeacherIdsByClass = new Map([...teacherIdsByClass].map(([classId, teacherIds]) =>
+                    [classId, [...new Set(teacherIds)].sort()]
+                ));
+                const teacherIdsByEntry = new Map();
+                for (const snapshot of teacherSnapshots) {
+                    const key = String(snapshot.schedule_period_id);
+                    const assigned = teacherIdsByEntry.get(key) || [];
+                    assigned.push(String(snapshot.teacher_id));
+                    teacherIdsByEntry.set(key, assigned);
+                }
+                const expectedByClass = new Map((requirements || []).map((row) => {
+                    const teacherIds = currentTeacherIdsByClass.get(String(row.class_id)) || [];
+                    if (!teacherIds.length) {
+                        throw httpError("Assign at least one active teacher to every scheduled class in Settings > Staff before publishing.", 409);
+                    }
+                    return [String(row.class_id), {
                     count: Number(row.periods_per_week),
-                    teacherId: String(row.teacher_id),
+                    teacherIds,
                     maxPeriodsPerDay: Number(row.max_periods_per_day || 3)
-                }]));
+                    }];
+                }));
                 const actualByClass = new Map();
                 for (const entry of entries || []) {
                     const key = String(entry.class_id);
                     actualByClass.set(key, (actualByClass.get(key) || 0) + 1);
-                    if (expectedByClass.get(key)?.teacherId !== String(entry.teacher_id)) {
-                        throw httpError("A draft entry no longer matches its saved class teacher. Generate the draft again.", 409);
+                    entry.teacher_ids = [...new Set(
+                        (teacherIdsByEntry.get(String(entry.id)) || [String(entry.teacher_id)]).map(String)
+                    )].sort();
+                    const expected = expectedByClass.get(key);
+                    if (!expected || expected.teacherIds.length !== entry.teacher_ids.length
+                        || expected.teacherIds.some((teacherId, index) => teacherId !== entry.teacher_ids[index])) {
+                        throw httpError("Staff assignments changed since this draft was generated. Generate the draft again before publishing.", 409);
                     }
                 }
                 if (!expectedByClass.size
@@ -4196,7 +4480,6 @@ function handleRequest(req, res) {
                         throw httpError("A class exceeds its saved maximum periods per day. Adjust the draft before publishing.", 409);
                     }
                 }
-                const classIds = [...new Set((entries || []).map((entry) => String(entry.class_id)))];
                 const studentMemberships = classIds.length
                     ? await getPagedRows(() => supabaseClient.from("class_members")
                         .select("class_id, user_id")
@@ -4216,7 +4499,7 @@ function handleRequest(req, res) {
                     const entryStudents = studentsByClass.get(String(entry.class_id)) || new Set();
                     const conflict = samePeriod.some((other) => {
                         if (String(other.class_id) === String(entry.class_id)
-                            || String(other.teacher_id) === String(entry.teacher_id)) return true;
+                            || other.teacher_ids.some((teacherId) => entry.teacher_ids.includes(teacherId))) return true;
                         const otherStudents = studentsByClass.get(String(other.class_id)) || new Set();
                         for (const studentId of entryStudents) if (otherStudents.has(studentId)) return true;
                         return false;

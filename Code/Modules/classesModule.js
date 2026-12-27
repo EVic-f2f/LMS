@@ -454,6 +454,59 @@ const Classes = {
     return String(value || "").slice(0, 5);
   },
 
+  groupAttendanceSchedules(schedules) {
+    const dayGroups = new Map();
+    for (const schedule of schedules || []) {
+      const dayOfWeek = Number(schedule.day_of_week);
+      if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) continue;
+      if (!dayGroups.has(dayOfWeek)) {
+        dayGroups.set(dayOfWeek, { day_of_week: dayOfWeek, timetableGroups: new Map(), sessions: [] });
+      }
+      const dayGroup = dayGroups.get(dayOfWeek);
+      const timetableKey = `${schedule.timetable_id || ""}:${schedule.active ? "published" : "archived"}`;
+      if (!dayGroup.timetableGroups.has(timetableKey)) dayGroup.timetableGroups.set(timetableKey, []);
+      dayGroup.timetableGroups.get(timetableKey).push(schedule);
+    }
+
+    for (const dayGroup of dayGroups.values()) {
+      for (const periods of dayGroup.timetableGroups.values()) {
+        periods.sort((left, right) =>
+          Number(left.period_order || 0) - Number(right.period_order || 0)
+          || String(left.starts_at || "").localeCompare(String(right.starts_at || ""))
+        );
+        let session = null;
+        for (const period of periods) {
+          const previous = session?.periods[session.periods.length - 1];
+          const isConsecutive = previous
+            && Number(period.period_order) === Number(previous.period_order) + 1
+            && this.formatAttendanceTime(previous.ends_at) === this.formatAttendanceTime(period.starts_at);
+          if (!isConsecutive) {
+            session = {
+              timetable_id: period.timetable_id,
+              active: Boolean(period.active),
+              starts_at: period.starts_at,
+              ends_at: period.ends_at,
+              periods: [period]
+            };
+            dayGroup.sessions.push(session);
+          } else {
+            session.periods.push(period);
+            session.ends_at = period.ends_at;
+          }
+        }
+      }
+      dayGroup.timetableGroups.clear();
+      dayGroup.sessions.sort((left, right) =>
+        String(left.starts_at || "").localeCompare(String(right.starts_at || ""))
+        || Number(right.active) - Number(left.active)
+      );
+    }
+
+    return [...dayGroups.values()].sort((left, right) =>
+      ((left.day_of_week + 6) % 7) - ((right.day_of_week + 6) % 7)
+    );
+  },
+
   async loadClassAttendance(classId) {
     const container = document.querySelector("#class-tab-attendance [data-class-attendance-content]");
     if (!container || !classId) return;
@@ -473,6 +526,7 @@ const Classes = {
     const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const schedules = data.schedulePeriods || [];
     const activeSchedules = schedules.filter((schedule) => schedule.active);
+    const groupedSchedules = this.groupAttendanceSchedules(schedules);
     const scheduleById = new Map(schedules.map((schedule) => [String(schedule.id), schedule]));
     const scheduleLabel = (schedule) =>
       `${days[Number(schedule.day_of_week)] || "Day"} · ${this.formatAttendanceTime(schedule.starts_at)}–${this.formatAttendanceTime(schedule.ends_at)}`;
@@ -482,9 +536,20 @@ const Classes = {
       <section class="class-attendance-section">
         <h4>Timetable periods</h4>
         <div class="class-attendance-schedule-list">
-          ${schedules.length ? schedules.map((schedule) => `
+          ${groupedSchedules.length ? groupedSchedules.map((dayGroup) => `
             <div class="class-attendance-schedule-row">
-              <span><strong>${this.escapeHtml(scheduleLabel(schedule))}</strong><small>${this.escapeHtml(schedule.label || `Period ${schedule.period_order || ""}`)} · ${schedule.active ? "Published" : "Archived"}</small></span>
+              <strong class="class-attendance-schedule-day">${this.escapeHtml(days[dayGroup.day_of_week])}</strong>
+              <div class="class-attendance-schedule-sessions">${dayGroup.sessions.map((session) => {
+                const firstPeriod = session.periods[0];
+                const lastPeriod = session.periods[session.periods.length - 1];
+                const periodLabel = session.periods.length === 1
+                  ? firstPeriod.label || `Period ${firstPeriod.period_order || ""}`
+                  : `Periods ${firstPeriod.period_order}–${lastPeriod.period_order}`;
+                return `<div class="class-attendance-schedule-session">
+                  <strong>${this.escapeHtml(`${this.formatAttendanceTime(session.starts_at)}–${this.formatAttendanceTime(session.ends_at)}`)}</strong>
+                  <small>${this.escapeHtml(periodLabel)} · ${session.active ? "Published" : "Archived"}</small>
+                </div>`;
+              }).join("")}</div>
             </div>
           `).join("") : '<p class="class-detail-empty">No published timetable periods are set for this class.</p>'}
         </div>

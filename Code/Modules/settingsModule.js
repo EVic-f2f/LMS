@@ -13,6 +13,8 @@ const Settings = {
   timetableYearId: "",
   timetableView: "grid",
   staleTimetableWarningId: "",
+  selectedStaffTeacherId: "",
+  staffLoadRequestId: 0,
 
   async load() {
     try {
@@ -83,6 +85,7 @@ const Settings = {
       || userStatus === "global administrator"
       || userStatus === "admin";
     if (!canManageTimetable && this.activeTab === "timetable") this.activeTab = "edit";
+    if (!canManageTimetable && this.activeTab === "staff") this.activeTab = "edit";
     const previewColors = ["primary", "secondary", "accent", "background"].map((key) => {
       const color = this.isColorValue(theme[key]) ? this.normalizeColor(theme[key]) : "#d8d8d8";
       return `<span class="settings-preview-swatch" style="--swatch-color:${this.escapeHtml(color)}" title="${key}"></span>`;
@@ -109,6 +112,7 @@ const Settings = {
           <div class="settings-nav-group">
             <span class="settings-nav-label">School</span>
             <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
+            ${canManageTimetable ? `<button type="button" class="settings-tab ${this.activeTab === "staff" ? "active" : ""}" data-settings-tab="staff">Staff</button>` : ""}
           </div>
           <div class="settings-nav-group">
             <span class="settings-nav-label">Academics</span>
@@ -161,6 +165,10 @@ const Settings = {
             <div class="settings-panel-heading"><h3>School timetable</h3><p>Set weekly time periods, class requirements, generate a conflict-checked draft, then edit and publish it.</p></div>
             <div data-timetable-content></div>
           </section>` : ""}
+          ${canManageTimetable ? `<section class="settings-panel ${this.activeTab === "staff" ? "active" : ""}" data-settings-panel="staff">
+            <div class="settings-panel-heading"><h3>Staff</h3><p>Manage active teachers, teaching subjects, class assignments, and timetables.</p></div>
+            <div data-staff-content></div>
+          </section>` : ""}
           <section class="settings-panel ${this.activeTab === "imports" ? "active" : ""}" data-settings-panel="imports">
             <div data-csv-import-panel></div>
           </section>
@@ -202,9 +210,12 @@ const Settings = {
           const csvImportPicker = container.querySelector("[data-csv-import-picker]");
           if (csvImportPicker) csvImportPicker.hidden = tab.dataset.settingsTab !== "imports";
           const actions = container.querySelector(".settings-actions");
-          if (actions) actions.hidden = tab.dataset.settingsTab === "timetable";
+          if (actions) actions.hidden = ["timetable", "staff"].includes(tab.dataset.settingsTab);
           if (tab.dataset.settingsTab === "timetable") {
             this.loadTimetable(container.querySelector("[data-timetable-content]"));
+          }
+          if (tab.dataset.settingsTab === "staff") {
+            this.loadStaff(container.querySelector("[data-staff-content]"));
           }
       });
     });
@@ -253,9 +264,12 @@ const Settings = {
     const csvImportPicker = container.querySelector("[data-csv-import-picker]");
     if (csvImportPicker) csvImportPicker.hidden = this.activeTab !== "imports";
     const settingsActions = container.querySelector(".settings-actions");
-    if (settingsActions) settingsActions.hidden = this.activeTab === "timetable";
+    if (settingsActions) settingsActions.hidden = ["timetable", "staff"].includes(this.activeTab);
     if (this.activeTab === "timetable") {
       this.loadTimetable(container.querySelector("[data-timetable-content]"));
+    }
+    if (this.activeTab === "staff") {
+      this.loadStaff(container.querySelector("[data-staff-content]"));
     }
     const activeAcademicSection = container.querySelector(
       `[data-academic-section="${typeof AcademicStructure !== "undefined" ? AcademicStructure.activeTab : "academic-years"}"]`
@@ -305,6 +319,129 @@ const Settings = {
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || "Could not load the school timetable.");
     return result;
+  },
+
+  async requestStaff(payload = null, queryTeacherId = "") {
+    const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
+    const token = localStorage.getItem(Auth.SESSION_KEY);
+    const query = new URLSearchParams({ schoolId: schoolId || "" });
+    if (queryTeacherId) query.set("teacherId", queryTeacherId);
+    const response = await fetch(`/api/schools/staff${payload ? "" : `?${query.toString()}`}`, {
+      method: payload ? "POST" : "GET",
+      headers: {
+        ...(payload ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      ...(payload ? { body: JSON.stringify({ ...payload, schoolId }) } : {})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || "Could not load staff assignments.");
+    return result;
+  },
+
+  async loadStaff(container, teacherId = this.selectedStaffTeacherId) {
+    if (!container) return;
+    const requestId = ++this.staffLoadRequestId;
+    container.innerHTML = '<p class="class-detail-empty">Loading staff...</p>';
+    try {
+      const result = await this.requestStaff(null, teacherId);
+      if (!container.isConnected || requestId !== this.staffLoadRequestId) return;
+      this.selectedStaffTeacherId = result.selectedTeacher?.id || "";
+      this.renderStaff(container, result);
+    } catch (error) {
+      if (!container.isConnected || requestId !== this.staffLoadRequestId) return;
+      container.innerHTML = `<p class="class-attendance-error">${this.escapeHtml(error.message || "Could not load staff.")}</p>`;
+    }
+  },
+
+  renderStaff(container, data) {
+    const selectedTeacher = data.selectedTeacher;
+    const selectedSubjects = new Set((data.teacherSubjects || []).map((subject) => String(subject.id)));
+    const selectedClasses = new Set((data.assignedClasses || []).map((classRow) => String(classRow.id)));
+    const subjects = (data.subjects || []).map((subject) => `<label class="staff-assignment-option">
+      <input type="checkbox" data-staff-subject value="${this.escapeHtml(subject.id)}" ${selectedSubjects.has(String(subject.id)) ? "checked" : ""} ${subject.active === false && !selectedSubjects.has(String(subject.id)) ? "disabled" : ""}>
+      <span>${this.escapeHtml(subject.name)}${subject.code ? ` <small>${this.escapeHtml(subject.code)}</small>` : ""}</span>
+    </label>`).join("");
+    const classes = (data.classes || []).map((classRow) => `<label class="staff-assignment-option">
+      <input type="checkbox" data-staff-class value="${this.escapeHtml(classRow.id)}" ${selectedClasses.has(String(classRow.id)) ? "checked" : ""}>
+      <span>${this.escapeHtml(classRow.name)}${classRow.subject ? ` <small>${this.escapeHtml(classRow.subject)}</small>` : ""}</span>
+    </label>`).join("");
+    const sessions = this.groupTimetableEntries(data.timetableEntries || []);
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const scheduleRows = sessions.map((session) => `<tr>
+      <td>${this.escapeHtml(session.academic_year_name || "Academic year")}</td>
+      <td>${this.escapeHtml(session.timetable_status || "")}</td>
+      <td>${days[session.day_of_week] || ""}</td>
+      <td>${this.escapeHtml(session.class_name)}</td>
+      <td>${this.formatTimetableTime(session.startsAt)}–${this.formatTimetableTime(session.endsAt)}</td>
+      <td>${session.period_count}</td>
+    </tr>`).join("");
+    const directory = (data.teachers || []).map((teacher) => `<button type="button"
+      class="staff-directory-item ${String(teacher.id) === String(selectedTeacher?.id) ? "active" : ""}"
+      data-staff-teacher-id="${this.escapeHtml(teacher.id)}">
+      <strong>${this.escapeHtml(teacher.name)}</strong>
+      <small>${Number(teacher.class_count || 0)} ${Number(teacher.class_count || 0) === 1 ? "class" : "classes"}</small>
+    </button>`).join("");
+
+    container.innerHTML = `
+      <div class="staff-management-layout">
+        <div class="staff-management-main">
+          ${selectedTeacher ? `
+            <div class="staff-selected-heading"><div><span class="section-eyebrow">ACTIVE TEACHER</span><h4>${this.escapeHtml(selectedTeacher.name)}</h4></div></div>
+            <div class="staff-assignment-grid">
+              <section class="staff-assignment-section">
+                <h5>Teaching subjects</h5>
+                <p>Select one or more subjects from the school catalog.</p>
+                <div class="staff-assignment-options">${subjects || '<span class="class-detail-empty">Add subjects to the Subject Catalog first.</span>'}</div>
+              </section>
+              <section class="staff-assignment-section">
+                <h5>Assigned classes</h5>
+                <p>Assigned teachers co-teach and can access these classes in My Classes.</p>
+                <div class="staff-assignment-options">${classes || '<span class="class-detail-empty">No classes are available.</span>'}</div>
+              </section>
+            </div>
+            <div class="staff-assignment-actions">
+              <p data-staff-status role="status" aria-live="polite"></p>
+              <button type="button" class="app-primary-button" data-staff-save>Save teacher assignments</button>
+            </div>
+            <section class="staff-timetable-section">
+              <h5>Timetable</h5>
+              ${scheduleRows
+                ? `<div class="class-table-wrap"><table class="class-grade-table"><thead><tr><th>Academic year</th><th>Schedule</th><th>Day</th><th>Class</th><th>Time</th><th>Periods</th></tr></thead><tbody>${scheduleRows}</tbody></table></div>`
+                : '<p class="class-detail-empty">No draft or published timetable periods are assigned to this teacher.</p>'}
+            </section>
+          ` : '<p class="class-detail-empty">No active teachers are available for this school.</p>'}
+        </div>
+        <aside class="staff-directory" aria-label="Active teachers">
+          <h4>Active teachers</h4>
+          <div class="staff-directory-list">${directory || '<p class="class-detail-empty">No active teachers.</p>'}</div>
+        </aside>
+      </div>
+    `;
+
+    container.querySelectorAll("[data-staff-teacher-id]").forEach((button) => {
+      button.addEventListener("click", () => this.loadStaff(container, button.dataset.staffTeacherId));
+    });
+    container.querySelector("[data-staff-save]")?.addEventListener("click", async (event) => {
+      const saveButton = event.currentTarget;
+      const status = container.querySelector("[data-staff-status]");
+      saveButton.disabled = true;
+      if (status) status.textContent = "Saving teacher assignments...";
+      try {
+        await this.requestStaff({
+          teacherId: selectedTeacher.id,
+          subjectIds: [...container.querySelectorAll("[data-staff-subject]:checked")].map((input) => input.value),
+          classIds: [...container.querySelectorAll("[data-staff-class]:checked")].map((input) => input.value)
+        });
+        await this.loadStaff(container, selectedTeacher.id);
+        const refreshedStatus = container.querySelector("[data-staff-status]");
+        if (refreshedStatus) refreshedStatus.textContent = "Teacher assignments saved.";
+      } catch (error) {
+        if (status) status.textContent = error.message || "Could not save teacher assignments.";
+      } finally {
+        if (saveButton.isConnected) saveButton.disabled = false;
+      }
+    });
   },
 
   async loadTimetable(container) {
@@ -386,7 +523,7 @@ const Settings = {
     entries.forEach((entry) => {
       const period = entry.period || {};
       if (!period.id || period.period_type !== "lesson") return;
-      const key = `${entry.class_id}:${entry.teacher_id}:${period.day_of_week}`;
+      const key = `${entry.timetable_id || ""}:${entry.class_id}:${entry.teacher_id}:${period.day_of_week}`;
       const classPeriods = groupsByClassDay.get(key) || [];
       classPeriods.push(entry);
       groupsByClassDay.set(key, classPeriods);
@@ -408,6 +545,9 @@ const Settings = {
             teacher_id: entry.teacher_id,
             class_name: entry.class_name,
             teacher_name: entry.teacher_name,
+            timetable_id: entry.timetable_id,
+            timetable_status: entry.timetable_status,
+            academic_year_name: entry.academic_year_name,
             day_of_week: Number(period.day_of_week),
             startOrder: Number(period.period_order),
             endOrder: Number(period.period_order),
@@ -582,19 +722,12 @@ const Settings = {
     ).join("");
     const requirementRows = (data.classes || []).map((classRow) => {
       const requirement = requirementsByClass.get(String(classRow.id));
-      const teachers = classRow.teachers || [];
       return `<tr data-requirement-class="${this.escapeHtml(classRow.id)}">
         <td>${this.escapeHtml(classRow.name)}<small>${this.escapeHtml(classRow.subject || "")}</small></td>
-        <td><select class="settings-input" data-requirement-teacher><option value="">Choose teacher</option>${teachers.map((teacher) =>
-          `<option value="${this.escapeHtml(teacher.id)}" ${String(requirement?.teacher_id) === String(teacher.id) ? "selected" : ""}>${this.escapeHtml(teacher.name)}</option>`
-        ).join("")}</select></td>
         <td><input class="settings-input" data-requirement-count type="number" min="0" max="40" value="${this.escapeHtml(requirement?.periods_per_week || 0)}" aria-label="Periods per week for ${this.escapeHtml(classRow.name)}"></td>
         <td><input class="settings-input" data-requirement-daily-cap type="number" min="1" max="40" value="${this.escapeHtml(requirement?.max_periods_per_day || 3)}" aria-label="Maximum periods per day for ${this.escapeHtml(classRow.name)}"></td>
       </tr>`;
     }).join("");
-    const availableTeacherCount = new Set((data.classes || []).flatMap((classRow) =>
-      (classRow.teachers || []).map((teacher) => String(teacher.id))
-    )).size;
     const currentPeriods = (data.periods || []).filter((period) => period.is_current !== false);
     const activePeriods = currentPeriods.filter((period) => period.active && period.period_type === "lesson");
     const configuredPeriodLength = Number((data.daySettings || []).find((day) =>
@@ -757,8 +890,8 @@ const Settings = {
           <section class="timetable-editor-section">
             <h4>Weekly class requirements</h4>
             <p>The daily maximum applies on each day with lesson periods. For example, 6 periods per week with a maximum of 2 needs at least 3 lesson days. Set the weekly count to 0 to exclude a class.</p>
-            ${data.classes?.length && !availableTeacherCount ? '<p class="class-detail-empty">No active teachers are available. Import and activate a teacher before assigning weekly periods.</p>' : ""}
-            <div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-requirements-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="4">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
+            <p>Assign one or more active teachers to each class from the Staff settings tab before generating a draft.</p>
+            <div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-requirements-table"><thead><tr><th>Class / subject</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="3">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
             <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
           </section>
           <section class="timetable-editor-section">
@@ -1019,10 +1152,16 @@ const Settings = {
     });
     container.querySelector("[data-timetable-save-requirements]")?.addEventListener("click", () => {
       const requirements = [];
+      const seenClasses = new Set();
       for (const row of container.querySelectorAll("[data-requirement-class]")) {
-        const teacherSelect = row.querySelector("[data-requirement-teacher]");
+        const classId = row.dataset.requirementClass;
         const periodsPerWeek = Number(row.querySelector("[data-requirement-count]").value);
         const maxPeriodsPerDay = Number(row.querySelector("[data-requirement-daily-cap]").value);
+        if (seenClasses.has(classId)) {
+          void showError("Each class can have only one weekly timetable requirement.");
+          return;
+        }
+        seenClasses.add(classId);
         if (!Number.isInteger(periodsPerWeek) || periodsPerWeek < 0 || periodsPerWeek > 40) {
           void showError("Periods per week must be a whole number from 0 to 40.");
           return;
@@ -1032,16 +1171,8 @@ const Settings = {
           void showError("Maximum periods per day must be a whole number from 1 to 40.");
           return;
         }
-        if (!teacherSelect.value) {
-          void showError(teacherSelect.options.length < 2
-            ? "Activate a teacher before assigning weekly periods."
-            : "Choose an activated teacher for every class with weekly periods.");
-          teacherSelect.focus();
-          return;
-        }
         requirements.push({
-          classId: row.dataset.requirementClass,
-          teacherId: teacherSelect.value,
+          classId,
           periodsPerWeek,
           maxPeriodsPerDay
         });

@@ -170,6 +170,9 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 
 - [x] Configure school timetable periods and per-class weekly requirements.
 - [x] Generate conflict-checked draft timetables and allow administrator editing and publication.
+- [x] Add Settings > Staff management for active teachers, configured subjects, class assignments, and teacher timetable review.
+- [x] Support multiple co-teachers per class and include every assigned teacher in scheduling conflicts.
+- [x] Snapshot co-teachers on draft schedule entries so staff changes do not rewrite published timetables.
 - [x] Create attendance sessions from published timetable periods.
 - [x] Record Present, Absent, Late, and Excused statuses.
 - [x] Support bulk attendance entry.
@@ -177,7 +180,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Preserve attendance change history.
 - [x] Add student attendance summaries.
 - [x] Add school/teacher reporting views.
-- [ ] Apply `Code/Database/class_attendance.sql`, `Code/Database/timetable_visual_editor.sql`, and `Code/Database/timetable_period_units.sql` in order; validate period units, per-day class limits, breaks/activities, and the timetable-to-attendance flow.
+- [ ] Apply `Code/Database/class_attendance.sql`, `Code/Database/timetable_visual_editor.sql`, `Code/Database/timetable_period_units.sql`, `Code/Database/timetable_block_move.sql`, `Code/Database/academic_structure.sql`, and `Code/Database/staff_management.sql` in order; validate period units, co-teacher assignments, per-day class limits, breaks/activities, and the timetable-to-attendance flow.
 
 **Acceptance:** Teachers can enter and update session attendance for their classes, and administrators can review school summaries.
 

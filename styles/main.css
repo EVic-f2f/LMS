@@ -3867,18 +3867,41 @@ body.lms-app .class-attendance-schedule-list {
 }
 
 body.lms-app .class-attendance-schedule-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(78px, 110px) minmax(0, 1fr);
+  align-items: start;
   gap: 12px;
   padding: 11px 12px;
   border: 1px solid var(--app-line);
   border-radius: 10px;
 }
 
-body.lms-app .class-attendance-schedule-row > span {
+body.lms-app .class-attendance-schedule-day {
+  padding-top: 3px;
+  color: var(--app-ink);
+  font-size: 0.76rem;
+}
+
+body.lms-app .class-attendance-schedule-sessions {
   display: grid;
-  gap: 4px;
+  min-width: 0;
+}
+
+body.lms-app .class-attendance-schedule-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 3px 0;
+}
+
+body.lms-app .class-attendance-schedule-session + .class-attendance-schedule-session {
+  border-top: 1px solid var(--app-line);
+}
+
+body.lms-app .class-attendance-schedule-session > strong {
   color: var(--app-ink);
   font-size: 0.76rem;
 }
@@ -3886,6 +3909,13 @@ body.lms-app .class-attendance-schedule-row > span {
 body.lms-app .class-attendance-schedule-row small {
   color: var(--app-muted);
   font-size: 0.67rem;
+}
+
+@media (max-width: 560px) {
+  body.lms-app .class-attendance-schedule-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 
 body.lms-app .class-attendance-session-heading {
@@ -5536,6 +5566,180 @@ body.lms-app .settings-panel-heading {
 
   body.lms-app .settings-form {
     padding: 18px 14px;
+  }
+}
+
+.staff-management-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  gap: 22px;
+  align-items: start;
+}
+
+.staff-management-main,
+.staff-directory {
+  min-width: 0;
+}
+
+.staff-directory {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 18px;
+  padding: 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: var(--app-surface);
+}
+
+.staff-directory h4,
+.staff-selected-heading h4,
+.staff-assignment-section h5,
+.staff-timetable-section h5 {
+  margin: 0;
+}
+
+.staff-directory-list,
+.staff-assignment-options {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.staff-directory-list {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.staff-directory-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 9px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.staff-directory-item.active {
+  border-color: var(--app-accent);
+  background: var(--app-surface-subtle);
+}
+
+.staff-directory-item strong,
+.staff-directory-item small {
+  overflow-wrap: anywhere;
+}
+
+.staff-directory-item small,
+.staff-assignment-option small {
+  color: var(--app-muted);
+  font-size: 0.75rem;
+}
+
+.staff-selected-heading {
+  margin-bottom: 18px;
+}
+
+.staff-selected-heading h4 {
+  margin-top: 4px;
+  font-size: 1.25rem;
+}
+
+.staff-assignment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.staff-assignment-section,
+.staff-timetable-section {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+
+.staff-assignment-section > p {
+  margin: 6px 0 0;
+  color: var(--app-muted);
+  font-size: 0.84rem;
+}
+
+.staff-assignment-options {
+  max-height: 270px;
+  overflow: auto;
+}
+
+.staff-assignment-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
+  color: var(--app-ink);
+  overflow-wrap: anywhere;
+}
+
+.staff-assignment-option input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.staff-assignment-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 22px;
+}
+
+.staff-assignment-actions p {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 0.85rem;
+}
+
+.staff-timetable-section {
+  margin-top: 8px;
+}
+
+.staff-timetable-section .class-table-wrap {
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .staff-management-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-directory {
+    grid-column: 1;
+    grid-row: auto;
+    position: static;
+  }
+
+  .staff-directory-list {
+    max-height: 280px;
+  }
+
+  .staff-assignment-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-assignment-actions {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 
