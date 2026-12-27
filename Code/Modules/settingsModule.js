@@ -664,6 +664,7 @@ const Settings = {
         .sort((left, right) => Number(left.period_order) - Number(right.period_order))
     ]));
     const timetablePeriodCount = Math.max(1, ...[...periodsByDay.values()].map((periods) => periods.length));
+    const timetableGridMinWidth = 76 + timetablePeriodCount * 70;
     const periodHeaders = Array.from({ length: timetablePeriodCount }, (_, index) => {
       const periodsAtIndex = [...periodsByDay.values()].map((periods) => periods[index]).filter(Boolean);
       const lessonNumbers = periodsAtIndex.filter((period) => period.period_type === "lesson").map((period) =>
@@ -733,7 +734,7 @@ const Settings = {
       return `<div class="timetable-week-row" style="--timetable-period-count:${timetablePeriodCount}"><strong class="timetable-day-label">${day.name}</strong><div class="timetable-day-grid" style="--timetable-period-count:${timetablePeriodCount};--timetable-lane-count:${laneCount}" ${isDraft ? `data-day-grid data-day-of-week="${day.dayOfWeek}" data-period-ids="${dropPeriodIds}"` : ""}>${periodSlots}${specialMarkup}${sessionMarkup}</div></div>`;
     }).join("");
     const scheduleGrid = openDays.length
-      ? `<div class="class-table-wrap timetable-grid-wrap" data-timetable-print><div class="timetable-week-grid" style="--timetable-period-count:${timetablePeriodCount}"><div class="timetable-week-header"><strong class="timetable-day-label">Day</strong>${periodHeaders}</div>${timetableDayRows}</div></div>`
+      ? `<div class="class-table-wrap timetable-grid-wrap" data-timetable-print><div class="timetable-week-grid${timetablePeriodCount > 12 ? " is-wide" : ""}" style="--timetable-period-count:${timetablePeriodCount};--timetable-grid-min-width:${timetableGridMinWidth}px"><div class="timetable-week-header"><strong class="timetable-day-label">Day</strong>${periodHeaders}</div>${timetableDayRows}</div></div>`
       : '<p class="class-detail-empty">Mark at least one weekday as open to build the timetable.</p>';
     container.innerHTML = `
       <div class="timetable-admin">

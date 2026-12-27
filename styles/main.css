@@ -5553,6 +5553,7 @@ body.lms-app .school-update-remove-image {
 
 .timetable-admin {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
@@ -5577,6 +5578,7 @@ body.lms-app .school-update-remove-image {
 
 .timetable-editor-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   min-width: 0;
   padding: 12px;
@@ -5937,23 +5939,36 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
 .timetable-grid-wrap {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   max-height: 68vh;
   overflow: auto;
+  overscroll-behavior-x: contain;
+}
+
+.timetable-editor-section [data-timetable-view-panel] {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .timetable-week-grid {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   display: grid;
   border-top: 1px solid var(--app-line);
   border-left: 1px solid var(--app-line);
   background: #fff;
 }
 
+.timetable-week-grid.is-wide {
+  min-width: var(--timetable-grid-min-width);
+}
+
 .timetable-week-header,
 .timetable-week-row {
   display: grid;
-  grid-template-columns: 76px repeat(var(--timetable-period-count), minmax(70px, 1fr));
+  grid-template-columns: 64px repeat(var(--timetable-period-count), minmax(0, 1fr));
+  min-width: 0;
 }
 
 .timetable-week-header {
@@ -5988,6 +6003,7 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
 .timetable-period-heading > small {
   color: var(--app-muted);
   font-size: 0.58rem;
+  overflow-wrap: anywhere;
 }
 
 .timetable-week-row {
@@ -6079,6 +6095,11 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
   background: #f5f8ff;
 }
 
+.timetable-grid-class > small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .timetable-grid-class.is-dragging {
   opacity: 0.45;
   cursor: grabbing;
@@ -6144,6 +6165,24 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
     align-items: center;
     flex-direction: row;
     justify-content: space-between;
+  }
+  .timetable-week-grid {
+    width: var(--timetable-grid-min-width);
+    min-width: var(--timetable-grid-min-width);
+    max-width: none;
+  }
+  .timetable-week-header,
+  .timetable-week-row {
+    grid-template-columns: 64px repeat(var(--timetable-period-count), minmax(64px, 1fr));
+  }
+  .timetable-period-heading > small {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .timetable-period-heading > small {
+    display: none;
   }
   .timetable-day-controls {
     grid-column: 1;
