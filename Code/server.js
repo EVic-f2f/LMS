@@ -3674,7 +3674,7 @@ function handleRequest(req, res) {
                 const classIds = [...new Set(requirements.map((row) => String(row.class_id)))];
                 const [{ data: classes, error: classesError }, { data: rosters, error: rostersError }] = await Promise.all([
                     supabaseClient.from("classes")
-                        .select("id, school_id")
+                        .select("id, school_id, name")
                         .eq("school_id", schoolId)
                         .in("id", classIds),
                     getPagedRows(() => supabaseClient.from("class_members")
@@ -3707,7 +3707,13 @@ function handleRequest(req, res) {
                     const weeklyCapacity = [...availablePeriodsByDay.values()]
                         .reduce((capacity, count) => capacity + Math.min(count, dailyMaximum), 0);
                     if (Number(requirement.periods_per_week) > weeklyCapacity) {
-                        throw httpError("A class needs more weekly periods than its daily maximum allows. Increase the daily maximum or add available school periods.", 409);
+                        const className = classes.find((classRow) =>
+                            String(classRow.id) === String(requirement.class_id)
+                        )?.name || "This class";
+                        throw httpError(
+                            `${className} needs ${requirement.periods_per_week} periods per week, but its daily limit of ${dailyMaximum} allows at most ${weeklyCapacity} across the ${availablePeriodsByDay.size} days with lesson periods. Increase its daily limit or open more days with active lesson periods.`,
+                            409
+                        );
                     }
                     const teacherKey = String(requirement.teacher_id);
                     teacherLoad.set(teacherKey, (teacherLoad.get(teacherKey) || 0) + Number(requirement.periods_per_week));

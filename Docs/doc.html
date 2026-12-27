@@ -79,7 +79,10 @@
           <h4>Theme</h4>
           <p>Controls the primary, secondary, accent, success, warning, background, and text colors used by the school LMS.</p>
           <h3>Timetable</h3>
-          <p>School Administrators configure weekly time periods and the teacher and period count for each class. Active periods on the same day cannot overlap and need unique order numbers. Assignments require an activated teacher. The LMS generates a conflict-checked draft, which can be edited and published. Attendance sessions can only be opened from published timetable periods.</p>
+          <p>School Administrators use the master switch to enable or disable the school timetable. Open <strong>Advanced settings</strong> to set the period length, school hours, open days, breaks, and activities. Closed days are excluded from the weekly timetable.</p>
+          <p>For each class, select an activated teacher, set periods per week, and set the maximum periods allowed on any one day. The weekly requirement must fit the available lesson days: for example, 6 periods per week with a daily maximum of 2 needs at least 3 days with active lesson periods. A class that exceeds its available weekly capacity cannot be scheduled.</p>
+          <p>Generate a draft to place each class into consecutive lesson periods as a single session. The scheduler checks class, teacher, and shared-student conflicts. Draft sessions can be moved by dragging them onto a run of consecutive lesson periods; the move is rejected if it exceeds the daily limit or conflicts with another class. Publish the draft when it is ready. Attendance sessions can only be opened from published timetable periods.</p>
+          <p>Apply <code>Code/Database/timetable_block_move.sql</code> to the database before using grouped-session drag-and-drop.</p>
           <h3>API Connection</h3>
           <p>Stores the configured student API endpoint and must point to an authorized data source or service.</p>
           <p class="docs-keywords">Keywords: edit school, school ID, school name, location, theme, colors, timetable, attendance, API</p>

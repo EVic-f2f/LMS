@@ -630,7 +630,7 @@ const Settings = {
           </section>
           <section class="timetable-editor-section">
             <h4>Weekly class requirements</h4>
-            <p>Set a weekly target and a maximum per day (for example, 6 periods per week with no more than 3 on one day). Set the weekly count to 0 to exclude a class.</p>
+            <p>The daily maximum applies on each day with lesson periods. For example, 6 periods per week with a maximum of 2 needs at least 3 lesson days. Set the weekly count to 0 to exclude a class.</p>
             ${data.classes?.length && !availableTeacherCount ? '<p class="class-detail-empty">No active teachers are available. Import and activate a teacher before assigning weekly periods.</p>' : ""}
             <div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-requirements-table"><thead><tr><th>Class / subject</th><th>Teacher</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="4">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
             <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
