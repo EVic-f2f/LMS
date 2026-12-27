@@ -100,6 +100,7 @@ const RosterImport = {
     this.headers = [];
     this.columnMap = {};
     this.preview = null;
+    this.previewResult = null;
     const dialog = this.createDialog();
     dialog.querySelector("#roster-import-title").textContent = this.importType === "teacher"
       ? "Import teacher invitations"
@@ -284,6 +285,13 @@ const RosterImport = {
       return;
     }
     if (this.step === 3) {
+      const unresolvedClass = (this.preview?.rows || []).find((row) =>
+        !row.classAssignmentReviewed
+      );
+      if (unresolvedClass) {
+        this.setStatus(`Choose a class assignment or leave row ${unresolvedClass.rowNumber} unassigned.`, true);
+        return;
+      }
       this.goToStep(4);
       return;
     }
@@ -324,7 +332,7 @@ const RosterImport = {
         </div>
         <div class="roster-import-table-wrap">
           <table class="roster-import-table">
-            <thead><tr><th>Row</th><th>Name</th><th>Email</th>${isTeacher ? "" : "<th>Form</th><th>Subjects</th>"}<th>Status</th><th>Duplicate</th></tr></thead>
+            <thead><tr><th>Row</th><th>Name</th><th>Email</th>${isTeacher ? "" : "<th>Form</th><th>Stream</th><th>Subjects</th><th>Class assignment</th>"}<th>Status</th><th>Duplicate</th></tr></thead>
             <tbody>
               ${rows.map((row, index) => `
                 <tr data-roster-row="${index}">
@@ -332,7 +340,16 @@ const RosterImport = {
                   <td><input data-roster-field="full_name" value="${this.escapeHtml(row.normalized.full_name)}"></td>
                   <td><input data-roster-field="email" value="${this.escapeHtml(row.normalized.email)}"></td>
                   ${isTeacher ? "" : `<td><input data-roster-field="form" value="${this.escapeHtml(row.normalized.form)}"></td>
-                  <td><input data-roster-field="subjects" value="${this.escapeHtml(row.normalized.subjects.join(", "))}"></td>`}
+                  <td><input data-roster-field="stream" value="${this.escapeHtml(row.normalized.stream)}"></td>
+                  <td><input data-roster-field="subjects" value="${this.escapeHtml(row.normalized.subjects.join(", "))}"></td>
+                  <td><select data-roster-class="${index}">
+                    ${row.classAssignmentReviewed
+                      ? '<option value="">Leave unassigned</option>'
+                      : `<option value="__review__" selected>Review class code: ${this.escapeHtml(row.normalized.class_code)}</option><option value="">Leave unassigned</option>`}
+                    ${(this.preview.classOptions || []).map((classOption) =>
+                      `<option value="${this.escapeHtml(classOption.id)}" ${String(row.normalized.class_id || "") === String(classOption.id) ? "selected" : ""}>${this.escapeHtml(classOption.label)}</option>`
+                    ).join("")}
+                  </select></td>`}
                   <td>
                     ${row.errors.length
                       ? `<span class="roster-import-error">${this.escapeHtml(row.errors.join(" "))}</span>`
@@ -356,6 +373,10 @@ const RosterImport = {
     `;
     body.querySelectorAll("[data-roster-row]").forEach((tr) => {
       const index = Number(tr.dataset.rosterRow);
+      tr.querySelector("[data-roster-class]")?.addEventListener("change", (event) => {
+        rows[index].normalized.class_id = event.target.value || null;
+        rows[index].classAssignmentReviewed = event.target.value !== "__review__";
+      });
       tr.querySelectorAll("[data-roster-field]").forEach((input) => {
         input.addEventListener("input", () => {
           const key = input.dataset.rosterField;
@@ -382,7 +403,7 @@ const RosterImport = {
         <div><div class="section-eyebrow">STEP 4</div><h3>Confirm import</h3></div>
         <p>${this.importType === "teacher"
           ? "Teacher codes are one-time, high-entropy invitations. A teacher is not assigned to a class until claiming the invitation and activating their account."
-          : "Review the resolved roster before creating claim codes."}</p>
+        : "Review the resolved form, stream, subject, and class assignments. Students are enrolled in the selected class when they claim their invitation."}</p>
         <div class="roster-import-confirm-grid">
           <article><strong>${accepted}</strong><span>${this.importType === "teacher" ? "Teacher invitations" : "Accounts to claim"}</span></article>
           <article><strong>${duplicates}</strong><span>Duplicate decisions</span></article>
@@ -395,51 +416,76 @@ const RosterImport = {
   async confirmImport() {
     const next = this.dialog.querySelector("[data-roster-next]");
     next.disabled = true;
-    this.setStatus(this.importType === "teacher" ? "Creating teacher invitations..." : "Creating claim codes...");
-    const importRequest = this.request("confirm", {
-      operation: "confirm",
-      filename: this.filename,
-      rows: (this.preview?.rows || []).map((row) => {
-        const tr = this.dialog.querySelector(`[data-roster-row="${this.preview.rows.indexOf(row)}"]`);
-        const duplicateDecision = tr?.querySelector("[data-roster-duplicate]")?.value || "skip";
-        return {
-          ...row,
-          duplicateDecision
-        };
-      })
+    this.setStatus(this.importType === "teacher" ? "Preparing teacher invitations..." : "Preparing roster import...");
+    const rows = (this.preview?.rows || []).map((row, index) => {
+      const tr = this.dialog.querySelector(`[data-roster-row="${index}"]`);
+      return {
+        ...row,
+        duplicateDecision: tr?.querySelector("[data-roster-duplicate]")?.value || "skip"
+      };
     });
-    this.openProgressDialog();
-    if (this.dialog.open) this.dialog.close();
-
     const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      this.updateProgressDialog({
-        elapsedMs: Date.now() - startedAt
-      });
-    }, 1000);
-
+    let timer = null;
     try {
+      const started = await this.request("start", {
+        filename: this.filename,
+        totalCount: rows.length,
+        duplicateCount: rows.filter((row) => row.status === "duplicate").length
+      });
+      const importRequest = this.request("confirm", {
+        importId: started.importId,
+        filename: this.filename,
+        rows
+      });
+      this.openProgressDialog(started.importId);
+      if (this.dialog.open) this.dialog.close();
+      let progressRequestPending = false;
+      timer = window.setInterval(async () => {
+        if (progressRequestPending) return;
+        progressRequestPending = true;
+        try {
+          const progress = await this.request("progress", { importId: started.importId });
+          if (this.previewResult || !this.progressDialog?.open) return;
+          this.updateProgressDialog({
+            ...progress.progress,
+            elapsedMs: Date.now() - startedAt
+          });
+        } catch (error) {
+          const progressStatus = this.progressDialog?.querySelector("[data-roster-progress-status]");
+          if (progressStatus) progressStatus.textContent = `Progress refresh failed: ${error.message}`;
+        } finally {
+          progressRequestPending = false;
+        }
+      }, 1000);
       const result = await importRequest;
       window.clearInterval(timer);
+      timer = null;
       this.previewResult = result;
       this.updateProgressDialog({
         complete: true,
         elapsedMs: Date.now() - startedAt,
         summary: result.summary,
-        claims: result.claims || []
+        claims: result.claims || [],
+        failures: result.failures || []
       });
-      window.setTimeout(() => this.progressDialog?.close(), 8000);
+      window.setTimeout(() => this.progressDialog?.close(), result.failures?.length ? 15000 : 8000);
     } catch (error) {
-      window.clearInterval(timer);
-      this.progressDialog?.close();
-      this.goToStep(4);
-      this.setStatus(error.message, true);
+      if (timer) window.clearInterval(timer);
+      if (this.progressDialog?.open) {
+        const status = this.progressDialog.querySelector("[data-roster-progress-status]");
+        const closeButton = this.progressDialog.querySelector("[data-roster-progress-close]");
+        if (status) status.textContent = `Import failed: ${error.message}`;
+        if (closeButton) closeButton.hidden = false;
+      } else {
+        this.goToStep(4);
+        this.setStatus(error.message, true);
+      }
     } finally {
       next.disabled = false;
     }
   },
 
-  openProgressDialog() {
+  openProgressDialog(importId) {
     if (!this.progressDialog) {
       const dialog = document.createElement("dialog");
       dialog.id = "roster-import-progress-dialog";
@@ -465,17 +511,21 @@ const RosterImport = {
           </div>
           <div class="roster-progress-codes" data-roster-progress-codes hidden></div>
           <p class="roster-progress-status" data-roster-progress-status>Preparing import...</p>
+          <button type="button" class="app-secondary-button" data-roster-progress-close hidden>Close</button>
         </div>
       `;
       document.body.appendChild(dialog);
       this.progressDialog = dialog;
+      dialog.querySelector("[data-roster-progress-close]").addEventListener("click", () => dialog.close());
     }
     this.progressDialog.querySelector("[data-roster-progress-title]").textContent = this.importType === "teacher"
       ? "Creating teacher invitations"
       : "Importing student roster";
+    this.progressDialog.dataset.importId = importId;
     this.progressDialog.showModal();
     this.updateProgressDialog({
-      total: this.preview?.rows?.length || 0
+      total: this.preview?.rows?.length || 0,
+      summary: { processed: 0 }
     });
   },
 
@@ -484,9 +534,7 @@ const RosterImport = {
     const dialog = this.progressDialog;
     const total = update.total || this.preview?.rows?.length || 0;
     const summary = update.summary || {};
-    const processed = update.complete
-      ? total
-      : Number(summary.processed || 0);
+    const processed = Number(summary.processed ?? update.processed ?? (update.complete ? total : 0));
     const accepted = Number(summary.accepted || 0);
     const claimCount = Number(summary.claimsCreated || 0);
     const rejected = Number(summary.rejected || 0);
@@ -507,10 +555,39 @@ const RosterImport = {
     dialog.querySelector("[data-roster-progress-rejected]").textContent = String(rejected);
     dialog.querySelector("[data-roster-progress-elapsed]").textContent = `${minutes}:${seconds}`;
     dialog.querySelector("[data-roster-progress-status]").textContent = update.complete
-      ? "Import complete."
+      ? rejected ? `Import complete with ${rejected} row${rejected === 1 ? "" : "s"} skipped or failed.` : "Import complete."
       : (this.importType === "teacher" ? "Preparing secure teacher invitations..." : "Creating accounts and claim codes...");
 
     let exportButton = dialog.querySelector("[data-roster-progress-download]");
+    let errorButton = dialog.querySelector("[data-roster-progress-errors]");
+    if (update.complete && update.failures?.length) {
+      if (!errorButton) {
+        errorButton = document.createElement("button");
+        errorButton.type = "button";
+        errorButton.className = "app-secondary-button";
+        errorButton.dataset.rosterProgressErrors = "true";
+        errorButton.textContent = "Download row error report";
+        dialog.querySelector(".roster-progress-shell").appendChild(errorButton);
+      }
+      errorButton.onclick = () => {
+        const csv = [
+          "row_number,email,errors",
+          ...update.failures.map((failure) => [
+            failure.rowNumber,
+            failure.email,
+            (failure.errors || []).join("; ")
+          ].map((value) => `"${String(value || "").replace(/"/g, '""')}"`).join(","))
+        ].join("\r\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "roster_import_errors.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+      };
+    } else if (errorButton) {
+      errorButton.remove();
+    }
     if (update.complete) {
       const codeContainer = dialog.querySelector("[data-roster-progress-codes]");
       const claims = update.claims || [];

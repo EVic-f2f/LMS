@@ -64,8 +64,8 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Define the final CSV template.
 - [x] Validate required columns and duplicate emails.
 - [x] Preview imports before creating records.
-- [ ] Support form, subject, and class assignments.
-- [ ] Import in batches with partial-failure reporting.
+- [x] Support form, subject, and class assignments.
+- [x] Import in batches with partial-failure reporting.
 - [x] Generate one-time student claim codes.
 - [x] Record onboarding and import audit history.
 
@@ -98,12 +98,16 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Improve claim reveal session-authentication errors.
 - [x] Add CSV teacher invitations with high-entropy, email-bound claim codes.
 - [x] Activate teacher role and school membership only after a teacher claims the invitation.
+- [x] Resolve class assignments in the preview, and enroll students when they claim.
+- [x] Save claimed student form, stream, subject-code, and student-ID assignments.
+- [x] Process roster rows and claim codes in batches with progress and per-row failure reports.
+- [x] Apply `roster_batch_assignments.sql` after `roster_imports.sql` and `teacher_claim_import.sql`.
 - [x] Apply `teacher_claim_import.sql` in Supabase.
 - [x] Validate teacher invite, activation, and class assignment in Supabase.
 - [ ] Build the student claim page.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.
-- [ ] Run the finalized roster-import SQL in Supabase.
+- [x] Run the finalized roster-import SQL in Supabase.
 
 ### Agreed CSV Import Direction
 

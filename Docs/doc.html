@@ -191,10 +191,12 @@
               <tr><td>form</td><td>No</td><td>Target form or level.</td></tr>
               <tr><td>stream</td><td>No</td><td>Target stream or section.</td></tr>
               <tr><td>subjects</td><td>No</td><td>Comma-separated subject codes.</td></tr>
-              <tr><td>class_code</td><td>No</td><td>Existing class identifier; missing classes require administrator review.</td></tr>
+              <tr><td>class_code</td><td>No</td><td>Suggested class. Review the assignment in the preview and choose an existing class or leave the student unassigned.</td></tr>
               <tr><td>student_id</td><td>No</td><td>School student identifier.</td></tr>
             </tbody>
           </table>
+          <p>Form, stream, subject codes, and student ID are saved with the claimed student roster assignment. Subject codes are retained as roster metadata, not direct class enrollment. Selected class enrollment is added when the student claims their invitation. Imports are processed in batches; failed rows are reported separately and can be downloaded as an error CSV while successful claim invitations remain available.</p>
+          <p>For an existing database, apply <code>roster_batch_assignments.sql</code> after <code>roster_imports.sql</code> and <code>teacher_claim_import.sql</code>. It adds batch progress tracking, class assignment, and student assignment storage.</p>
           <h3>Teacher invitation CSV</h3>
           <p>Teacher imports require <code>full_name</code> and <code>email</code>. They create a one-time invitation only; the teacher is not assigned to a class until they claim it, activate their account, and a School Administrator assigns them.</p>
           <h3>Claim codes</h3>
