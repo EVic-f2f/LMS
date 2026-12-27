@@ -432,6 +432,94 @@ const Settings = {
     );
   },
 
+  printTimetable(container, academicYearName) {
+    const timetable = container.querySelector("[data-timetable-print]");
+    if (!timetable) throw new Error("The weekly timetable is not available to print.");
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) throw new Error("Allow pop-ups to download the timetable as a PDF.");
+    const title = `Weekly timetable - ${academicYearName}`;
+    printWindow.document.write(`<!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>${this.escapeHtml(title)}</title>
+          <style>
+            @page { size: landscape; margin: 8mm; }
+            * { box-sizing: border-box; }
+            body { margin: 0; color: #172234; font: 10pt Arial, sans-serif; }
+            h1 { margin: 0 0 2mm; font-size: 17pt; }
+            p { margin: 0 0 5mm; color: #566273; font-size: 9pt; }
+            .timetable-grid-wrap { width: 100%; max-height: none; overflow: visible; border: 0; }
+            .timetable-week-grid { width: 100%; min-width: 0; display: grid; }
+            .timetable-week-header,
+            .timetable-week-row {
+              display: grid;
+              grid-template-columns: 18mm repeat(var(--timetable-period-count), minmax(0, 1fr));
+              break-inside: avoid;
+              page-break-inside: avoid;
+            }
+            .timetable-week-header { position: static; }
+            .timetable-day-label,
+            .timetable-period-heading {
+              min-width: 0;
+              padding: 2mm 1mm;
+              border: 0.25mm solid #9ca8b8;
+              background: #edf1f6;
+              text-align: center;
+            }
+            .timetable-day-label { display: flex; align-items: center; justify-content: center; }
+            .timetable-period-heading strong { display: block; font-size: 9pt; }
+            .timetable-period-heading small { display: block; margin-top: 1mm; font-size: 6pt; }
+            .timetable-day-grid {
+              display: grid;
+              grid-column: 2 / -1;
+              grid-template-columns: repeat(var(--timetable-period-count), minmax(0, 1fr));
+              grid-template-rows: repeat(var(--timetable-lane-count), minmax(19mm, auto));
+              position: relative;
+              min-width: 0;
+            }
+            .timetable-period-slot { z-index: 0; border: 0.25mm solid #c1c9d4; }
+            .timetable-grid-slot-break { background: #fff8e8; }
+            .timetable-grid-slot-activity { background: #f5f0ff; }
+            .timetable-grid-class,
+            .timetable-grid-block {
+              z-index: 1;
+              display: grid;
+              align-content: center;
+              gap: 1mm;
+              min-width: 0;
+              margin: 0.7mm;
+              padding: 1.2mm;
+              border: 0.5mm solid #5368a5;
+              border-radius: 1mm;
+              background: #f5f7fc;
+              color: #172234;
+              overflow: hidden;
+              overflow-wrap: anywhere;
+              text-align: center;
+            }
+            .timetable-grid-class strong,
+            .timetable-grid-block strong { font-size: 8pt; }
+            .timetable-grid-class small,
+            .timetable-grid-block small { color: #566273; font-size: 6pt; }
+            .timetable-grid-break { border-color: #b48b32; background: #fff8e8; }
+            .timetable-grid-activity { border-color: #8065ad; background: #f5f0ff; }
+            .is-empty { background: #fafbfc; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          </style>
+        </head>
+        <body>
+          <h1>Weekly timetable</h1>
+          <p>${this.escapeHtml(academicYearName)}</p>
+          ${timetable.outerHTML}
+        </body>
+      </html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+  },
+
   generateDayPeriods(day, specialBlocks, periodLengthMinutes) {
     const dayStart = this.timetableMinutes(day.startsAt);
     const dayEnd = this.timetableMinutes(day.endsAt);
@@ -570,11 +658,40 @@ const Settings = {
       </article>`;
     }).join("");
 
-    const timetableDayCells = openDays.map((day) => {
-      const dayPeriods = currentPeriods.filter((period) =>
-        Number(period.day_of_week) === day.dayOfWeek
-      ).sort((left, right) => Number(left.period_order) - Number(right.period_order));
-      const gridRowByOrder = new Map(dayPeriods.map((period, index) => [Number(period.period_order), index + 1]));
+    const periodsByDay = new Map(openDays.map((day) => [
+      day.dayOfWeek,
+      currentPeriods.filter((period) => Number(period.day_of_week) === day.dayOfWeek)
+        .sort((left, right) => Number(left.period_order) - Number(right.period_order))
+    ]));
+    const timetablePeriodCount = Math.max(1, ...[...periodsByDay.values()].map((periods) => periods.length));
+    const periodHeaders = Array.from({ length: timetablePeriodCount }, (_, index) => {
+      const periodsAtIndex = [...periodsByDay.values()].map((periods) => periods[index]).filter(Boolean);
+      const lessonNumbers = periodsAtIndex.filter((period) => period.period_type === "lesson").map((period) =>
+        (periodsByDay.get(Number(period.day_of_week)) || []).slice(0, index + 1)
+          .filter((item) => item.period_type === "lesson").length
+      );
+      const allLessons = periodsAtIndex.length > 0
+        && periodsAtIndex.every((period) => period.period_type === "lesson")
+        && new Set(lessonNumbers).size === 1;
+      const specialLabels = new Set(periodsAtIndex.map((period) =>
+        period.label || (period.period_type === "activity" ? "Activity" : "Break")
+      ));
+      const allSameSpecial = periodsAtIndex.length > 0
+        && periodsAtIndex.every((period) => period.period_type !== "lesson")
+        && new Set(periodsAtIndex.map((period) => period.period_type)).size === 1
+        && specialLabels.size === 1;
+      const label = allLessons
+        ? String(lessonNumbers[0])
+        : allSameSpecial ? [...specialLabels][0] : String(index + 1);
+      const times = new Set(periodsAtIndex.map((period) => `${period.starts_at}|${period.ends_at}`));
+      const time = times.size === 1 && periodsAtIndex.length
+        ? `${this.formatTimetableTime(periodsAtIndex[0].starts_at)}–${this.formatTimetableTime(periodsAtIndex[0].ends_at)}`
+        : "";
+      return `<div class="timetable-period-heading"><strong>${this.escapeHtml(label)}</strong>${time ? `<small>${time}</small>` : ""}</div>`;
+    }).join("");
+    const timetableDayRows = openDays.map((day) => {
+      const dayPeriods = periodsByDay.get(day.dayOfWeek) || [];
+      const gridColumnByOrder = new Map(dayPeriods.map((period, index) => [Number(period.period_order), index + 1]));
       const daySessions = sessions.filter((session) => session.day_of_week === day.dayOfWeek);
       const laneEnds = [];
       daySessions.forEach((session) => {
@@ -584,6 +701,13 @@ const Settings = {
         laneEnds[lane] = session.endOrder;
       });
       const laneCount = Math.max(1, laneEnds.length);
+      const periodSlots = Array.from({ length: timetablePeriodCount }, (_, index) => {
+        const period = dayPeriods[index];
+        const kind = period?.period_type === "break" || period?.period_type === "activity"
+          ? ` timetable-grid-slot-${period.period_type}`
+          : "";
+        return `<span class="timetable-period-slot${kind}${period ? "" : " is-empty"}" style="grid-column:${index + 1};grid-row:1/-1" aria-hidden="true"></span>`;
+      }).join("");
       const specialBlocks = [
         ...this.groupTimetableBlocks(dayPeriods, "break", periodLengthMinutes),
         ...this.groupTimetableBlocks(dayPeriods, "activity", periodLengthMinutes)
@@ -592,23 +716,24 @@ const Settings = {
         const label = block.label || (block.period_type === "activity" ? "Activity" : "Break");
         const kind = block.period_type === "activity" ? "timetable-grid-activity" : "timetable-grid-break";
         const time = `${this.formatTimetableTime(block.starts_at)}–${this.formatTimetableTime(block.ends_at)}`;
-        return `<div class="timetable-grid-block ${kind}" style="grid-row:${gridRowByOrder.get(block.period_order)} / span ${block.period_count};grid-column:1 / -1"><strong>${this.escapeHtml(label)}</strong><small>${time}${block.period_count > 1 ? ` · ${block.period_count} periods` : ""}</small></div>`;
+        const startColumn = gridColumnByOrder.get(block.period_order);
+        if (!startColumn) return "";
+        return `<div class="timetable-grid-block ${kind}" style="grid-row:1/-1;grid-column:${startColumn} / span ${block.period_count}"><strong>${this.escapeHtml(label)}</strong><small>${time}</small></div>`;
       }).join("");
       const sessionMarkup = daySessions.map((session) => {
         const entryIds = session.entries.map((entry) => String(entry.id)).join(",");
         const time = `${this.formatTimetableTime(session.startsAt)}–${this.formatTimetableTime(session.endsAt)}`;
-        return `<div class="timetable-grid-class" style="grid-row:${gridRowByOrder.get(session.startOrder)} / span ${session.period_count};grid-column:${session.lane + 1}" ${isDraft ? `draggable="true" data-class-block data-entry-ids="${this.escapeHtml(entryIds)}" aria-label="Drag ${this.escapeHtml(session.class_name)}, ${session.period_count} periods, to another time"` : ""}><strong>${this.escapeHtml(session.class_name)}</strong><small>${this.escapeHtml(session.teacher_name)} · ${time} · ${session.period_count} ${session.period_count === 1 ? "period" : "periods"}</small></div>`;
+        const startColumn = gridColumnByOrder.get(session.startOrder);
+        if (!startColumn) return "";
+        return `<div class="timetable-grid-class" style="grid-row:${session.lane + 1};grid-column:${startColumn} / span ${session.period_count}" ${isDraft ? `draggable="true" data-class-block data-entry-ids="${this.escapeHtml(entryIds)}" aria-label="Drag ${this.escapeHtml(session.class_name)}, ${session.period_count} periods, to another time"` : ""}><strong>${this.escapeHtml(session.class_name)}</strong><small>${this.escapeHtml(session.teacher_name)} · ${time}</small></div>`;
       }).join("");
       const dropPeriodIds = dayPeriods.map((period) =>
         period.active && period.period_type === "lesson" ? String(period.id) : ""
       ).join(",");
-      const dropSlots = dayPeriods.filter((period) => period.active && period.period_type === "lesson")
-        .map((period) => `<span class="timetable-drop-slot" style="grid-row:${gridRowByOrder.get(Number(period.period_order))};grid-column:1 / -1" aria-hidden="true"></span>`)
-        .join("");
-      return `<td data-day-label="${day.name}"><div class="timetable-day-grid" style="--timetable-slot-count:${Math.max(1, dayPeriods.length)};--timetable-lane-count:${laneCount}" ${isDraft ? `data-day-grid data-day-of-week="${day.dayOfWeek}" data-period-ids="${dropPeriodIds}"` : ""}>${dropSlots}${specialMarkup}${sessionMarkup}</div></td>`;
+      return `<div class="timetable-week-row" style="--timetable-period-count:${timetablePeriodCount}"><strong class="timetable-day-label">${day.name}</strong><div class="timetable-day-grid" style="--timetable-period-count:${timetablePeriodCount};--timetable-lane-count:${laneCount}" ${isDraft ? `data-day-grid data-day-of-week="${day.dayOfWeek}" data-period-ids="${dropPeriodIds}"` : ""}>${periodSlots}${specialMarkup}${sessionMarkup}</div></div>`;
     }).join("");
     const scheduleGrid = openDays.length
-      ? `<div class="class-table-wrap timetable-grid-wrap"><table class="timetable-week-grid"><thead><tr>${openDays.map((day) => `<th scope="col">${day.name}</th>`).join("")}</tr></thead><tbody><tr>${timetableDayCells}</tr></tbody></table></div>`
+      ? `<div class="class-table-wrap timetable-grid-wrap" data-timetable-print><div class="timetable-week-grid" style="--timetable-period-count:${timetablePeriodCount}"><div class="timetable-week-header"><strong class="timetable-day-label">Day</strong>${periodHeaders}</div>${timetableDayRows}</div></div>`
       : '<p class="class-detail-empty">Mark at least one weekday as open to build the timetable.</p>';
     container.innerHTML = `
       <div class="timetable-admin">
@@ -636,8 +761,8 @@ const Settings = {
             <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
           </section>
           <section class="timetable-editor-section">
-            <div class="timetable-draft-heading"><div><h4>Weekly timetable</h4><p>Generation avoids class, teacher, and shared-student conflicts. Draft entries can be moved before publishing.</p></div><div class="timetable-draft-actions"><button type="button" class="app-secondary-button" data-timetable-generate>Generate draft</button>${isDraft && !staleDraft ? '<button type="button" class="app-primary-button" data-timetable-publish>Publish timetable</button>' : ""}</div></div>
-            <div class="timetable-view-toggle" role="group" aria-label="Timetable view"><button type="button" class="app-secondary-button ${this.timetableView === "grid" ? "active" : ""}" data-timetable-view-toggle="grid" aria-pressed="${this.timetableView === "grid"}">Weekly grid</button><button type="button" class="app-secondary-button ${this.timetableView === "table" ? "active" : ""}" data-timetable-view-toggle="table" aria-pressed="${this.timetableView === "table"}">Table view</button></div>
+            <div class="timetable-draft-heading"><div><h4>Weekly timetable</h4><p>Days are rows; periods are columns. Each class session is outlined across its consecutive periods.</p></div><div class="timetable-draft-actions"><button type="button" class="app-secondary-button" data-timetable-download-pdf>Download PDF</button><button type="button" class="app-secondary-button" data-timetable-generate>Generate draft</button>${isDraft && !staleDraft ? '<button type="button" class="app-primary-button" data-timetable-publish>Publish timetable</button>' : ""}</div></div>
+            <div class="timetable-view-toggle" role="group" aria-label="Timetable view"><button type="button" class="app-secondary-button ${this.timetableView === "grid" ? "active" : ""}" data-timetable-view-toggle="grid" aria-pressed="${this.timetableView === "grid"}">Weekly grid</button><button type="button" class="app-secondary-button ${this.timetableView === "table" ? "active" : ""}" data-timetable-view-toggle="table" aria-pressed="${this.timetableView === "table"}">Session list</button></div>
             <div data-timetable-view-panel="grid" ${this.timetableView === "grid" ? "" : "hidden"}>${scheduleGrid}</div>
             <div data-timetable-view-panel="table" ${this.timetableView === "table" ? "" : "hidden"}>${sessionRows ? `<div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-entries-table"><thead><tr><th>Class</th><th>Teacher</th><th>Day</th><th>Time</th><th>Periods</th></tr></thead><tbody>${sessionRows}</tbody></table></div>` : '<p class="class-detail-empty">Save requirements and generate a draft to see class assignments here.</p>'}</div>
           </section>
@@ -780,6 +905,14 @@ const Settings = {
     container.addEventListener("click", (event) => {
       const removeButton = event.target.closest("[data-remove-timetable-block]");
       if (removeButton) removeButton.closest("[data-timetable-block-row]")?.remove();
+      const downloadButton = event.target.closest("[data-timetable-download-pdf]");
+      if (downloadButton) {
+        try {
+          this.printTimetable(container, data.academicYear?.name || "School timetable");
+        } catch (error) {
+          void showError(error.message || "Could not create the timetable PDF.");
+        }
+      }
       const viewButton = event.target.closest("[data-timetable-view-toggle]");
       if (viewButton) {
         this.timetableView = viewButton.dataset.timetableViewToggle;
@@ -817,8 +950,8 @@ const Settings = {
         const entryIds = event.dataTransfer.getData("text/plain").split(",").filter(Boolean);
         if (!entryIds.length) return;
         const bounds = dayGrid.getBoundingClientRect();
-        const slotCount = Number(dayGrid.style.getPropertyValue("--timetable-slot-count"));
-        const slotIndex = Math.floor((event.clientY - bounds.top) / (bounds.height / slotCount));
+        const slotCount = Number(dayGrid.style.getPropertyValue("--timetable-period-count"));
+        const slotIndex = Math.floor((event.clientX - bounds.left) / (bounds.width / slotCount));
         const targetPeriodId = dayGrid.dataset.periodIds.split(",")[slotIndex];
         if (!targetPeriodId) {
           void showError("Drop the class block on an open lesson period.");

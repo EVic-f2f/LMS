@@ -5553,7 +5553,7 @@ body.lms-app .school-update-remove-image {
 
 .timetable-admin {
   display: grid;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -5577,9 +5577,9 @@ body.lms-app .school-update-remove-image {
 
 .timetable-editor-section {
   display: grid;
-  gap: 12px;
+  gap: 9px;
   min-width: 0;
-  padding: 16px;
+  padding: 12px;
   border: 1px solid var(--app-line);
   border-radius: 12px;
   background: #fff;
@@ -5937,48 +5937,82 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
 .timetable-grid-wrap {
   width: 100%;
   max-width: 100%;
-  max-height: 72vh;
+  max-height: 68vh;
   overflow: auto;
 }
 
 .timetable-week-grid {
   width: 100%;
   max-width: 100%;
-  min-width: 760px;
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
+  display: grid;
+  border-top: 1px solid var(--app-line);
+  border-left: 1px solid var(--app-line);
   background: #fff;
 }
 
-.timetable-week-grid th,
-.timetable-week-grid td {
-  min-width: 76px;
-  padding: 9px;
-  border-right: 1px solid var(--app-line);
-  border-bottom: 1px solid var(--app-line);
-  vertical-align: top;
-  text-align: left;
+.timetable-week-header,
+.timetable-week-row {
+  display: grid;
+  grid-template-columns: 76px repeat(var(--timetable-period-count), minmax(70px, 1fr));
 }
 
-.timetable-week-grid thead th {
+.timetable-week-header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 3;
+}
+
+.timetable-week-header > .timetable-day-label,
+.timetable-week-header > .timetable-period-heading {
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 3px;
+  border-right: 1px solid var(--app-line);
+  border-bottom: 1px solid var(--app-line);
   color: var(--app-ink);
   background: #f5f7fa;
+  text-align: center;
+}
+
+.timetable-period-heading {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+}
+
+.timetable-period-heading > strong {
+  overflow-wrap: anywhere;
   font-size: 0.72rem;
 }
 
-.timetable-week-grid tbody td {
-  padding: 0;
+.timetable-period-heading > small {
+  color: var(--app-muted);
+  font-size: 0.58rem;
+}
+
+.timetable-week-row {
+  min-width: 0;
+}
+
+.timetable-day-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 6px;
+  border-right: 1px solid var(--app-line);
+  border-bottom: 1px solid var(--app-line);
+  color: var(--app-ink);
+  background: #f5f7fa;
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 
 .timetable-day-grid {
   display: grid;
-  grid-template-columns: repeat(var(--timetable-lane-count), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--timetable-slot-count), 64px);
-  grid-auto-rows: 64px;
+  grid-column: 2 / -1;
+  grid-template-columns: repeat(var(--timetable-period-count), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--timetable-lane-count), minmax(62px, auto));
   position: relative;
   min-width: 0;
 }
@@ -5987,51 +6021,62 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
   background: #f1f6ff;
 }
 
-.timetable-drop-slot {
-  pointer-events: none;
+.timetable-period-slot {
+  z-index: 0;
+  border-right: 1px solid var(--app-line);
+  border-bottom: 1px solid var(--app-line);
+  background: #fff;
+}
+
+.timetable-grid-slot-break {
+  background: #fffaf0;
+}
+
+.timetable-grid-slot-activity {
+  background: #f8f5ff;
+}
+
+.timetable-period-slot.is-empty {
+  background: #fafbfc;
 }
 
 .timetable-grid-block,
 .timetable-grid-class {
   display: grid;
-  gap: 4px;
+  align-content: center;
+  gap: 3px;
   min-width: 0;
+  margin: 2px;
+  padding: 4px;
+  border: 1px solid #dce5f0;
+  border-radius: 4px;
+  background: #f8fbff;
+  overflow: hidden;
+  text-align: center;
+  z-index: 1;
 }
 
 .timetable-grid-block {
-  align-content: center;
-  min-height: 0;
-  margin: 3px;
-  padding: 5px 7px;
-  border: 1px solid #dce5f0;
-  border-radius: 8px;
-  background: #f8fbff;
-  overflow: hidden;
+  grid-row: 1 / -1;
 }
 
 .timetable-grid-block > strong {
   color: var(--app-ink);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
 }
 
 .timetable-grid-block > small,
 .timetable-grid-class > small {
   color: var(--app-muted);
-  font-size: 0.65rem;
+  font-size: 0.58rem;
 }
 
 .timetable-grid-class {
-  align-content: center;
-  min-height: 0;
-  margin: 3px;
-  padding: 5px 7px;
-  border-left: 3px solid var(--app-accent);
-  border-radius: 4px;
-  background: #fff;
-  overflow: hidden;
   overflow-wrap: anywhere;
   cursor: grab;
   touch-action: none;
+  border: 2px solid var(--app-accent);
+  background: #f5f8ff;
 }
 
 .timetable-grid-class.is-dragging {
@@ -6045,13 +6090,7 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
 
 .timetable-grid-class > strong {
   color: var(--app-ink);
-  font-size: 0.68rem;
-}
-
-.timetable-grid-class .settings-input {
-  min-height: 32px;
-  padding: 5px;
-  font-size: 0.64rem;
+  font-size: 0.65rem;
 }
 
 .timetable-grid-break {
