@@ -6,6 +6,9 @@ const HD = {
   activeSection: "hd-users",
   sidebarCollapsed: false,
   drawerOpen: false,
+  loadRequestId: 0,
+  unverifiedLoadRequestId: 0,
+  joinRequestsLoadRequestId: 0,
 
   async render() {
     const container = document.getElementById('hd-content');
@@ -17,17 +20,38 @@ const HD = {
       return;
     }
 
-    container.innerHTML = '<p style="text-align: center; color: #999;">Loading admin dashboard...</p>';
+    const requestId = ++this.loadRequestId;
+    const reusablePanels = ["hd-unverified", "hd-join-requests"]
+      .map((id) => container.querySelector(`#${id}`))
+      .filter((panel) => panel?.dataset.loaded === "true");
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p style="text-align: center; color: #999;">Loading admin dashboard...</p>',
+      container.dataset.loaded === "true"
+    );
 
     try {
       const users = await Auth.getUsers();
+      if (!container.isConnected || requestId !== this.loadRequestId) return;
       container.innerHTML = this.buildDashboard(users, currentUser);
+      reusablePanels.forEach((panel) => {
+        const replacement = container.querySelector(`#${panel.id}`);
+        if (replacement) {
+          panel.hidden = panel.id !== this.activeSection;
+          replacement.replaceWith(panel);
+        }
+      });
       this.attachActions(users, currentUser);
       this.loadJoinRequests(currentUser);
       this.loadUnverifiedAccounts(currentUser);
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
+      if (!container.isConnected || requestId !== this.loadRequestId) return;
       console.error('Error loading HD dashboard:', error);
-      container.innerHTML = '<p style="color: #d64541;">Failed to load admin dashboard. Please refresh.</p>';
+      UI.failAsyncUpdate(container, error.message || 'Failed to load admin dashboard. Please refresh.', {
+        preserveExisting: keptExisting
+      });
     }
   },
 
@@ -233,6 +257,10 @@ const HD = {
     const container = document.getElementById('hd-unverified');
     const countElement = document.getElementById('hd-unverified-count');
     if (!container) return;
+    const requestId = ++this.unverifiedLoadRequestId;
+    const keptExisting = container.dataset.loaded === "true";
+    if (keptExisting) UI.beginAsyncUpdate(container, "", true);
+    else container.setAttribute("aria-busy", "true");
 
     try {
       const token = localStorage.getItem(Auth.SESSION_KEY);
@@ -251,6 +279,7 @@ const HD = {
       if (!response.ok || !result.success) {
         throw new Error(result.error || 'Failed to load unverified accounts.');
       }
+      if (!container.isConnected || requestId !== this.unverifiedLoadRequestId) return;
       const now = Date.now();
       const claims = (result.claims || []).filter((claim) =>
         !claim.used_at && new Date(claim.expires_at).getTime() > now
@@ -263,6 +292,8 @@ const HD = {
             <h3>All imported accounts are verified</h3>
             <p>There are no unused, unexpired account invitations.</p>
           </div>`;
+        container.dataset.loaded = "true";
+        UI.finishAsyncUpdate(container);
         return;
       }
 
@@ -353,15 +384,25 @@ const HD = {
           row.hidden = Boolean(term) && !row.textContent.toLowerCase().includes(term);
         });
       });
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
+      if (!container.isConnected || requestId !== this.unverifiedLoadRequestId) return;
       if (countElement) countElement.textContent = '—';
-      container.innerHTML = `<p style="color:#d64541;">${this.escapeHtml(error.message)}</p>`;
+      if (!keptExisting) container.querySelector(".hd-loading-state")?.remove();
+      UI.failAsyncUpdate(container, error.message || 'Failed to load unverified accounts.', {
+        preserveExisting: true
+      });
     }
   },
 
   async loadJoinRequests(currentUser) {
     const container = document.getElementById('hd-join-requests');
     if (!container) return;
+    const requestId = ++this.joinRequestsLoadRequestId;
+    const keptExisting = container.dataset.loaded === "true";
+    if (keptExisting) UI.beginAsyncUpdate(container, "", true);
+    else container.setAttribute("aria-busy", "true");
 
     try {
       const token = localStorage.getItem(Auth.SESSION_KEY);
@@ -383,12 +424,15 @@ const HD = {
         if (!response.ok || !result.success) throw new Error(result.error || `Failed to load requests for ${school.name}`);
         return (result.requests || []).map((request) => ({ ...request, schoolId: school.id, schoolName: school.name }));
       }));
+      if (!container.isConnected || requestId !== this.joinRequestsLoadRequestId) return;
       const requests = schoolResults.flat();
       const requestCount = document.getElementById('hd-request-count');
       if (requestCount) requestCount.textContent = String(requests.length);
 
       if (!requests.length) {
         container.innerHTML = '<div class="hd-empty-state"><span class="empty-state-icon icon-mask icon-admin" aria-hidden="true"></span><h3>You’re all caught up</h3><p>There are no pending join requests for your school.</p></div>';
+        container.dataset.loaded = "true";
+        UI.finishAsyncUpdate(container);
         return;
       }
 
@@ -424,8 +468,14 @@ const HD = {
           }
         });
       });
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
-      container.innerHTML = `<p style="color:#d64541;">${this.escapeHtml(error.message)}</p>`;
+      if (!container.isConnected || requestId !== this.joinRequestsLoadRequestId) return;
+      if (!keptExisting) container.querySelector(".hd-loading-state")?.remove();
+      UI.failAsyncUpdate(container, error.message || 'Failed to load join requests.', {
+        preserveExisting: true
+      });
     }
   },
 

@@ -52,6 +52,37 @@ const UI = {
     return `<span class="class-workspace-nav-icon icon-mask" style="--icon-source: url('/Storage/Image_assets/${source}')" aria-hidden="true"></span>`;
   },
 
+  beginAsyncUpdate(container, loadingContent, preserveExisting = false) {
+    if (!container) return false;
+    const shouldPreserve = Boolean(preserveExisting);
+    if (!shouldPreserve) container.innerHTML = loadingContent;
+    container.setAttribute("aria-busy", "true");
+    return shouldPreserve;
+  },
+
+  finishAsyncUpdate(container) {
+    if (!container) return;
+    container.removeAttribute("aria-busy");
+    container.querySelectorAll(":scope > [data-async-update-status]").forEach((status) => status.remove());
+  },
+
+  failAsyncUpdate(container, message, { preserveExisting = false, className = "" } = {}) {
+    if (!container) return;
+    container.removeAttribute("aria-busy");
+    if (!preserveExisting) container.replaceChildren();
+    let status = preserveExisting
+      ? container.querySelector(":scope > [data-async-update-status]")
+      : null;
+    if (!status) {
+      status = document.createElement("p");
+      status.dataset.asyncUpdateStatus = "";
+      status.setAttribute("role", "status");
+      container.appendChild(status);
+    }
+    status.className = className || "app-view-refresh-status";
+    status.textContent = message;
+  },
+
   openTab(evt, tabName) {
     const normalizedTabName = tabName === "Student" ? "Classes" : tabName;
 
@@ -116,9 +147,6 @@ const UI = {
     // Render content for specific tabs
     if ((tabName === "Classes" || tabName === "Student") && typeof Classes !== "undefined") {
       setTimeout(() => Classes.render(), 100);
-    }
-    if (tabName === "ClassDetail" && typeof Classes !== "undefined") {
-      setTimeout(() => Classes.renderClassDetail(), 100);
     }
     if (tabName === "HD" && typeof HD !== "undefined") {
       setTimeout(() => HD.render(), 100);

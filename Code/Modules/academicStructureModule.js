@@ -1,5 +1,6 @@
 const AcademicStructure = {
   activeTab: "academic-years",
+  loadRequestId: 0,
   data: {
     schoolId: null,
     gradeFields: [],
@@ -25,7 +26,12 @@ const AcademicStructure = {
 
   async load(container) {
     if (!container) return;
-    container.innerHTML = '<p style="text-align:center;color:#777;">Loading academic structure...</p>';
+    const requestId = ++this.loadRequestId;
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p style="text-align:center;color:#777;">Loading academic structure...</p>',
+      container.dataset.loaded === "true"
+    );
     const token = localStorage.getItem(Auth.SESSION_KEY);
     const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
     try {
@@ -33,6 +39,7 @@ const AcademicStructure = {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       const result = await response.json().catch(() => ({}));
+      if (!container.isConnected || requestId !== this.loadRequestId) return;
       if (!response.ok || !result.success) throw new Error(result.error || "Could not load academic structure.");
       this.data = result.structure || this.data;
       this.data.schoolId = schoolId;
@@ -40,8 +47,13 @@ const AcademicStructure = {
         ? window.Settings.config.gradeFields
         : [];
       this.render(container);
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
-      container.innerHTML = `<p style="color:#b42318;">${this.escapeHtml(error.message)}</p>`;
+      if (!container.isConnected || requestId !== this.loadRequestId) return;
+      UI.failAsyncUpdate(container, error.message || "Could not load academic structure.", {
+        preserveExisting: keptExisting
+      });
     }
   },
 

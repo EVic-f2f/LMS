@@ -18,9 +18,18 @@ const Settings = {
   staleTimetableWarningId: "",
   selectedStaffTeacherId: "",
   staffLoadRequestId: 0,
+  settingsLoadRequestId: 0,
+  timetableLoadRequestId: 0,
   gradeRuleOptions: { reportingPeriods: [], levels: [], subjects: [] },
 
   async load() {
+    const requestId = ++this.settingsLoadRequestId;
+    const container = document.getElementById("settings-content");
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p class="class-detail-empty">Loading settings...</p>',
+      container?.dataset.settingsLoaded === "true"
+    );
     try {
       const currentUser = (typeof App !== "undefined" && App.currentAccount) ? App.currentAccount : null;
       const email = currentUser?.email;
@@ -37,6 +46,7 @@ const Settings = {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       const json = await response.json();
+      if (requestId !== this.settingsLoadRequestId) return;
 
       if (response.ok && json?.config_json) {
         this.config = {
@@ -54,12 +64,11 @@ const Settings = {
       }
       this.render();
     } catch (e) {
-
+      if (requestId !== this.settingsLoadRequestId) return;
       console.error("Failed to load config:", e);
-      const container = document.getElementById("settings-content");
-      if (container) {
-        container.innerHTML = `<p style='color: red;'>Failed to load settings: ${this.escapeHtml(e.message)}</p>`;
-      }
+      UI.failAsyncUpdate(container, `Failed to load settings: ${e.message || "Please try again."}`, {
+        preserveExisting: keptExisting
+      });
     }
   },
 
@@ -76,6 +85,11 @@ const Settings = {
   render() {
     const container = document.getElementById("settings-content");
     if (!container) return;
+    const reusableContent = [
+      ["#academic-structure-content", container.querySelector("#academic-structure-content")],
+      ["[data-timetable-content]", container.querySelector("[data-timetable-content]")],
+      ["[data-staff-content]", container.querySelector("[data-staff-content]")]
+    ].filter(([, content]) => content?.dataset.loaded === "true");
     const config = this.config || {};
     const theme = config.theme || {};
     const fields = Array.isArray(config.gradeFields) ? config.gradeFields : [];
@@ -231,6 +245,11 @@ const Settings = {
         </form>
       </div>`;
 
+    reusableContent.forEach(([selector, content]) => {
+      const replacement = container.querySelector(selector);
+      if (replacement && content) replacement.replaceWith(content);
+    });
+
     container.querySelectorAll(".settings-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         if (tab.dataset.settingsDisclosure) {
@@ -311,6 +330,8 @@ const Settings = {
       activeAcademicSection.setAttribute("aria-current", "page");
     }
     this.renderImportPanel(container);
+    container.dataset.settingsLoaded = "true";
+    UI.finishAsyncUpdate(container);
   },
 
   activateSettingsTab(tabName, closeDrawer = true) {
@@ -491,15 +512,23 @@ const Settings = {
   async loadStaff(container, teacherId = this.selectedStaffTeacherId) {
     if (!container) return;
     const requestId = ++this.staffLoadRequestId;
-    container.innerHTML = '<p class="class-detail-empty">Loading staff...</p>';
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p class="class-detail-empty">Loading staff...</p>',
+      container.dataset.loaded === "true"
+    );
     try {
       const result = await this.requestStaff(null, teacherId);
       if (!container.isConnected || requestId !== this.staffLoadRequestId) return;
       this.selectedStaffTeacherId = result.selectedTeacher?.id || "";
       this.renderStaff(container, result);
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
       if (!container.isConnected || requestId !== this.staffLoadRequestId) return;
-      container.innerHTML = `<p class="class-attendance-error">${this.escapeHtml(error.message || "Could not load staff.")}</p>`;
+      UI.failAsyncUpdate(container, error.message || "Could not load staff.", {
+        preserveExisting: keptExisting
+      });
     }
   },
 
@@ -595,16 +624,25 @@ const Settings = {
 
   async loadTimetable(container) {
     if (!container) return;
-    container.innerHTML = '<p class="class-detail-empty">Loading timetable settings...</p>';
+    const requestId = ++this.timetableLoadRequestId;
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p class="class-detail-empty">Loading timetable settings...</p>',
+      container.dataset.loaded === "true"
+    );
     const requestedYearId = this.timetableYearId;
     try {
       const result = await this.requestTimetable(null, requestedYearId);
-      if (!container.isConnected || requestedYearId !== this.timetableYearId) return;
+      if (!container.isConnected || requestId !== this.timetableLoadRequestId || requestedYearId !== this.timetableYearId) return;
       this.timetableYearId = result.academicYear?.id || "";
       this.renderTimetable(container, result);
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
-      if (!container.isConnected || requestedYearId !== this.timetableYearId) return;
-      container.innerHTML = "";
+      if (!container.isConnected || requestId !== this.timetableLoadRequestId || requestedYearId !== this.timetableYearId) return;
+      UI.failAsyncUpdate(container, error.message || "Could not load the school timetable.", {
+        preserveExisting: keptExisting
+      });
       await AppDialogs.alert(error.message || "Could not load the school timetable.", {
         title: "Could not load timetable",
         danger: true

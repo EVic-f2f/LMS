@@ -4466,8 +4466,10 @@ body.lms-app .class-attendance-grid-cell {
   padding: 5px 25px;
   border: 0;
   border-radius: 0;
+  margin: 0;
   appearance: none;
   background: transparent;
+  box-shadow: none;
   color: var(--app-muted);
   font: inherit;
   font-size: 0.82rem;
@@ -4475,6 +4477,8 @@ body.lms-app .class-attendance-grid-cell {
   text-align: center;
   cursor: pointer;
   outline: none;
+  transition: none;
+  transform: none;
 }
 
 body.lms-app .class-attendance-grid-cell[data-value="present"] {
@@ -4506,15 +4510,18 @@ body.lms-app .class-attendance-grid-chevron {
   width: 22px;
   height: 22px;
   place-items: center;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 5px;
   background: transparent;
+  box-shadow: none;
   color: var(--app-muted);
   font: inherit;
   font-size: 0.8rem;
   line-height: 1;
   cursor: pointer;
+  transition: none;
   transform: translateY(-50%);
 }
 
@@ -4563,11 +4570,14 @@ body.lms-app .class-attendance-grid-menu > button {
   border: 0;
   border-radius: 5px;
   background: transparent;
+  box-shadow: none;
   color: var(--app-ink);
   font: inherit;
   font-size: 0.68rem;
   text-align: left;
   cursor: pointer;
+  transition: none;
+  transform: none;
 }
 
 body.lms-app .class-attendance-grid-menu > button:hover,
@@ -4597,6 +4607,7 @@ body.lms-app .class-attendance-grid-fill-handle {
   place-items: center;
   width: 12px;
   height: 12px;
+  margin: 0;
   padding: 0;
   border: 1px solid #fff;
   border-radius: 2px;
@@ -4604,10 +4615,18 @@ body.lms-app .class-attendance-grid-fill-handle {
   box-shadow: 0 0 0 1px #2563eb;
   cursor: grab;
   touch-action: none;
+  transition: none;
+  transform: none;
 }
 
 body.lms-app .class-attendance-grid-fill-handle:active {
   cursor: grabbing;
+}
+
+body.lms-app .app-view-refresh-status {
+  margin: 0.75rem 0;
+  color: #b42318;
+  font-size: 0.9rem;
 }
 
 body.lms-app .class-attendance-grid-fill-handle::before {

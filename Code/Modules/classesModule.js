@@ -4,11 +4,15 @@
 
 const Classes = {
   selectedClassId: null,
+  classesLoadRequestId: 0,
+  classDetailLoadSequence: 0,
   attendanceSelectedClassId: null,
   selectedAttendanceView: null,
   attendanceSidebarExpanded: false,
   attendanceGridWeeks: 1,
   attendanceGridSaveStates: new Map(),
+  attendanceLoadSequence: 0,
+  attendanceDataCache: null,
   classWorkspaceSidebarCollapsed: false,
   classWorkspaceDrawerOpen: false,
 
@@ -84,18 +88,29 @@ const Classes = {
       return;
     }
 
-    content.innerHTML = '<p style="text-align: center; color: #999;">Loading classes...</p>';
+    const requestId = ++this.classesLoadRequestId;
+    const keptExisting = UI.beginAsyncUpdate(
+      content,
+      '<p style="text-align: center; color: #999;">Loading classes...</p>',
+      content.dataset.classesLoaded === "true"
+    );
 
     try {
       const classes = await this.apiRequest('/api/classes');
+      if (!content.isConnected || requestId !== this.classesLoadRequestId) return;
       if (Auth.isTeacherOrHigher(currentUser)) {
         await this.renderTeacherView(content, currentUser, classes);
       } else {
         await this.renderStudentView(content, currentUser, classes);
       }
+      content.dataset.classesLoaded = "true";
+      UI.finishAsyncUpdate(content);
     } catch (error) {
+      if (!content.isConnected || requestId !== this.classesLoadRequestId) return;
       console.error('Error loading classes:', error);
-      content.innerHTML = `<p style="color:red;">${this.escapeHtml(error.message || 'Error loading classes. Please try again.')}</p>`;
+      UI.failAsyncUpdate(content, error.message || 'Error loading classes. Please try again.', {
+        preserveExisting: keptExisting
+      });
     }
   },
 
@@ -224,17 +239,50 @@ const Classes = {
   },
 
   async openClassDetail(classId) {
+    const content = document.getElementById("class-detail-content");
+    const sameClass = content?.dataset.classDetailId === String(classId)
+      && Boolean(content.querySelector(".class-workspace-layout"));
+    const activeTab = sameClass
+      ? content.querySelector(".class-tab-btn.active")?.dataset.tab
+      : null;
     this.selectedClassId = classId;
     UI.openTab(null, 'ClassDetail');
-
-    const content = document.getElementById('class-detail-content');
-    if (content) content.innerHTML = '<p class="muted">Loading class details...</p>';
+    if (sameClass) {
+      try {
+        await this.refreshCurrentDetail(activeTab);
+      } catch (e) {
+        console.error('openClassDetail refresh error:', e);
+      }
+      return;
+    }
 
     try {
       await this.renderClassDetail();
     } catch (e) {
       console.error('openClassDetail error:', e);
-      if (content) content.innerHTML = `<p style="color:red;">${this.escapeHtml(e.message || 'Failed to load class details.')}</p>`;
+    }
+  },
+
+  async refreshCurrentDetail(tabName) {
+    const content = document.getElementById("class-detail-content");
+    if (!content?.querySelector(".class-workspace-layout")) {
+      await this.renderClassDetail();
+      if (tabName) this.switchClassTab(tabName);
+      return;
+    }
+
+    if (tabName === "attendance") {
+      await this.loadClassAttendance(this.selectedClassId, { preserveExisting: true });
+    } else if (tabName === "classwork") {
+      await Promise.all([
+        this.loadClassQuizzes(this.selectedClassId),
+        this.loadClassFiles(this.selectedClassId)
+      ]);
+    } else if (tabName === "reports") {
+      await this.loadClassReports(this.selectedClassId);
+    } else {
+      await this.renderClassDetail();
+      if (tabName) this.switchClassTab(tabName);
     }
   },
 
@@ -252,7 +300,27 @@ const Classes = {
       return;
     }
 
-    const classInfo = await this.apiRequest(`/api/classes/${encodeURIComponent(this.selectedClassId)}`);
+    const classId = String(this.selectedClassId || "");
+    const requestId = ++this.classDetailLoadSequence;
+    const preserveExisting = content.dataset.classDetailId === classId
+      && Boolean(content.querySelector(".class-workspace-layout"));
+    const keptExisting = UI.beginAsyncUpdate(
+      content,
+      '<p class="muted">Loading class details...</p>',
+      preserveExisting
+    );
+    let classInfo;
+    try {
+      classInfo = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}`);
+    } catch (error) {
+      if (content.isConnected && requestId === this.classDetailLoadSequence) {
+        UI.failAsyncUpdate(content, error.message || 'Failed to load class details.', {
+          preserveExisting: keptExisting
+        });
+      }
+      throw error;
+    }
+    if (!content.isConnected || requestId !== this.classDetailLoadSequence || classId !== String(this.selectedClassId || "")) return;
     this.selectedClass = classInfo;
     this.canManageSelectedClass = Boolean(classInfo.canManage);
     this.quizGradeFields = new Set(classInfo.quizGradeFields || []);
@@ -456,6 +524,8 @@ const Classes = {
       if (action === 'file') uploadInput?.click();
     });
     uploadInput?.addEventListener('change', () => this.uploadClassFiles(uploadInput.files));
+    content.dataset.classDetailId = classId;
+    UI.finishAsyncUpdate(content);
   },
 
   renderClassworkTab(canManage) {
@@ -646,6 +716,9 @@ const Classes = {
     try {
       await state.inFlight;
       state.error = null;
+      if (this.attendanceDataCache?.classId === state.class_id) {
+        this.attendanceDataCache = null;
+      }
     } catch (error) {
       state.error = error.message || "Attendance could not be saved.";
     } finally {
@@ -726,18 +799,64 @@ const Classes = {
     );
   },
 
-  async loadClassAttendance(classId) {
+  async loadClassAttendance(classId, { preserveExisting = false, useCachedData = false, refreshCached = false } = {}) {
     const container = document.querySelector("#class-tab-attendance [data-class-attendance-content]");
     if (!container || !classId) return;
-    container.innerHTML = '<p class="class-detail-empty">Loading attendance…</p>';
+    const requestSequence = ++this.attendanceLoadSequence;
+    const cachedData = useCachedData && this.attendanceDataCache?.classId === classId
+      ? this.attendanceDataCache.data
+      : null;
+    if (cachedData) {
+      if (!container.isConnected || classId !== this.selectedClassId || requestSequence !== this.attendanceLoadSequence) return;
+      container.removeAttribute("aria-busy");
+      if (cachedData.canManage) this.renderTeacherAttendance(container, classId, cachedData);
+      else this.renderStudentAttendance(container, cachedData);
+      if (refreshCached) {
+        await this.loadClassAttendance(classId, { preserveExisting: true });
+      }
+      return;
+    }
+
+    const keepExisting = preserveExisting && Boolean(container.querySelector("[data-attendance-view]"));
+    container.setAttribute("aria-busy", "true");
+    if (!keepExisting) {
+      container.innerHTML = '<p class="class-detail-empty">Loading attendance…</p>';
+    } else {
+      const saveStatus = container.querySelector("[data-attendance-grid-save-status]");
+      if (saveStatus) {
+        saveStatus.textContent = "Updating attendance…";
+        saveStatus.classList.remove("is-error");
+      }
+    }
     try {
       const data = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance`);
-      if (!container.isConnected || classId !== this.selectedClassId) return;
+      if (!container.isConnected || classId !== this.selectedClassId || requestSequence !== this.attendanceLoadSequence) return;
+      this.attendanceDataCache = { classId, data };
       if (data.canManage) this.renderTeacherAttendance(container, classId, data);
       else this.renderStudentAttendance(container, data);
     } catch (error) {
-      if (!container.isConnected || classId !== this.selectedClassId) return;
-      container.innerHTML = `<p class="class-detail-empty class-attendance-error">${this.escapeHtml(error.message || "Could not load attendance.")}</p>`;
+      if (!container.isConnected || classId !== this.selectedClassId || requestSequence !== this.attendanceLoadSequence) return;
+      const message = error.message || "Could not load attendance.";
+      if (keepExisting) {
+        const saveStatus = container.querySelector("[data-attendance-grid-save-status]");
+        if (saveStatus) {
+          saveStatus.textContent = `Could not update attendance: ${message}`;
+          saveStatus.classList.add("is-error");
+        } else {
+          const errorStatus = document.createElement("p");
+          errorStatus.className = "class-detail-empty class-attendance-error";
+          errorStatus.dataset.attendanceRefreshError = "true";
+          errorStatus.setAttribute("role", "status");
+          errorStatus.textContent = `Could not update attendance: ${message}`;
+          container.prepend(errorStatus);
+        }
+      } else {
+        container.innerHTML = `<p class="class-detail-empty class-attendance-error">${this.escapeHtml(message)}</p>`;
+      }
+    } finally {
+      if (container.isConnected && requestSequence === this.attendanceLoadSequence) {
+        container.removeAttribute("aria-busy");
+      }
     }
   },
 
@@ -888,7 +1007,7 @@ const Classes = {
                   <th scope="col"><span>${this.escapeHtml(meeting.dateLabel)}</span><small>${this.escapeHtml(meeting.timeLabel)}</small><small>${this.escapeHtml(meeting.periodLabel)}</small></th>
                 `).join("")}</tr></thead>
                 <tbody>${students.length ? students.map((student, studentIndex) => `
-                  <tr><th scope="row">${this.escapeHtml(student.name)}</th>${gridMeetingsWithKeys.map((meeting) => {
+                  <tr><th scope="row">${this.escapeHtml(student.name)}</th>${gridMeetingsWithKeys.map((meeting, meetingIndex) => {
                     const state = cellStatesByStudentMeeting.get(`${String(student.id)}:${meeting.key}`);
                     const ariaLabel = `Attendance for ${student.name} on ${meeting.dateLabel}`;
                     const selectedStatus = attendanceStatusOptions.find((option) => option.value === state.status);
@@ -896,7 +1015,7 @@ const Classes = {
                       ? "Earlier per-period attendance marks differ. Select this cell, then use its arrow to resolve them."
                       : "Click to select this cell. Use its arrow to choose a status, or press P, A, L, or E.";
                     return `<td><div class="class-attendance-grid-cell-wrap">
-                      <button type="button" class="class-attendance-grid-cell" data-grid-cell-key="${this.escapeHtml(state.key)}" data-meeting-key="${this.escapeHtml(meeting.key)}" data-row-index="${studentIndex}" data-value="${this.escapeHtml(state.status)}" data-cell-label="${this.escapeHtml(ariaLabel)}" aria-label="${this.escapeHtml(`${ariaLabel}, ${selectedStatus?.label || "Not marked"}`)}" title="${this.escapeHtml(title)}">${attendanceStatusCodes[state.status] || ""}</button>
+                      <button type="button" class="class-attendance-grid-cell" data-grid-cell-key="${this.escapeHtml(state.key)}" data-meeting-key="${this.escapeHtml(meeting.key)}" data-row-index="${studentIndex}" data-column-index="${meetingIndex}" data-value="${this.escapeHtml(state.status)}" data-cell-label="${this.escapeHtml(ariaLabel)}" aria-label="${this.escapeHtml(`${ariaLabel}, ${selectedStatus?.label || "Not marked"}`)}" title="${this.escapeHtml(title)}">${attendanceStatusCodes[state.status] || ""}</button>
                       <button type="button" class="class-attendance-grid-chevron" aria-label="Change attendance for ${this.escapeHtml(student.name)} on ${this.escapeHtml(meeting.dateLabel)}" aria-expanded="false" title="Choose attendance status">⌄</button>
                       <div class="class-attendance-grid-menu" role="group" aria-label="Attendance status choices" hidden>
                         ${attendanceStatusOptions.map((option) => `
@@ -959,7 +1078,7 @@ const Classes = {
     const selectedMeeting = container.querySelector("[data-attendance-grid-detail-meeting]");
     const gridCount = container.querySelector("[data-attendance-grid-count]");
     const unmarkedCount = container.querySelector("[data-attendance-grid-unmarked]");
-    const cellsByMeetingRow = new Map();
+    const cellsByGridPosition = new Map();
     let activeCellState = null;
     const updateCounts = () => {
       const marked = [...cellStates.values()].filter((state) => Boolean(state.status)).length;
@@ -1021,45 +1140,54 @@ const Classes = {
       const handle = document.createElement("button");
       handle.type = "button";
       handle.className = "class-attendance-grid-fill-handle";
-      handle.setAttribute("aria-label", "Drag to fill this attendance status up or down the meeting column.");
+      handle.setAttribute("aria-label", "Drag to fill this attendance status across and down a rectangular range.");
       handle.title = "Drag to fill status";
       cell.appendChild(handle);
       updateCellDetails(select);
       handle.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         const sourceRow = Number(select.dataset.rowIndex);
-        const meetingKey = select.dataset.meetingKey;
+        const sourceColumn = Number(select.dataset.columnIndex);
         let targetRow = sourceRow;
+        let targetColumn = sourceColumn;
         const clearPreview = () => {
           gridTable.querySelectorAll(".is-fill-range").forEach((item) => item.classList.remove("is-fill-range"));
         };
-        const showPreview = (row) => {
+        const showPreview = (row, column) => {
           targetRow = row;
+          targetColumn = column;
           clearPreview();
-          for (let index = Math.min(sourceRow, targetRow); index <= Math.max(sourceRow, targetRow); index += 1) {
-            const target = cellsByMeetingRow.get(`${meetingKey}:${index}`);
-            target?.closest("td")?.classList.add("is-fill-range");
+          for (let rowIndex = Math.min(sourceRow, targetRow); rowIndex <= Math.max(sourceRow, targetRow); rowIndex += 1) {
+            for (let columnIndex = Math.min(sourceColumn, targetColumn); columnIndex <= Math.max(sourceColumn, targetColumn); columnIndex += 1) {
+              const target = cellsByGridPosition.get(`${rowIndex}:${columnIndex}`);
+              target?.closest("td")?.classList.add("is-fill-range");
+            }
           }
         };
         const onPointerMove = (moveEvent) => {
           const target = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)
             ?.closest(".class-attendance-grid-cell");
-          if (target?.dataset.meetingKey === meetingKey) showPreview(Number(target.dataset.rowIndex));
+          if (target) {
+            showPreview(Number(target.dataset.rowIndex), Number(target.dataset.columnIndex));
+          }
         };
         const onPointerUp = () => {
           document.removeEventListener("pointermove", onPointerMove);
           document.removeEventListener("pointerup", onPointerUp);
           document.removeEventListener("pointercancel", onPointerUp);
-          if (targetRow === sourceRow) {
+          if (targetRow === sourceRow && targetColumn === sourceColumn) {
             clearPreview();
             return;
           }
-          for (let index = Math.min(sourceRow, targetRow); index <= Math.max(sourceRow, targetRow); index += 1) {
-            const target = cellsByMeetingRow.get(`${meetingKey}:${index}`);
-            if (target && target !== select) setCellStatus(target, select.dataset.value);
+          for (let rowIndex = Math.min(sourceRow, targetRow); rowIndex <= Math.max(sourceRow, targetRow); rowIndex += 1) {
+            for (let columnIndex = Math.min(sourceColumn, targetColumn); columnIndex <= Math.max(sourceColumn, targetColumn); columnIndex += 1) {
+              const target = cellsByGridPosition.get(`${rowIndex}:${columnIndex}`);
+              if (target && target !== select) setCellStatus(target, select.dataset.value);
+            }
           }
+          clearPreview();
         };
-        showPreview(sourceRow);
+        showPreview(sourceRow, sourceColumn);
         document.addEventListener("pointermove", onPointerMove);
         document.addEventListener("pointerup", onPointerUp);
         document.addEventListener("pointercancel", onPointerUp);
@@ -1067,7 +1195,7 @@ const Classes = {
     };
 
     gridTable?.querySelectorAll(".class-attendance-grid-cell").forEach((select) => {
-      cellsByMeetingRow.set(`${select.dataset.meetingKey}:${select.dataset.rowIndex}`, select);
+      cellsByGridPosition.set(`${select.dataset.rowIndex}:${select.dataset.columnIndex}`, select);
       select.addEventListener("focus", () => selectGridCell(select));
       select.addEventListener("click", () => selectGridCell(select));
       select.addEventListener("keydown", (event) => {
@@ -1135,7 +1263,7 @@ const Classes = {
         return;
       }
       localStorage.setItem(`attendance-grid-start:${classId}`, nextDate);
-      await this.loadClassAttendance(classId);
+      await this.loadClassAttendance(classId, { preserveExisting: true, useCachedData: true });
     });
     container.querySelectorAll("[data-attendance-grid-weeks]").forEach((button) => {
       button.addEventListener("click", async () => {
@@ -1144,7 +1272,7 @@ const Classes = {
         const saved = await this.flushAttendanceGridSaves(classId);
         if (!saved) return;
         this.attendanceGridWeeks = weeks;
-        await this.loadClassAttendance(classId);
+        await this.loadClassAttendance(classId, { preserveExisting: true, useCachedData: true });
       });
     });
 
@@ -1281,7 +1409,7 @@ const Classes = {
           method: "PUT",
           body: { entries }
         });
-        await this.loadClassAttendance(classId);
+        await this.loadClassAttendance(classId, { preserveExisting: true });
         await this.openAttendanceSession(classId, sessionId);
         document.querySelector("[data-attendance-save-status]").textContent = "Attendance saved.";
       } catch (error) {
@@ -1527,8 +1655,7 @@ const Classes = {
       const message = quizId && wasPublished
         ? 'Quiz updated. Existing submissions were reset.'
         : publish ? 'Quiz published.' : 'Quiz saved as a draft.';
-      await this.renderClassDetail();
-      this.switchClassTab('classwork');
+      await this.refreshCurrentDetail('classwork');
       const uploadStatus = document.getElementById('classwork-upload-status');
       if (uploadStatus) uploadStatus.textContent = message;
     } catch (error) {
@@ -1621,8 +1748,7 @@ const Classes = {
         ? ` Your score is ${Number(result.score)}%.`
         : '';
       await AppDialogs.alert(`Your answers have been submitted and the quiz is now locked.${scoreMessage}`, { title: 'Quiz submitted' });
-      await this.renderClassDetail();
-      this.switchClassTab('classwork');
+      await this.refreshCurrentDetail('classwork');
     } catch (error) {
       status.textContent = error.message || 'Unable to submit your answers.';
     } finally {
@@ -1639,12 +1765,19 @@ const Classes = {
   async loadClassQuizzes(classId) {
     const container = document.getElementById('classwork-quizzes-list');
     if (!container || !classId) return;
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p class="class-detail-empty">Loading quizzes…</p>',
+      container.dataset.loaded === "true"
+    );
     try {
       const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/quizzes`);
       if (!container.isConnected || classId !== this.selectedClassId) return;
       container.replaceChildren();
       if (!result.quizzes?.length) {
         container.innerHTML = '<p class="class-detail-empty">No quizzes have been created for this class yet.</p>';
+        container.dataset.loaded = "true";
+        UI.finishAsyncUpdate(container);
         return;
       }
       result.quizzes.forEach((quiz) => {
@@ -1699,15 +1832,24 @@ const Classes = {
         card.append(info, actions);
         container.appendChild(card);
       });
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
       if (!container.isConnected || classId !== this.selectedClassId) return;
-      container.textContent = error.message || 'Unable to load quizzes.';
+      UI.failAsyncUpdate(container, error.message || 'Unable to load quizzes.', {
+        preserveExisting: keptExisting
+      });
     }
   },
 
   async loadClassFiles(classId) {
     const container = document.getElementById('classwork-files-list');
     if (!container || !classId || typeof FileTransferService === 'undefined') return;
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p class="class-detail-empty">Loading files…</p>',
+      container.dataset.loaded === "true"
+    );
 
     try {
       const files = await FileTransferService.listFiles(classId);
@@ -1716,6 +1858,8 @@ const Classes = {
 
       if (!files.length) {
         container.innerHTML = '<p class="class-detail-empty">No files have been uploaded to this class yet.</p>';
+        container.dataset.loaded = "true";
+        UI.finishAsyncUpdate(container);
         return;
       }
 
@@ -1760,9 +1904,13 @@ const Classes = {
         list.appendChild(item);
       });
       container.appendChild(list);
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
     } catch (error) {
       if (!container.isConnected || classId !== this.selectedClassId) return;
-      container.textContent = error.message || 'Unable to load class files.';
+      UI.failAsyncUpdate(container, error.message || 'Unable to load class files.', {
+        preserveExisting: keptExisting
+      });
     }
   },
 
@@ -1953,11 +2101,14 @@ const Classes = {
     const status = document.querySelector('[data-class-report-status]');
     const tableWrap = document.querySelector('[data-class-report-table]');
     if (!status || !tableWrap || !classId) return;
-    status.hidden = false;
-    tableWrap.hidden = true;
-    status.textContent = 'Loading weighted report totals...';
+    const preserveExisting = tableWrap.dataset.loaded === "true";
+    status.hidden = preserveExisting;
+    tableWrap.hidden = !preserveExisting;
+    status.textContent = preserveExisting ? 'Updating weighted report totals...' : 'Loading weighted report totals...';
+    tableWrap.setAttribute("aria-busy", "true");
     try {
       const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/report`);
+      if (!tableWrap.isConnected || classId !== this.selectedClassId) return;
       const studentsById = new Map(
         (this.selectedClass?.students || []).map((student) => [student.id, student])
       );
@@ -2043,10 +2194,16 @@ const Classes = {
       });
       status.hidden = true;
       tableWrap.hidden = false;
+      tableWrap.dataset.loaded = "true";
+      tableWrap.removeAttribute("aria-busy");
     } catch (error) {
+      if (!tableWrap.isConnected || classId !== this.selectedClassId) return;
       status.hidden = false;
-      status.textContent = error.message || 'Could not load weighted report totals.';
-      tableWrap.hidden = true;
+      status.textContent = preserveExisting
+        ? `Could not update weighted report totals: ${error.message || 'Please try again.'}`
+        : error.message || 'Could not load weighted report totals.';
+      tableWrap.hidden = !preserveExisting;
+      tableWrap.removeAttribute("aria-busy");
     }
   },
 
@@ -2182,7 +2339,11 @@ const Classes = {
       this.loadClassReports(this.selectedClassId);
     }
     if (shouldLoadAttendance) {
-      this.loadClassAttendance(this.selectedClassId);
+      this.loadClassAttendance(this.selectedClassId, {
+        preserveExisting: true,
+        useCachedData: true,
+        refreshCached: true
+      });
     }
 
     const allButtons = content.querySelectorAll('.class-tab-btn');

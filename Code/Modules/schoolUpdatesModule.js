@@ -11,9 +11,15 @@ const SchoolUpdates = {
     const requestId = ++this.loadRequestId;
     const canManage = user.status === "School Administrator";
     const schoolId = App.currentSchoolId || user.school_id;
-    this.clearImageUrls();
-    this.renderEditor(editor, canManage);
-    list.textContent = "Loading school updates…";
+    const keptExisting = UI.beginAsyncUpdate(
+      list,
+      '<p class="school-updates-empty">Loading school updates…</p>',
+      list.dataset.loaded === "true"
+    );
+    if (editor.dataset.canManage !== String(canManage)) {
+      this.renderEditor(editor, canManage);
+      editor.dataset.canManage = String(canManage);
+    }
 
     try {
       const token = localStorage.getItem(Auth.SESSION_KEY);
@@ -31,8 +37,24 @@ const SchoolUpdates = {
       const announcements = result.announcements || [];
       this.renderAnnouncements(list, announcements, canManage);
       await this.loadAnnouncementImages(list, schoolId, requestId);
+      if (requestId !== this.loadRequestId) return;
+      list.dataset.loaded = "true";
+      UI.finishAsyncUpdate(list);
+      const visibleImageUrls = new Set(
+        [...list.querySelectorAll(".school-update-image")].map((image) => image.src)
+      );
+      this.imageUrls.forEach((url) => {
+        if (!visibleImageUrls.has(url)) {
+          URL.revokeObjectURL(url);
+          this.imageUrls.delete(url);
+        }
+      });
     } catch (error) {
-      if (requestId === this.loadRequestId) list.textContent = error.message || "Could not load school updates.";
+      if (requestId === this.loadRequestId) {
+        UI.failAsyncUpdate(list, error.message || "Could not load school updates.", {
+          preserveExisting: keptExisting
+        });
+      }
     }
   },
 
@@ -93,6 +115,10 @@ const SchoolUpdates = {
   },
 
   renderAnnouncements(container, announcements, canManage) {
+    const existingImages = new Map(
+      [...container.querySelectorAll(".school-update-image[data-image-path]")]
+        .map((image) => [image.dataset.imagePath, image.src])
+    );
     container.replaceChildren();
     if (!announcements.length) {
       const empty = document.createElement("p");
@@ -130,12 +156,22 @@ const SchoolUpdates = {
       content.textContent = announcement.content;
       card.append(heading);
       if (announcement.image_path) {
-        const imageSlot = document.createElement("div");
-        imageSlot.className = "school-update-image-slot";
-        imageSlot.dataset.imagePath = announcement.image_path;
-        imageSlot.dataset.imageTitle = announcement.title;
-        imageSlot.textContent = "Loading image…";
-        card.appendChild(imageSlot);
+        const existingImageUrl = existingImages.get(announcement.image_path);
+        if (existingImageUrl) {
+          const image = document.createElement("img");
+          image.className = "school-update-image";
+          image.dataset.imagePath = announcement.image_path;
+          image.src = existingImageUrl;
+          image.alt = `Image for ${announcement.title}`;
+          card.appendChild(image);
+        } else {
+          const imageSlot = document.createElement("div");
+          imageSlot.className = "school-update-image-slot";
+          imageSlot.dataset.imagePath = announcement.image_path;
+          imageSlot.dataset.imageTitle = announcement.title;
+          imageSlot.textContent = "Loading image…";
+          card.appendChild(imageSlot);
+        }
       }
       card.append(title, content);
 
@@ -176,6 +212,7 @@ const SchoolUpdates = {
         }
         const image = document.createElement("img");
         image.className = "school-update-image";
+        image.dataset.imagePath = slot.dataset.imagePath;
         image.src = url;
         image.alt = slot.dataset.imageTitle ? `Image for ${slot.dataset.imageTitle}` : "School update image";
         slot.replaceWith(image);

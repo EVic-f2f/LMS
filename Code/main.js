@@ -300,8 +300,7 @@ const App = {
         case "ClassDetail":
           {
           const activeClassTab = document.querySelector("#class-detail-content .class-tab-btn.active")?.dataset.tab;
-          await Classes.renderClassDetail();
-          if (activeClassTab) Classes.switchClassTab(activeClassTab);
+          await Classes.refreshCurrentDetail(activeClassTab);
           break;
           }
         case "HD":
@@ -371,6 +370,11 @@ const App = {
     if (welcome) welcome.textContent = `${greeting}, ${firstName}`;
     if (intro) intro.textContent = `${this.currentSchoolName || this.config.schoolName || 'Your school'} · ${currentUser.status || 'Member'} workspace`;
 
+    const keptExisting = UI.beginAsyncUpdate(
+      classesContainer,
+      '<p class="class-detail-empty">Loading classes...</p>',
+      classesContainer.dataset.classesLoaded === "true"
+    );
     try {
       const classes = await Classes.apiRequest('/api/classes');
       const myClasses = currentUser.status === "Student"
@@ -396,6 +400,8 @@ const App = {
             <p>Your classes will appear here when you join one or create a class.</p>
             <button type="button" class="text-action" onclick="UI.openTab(null, 'Classes')">Explore classes <span class="icon-mask icon-chevron-right" aria-hidden="true"></span></button>
           </div>`;
+        classesContainer.dataset.classesLoaded = "true";
+        UI.finishAsyncUpdate(classesContainer);
         return;
       }
 
@@ -408,14 +414,23 @@ const App = {
           </span>
           <span class="quick-link-arrow icon-mask icon-chevron-right" aria-hidden="true"></span>
         </button>`).join('');
+      classesContainer.dataset.classesLoaded = "true";
+      UI.finishAsyncUpdate(classesContainer);
     } catch (error) {
       console.error('Unable to load home dashboard classes:', error);
-      classesContainer.innerHTML = `
-        <div class="empty-state empty-state-error">
-          <strong>Classes could not be loaded</strong>
-          <p>${Classes.escapeHtml(error.message || 'Check your connection and try again.')}</p>
-          <button type="button" class="text-action" onclick="App.renderHomeDashboard()">Try again <span class="icon-mask icon-chevron-right" aria-hidden="true"></span></button>
-        </div>`;
+      if (keptExisting) {
+        UI.failAsyncUpdate(classesContainer, error.message || 'Classes could not be loaded. Check your connection and try again.', {
+          preserveExisting: true
+        });
+      } else {
+        classesContainer.innerHTML = `
+          <div class="empty-state empty-state-error">
+            <strong>Classes could not be loaded</strong>
+            <p>${Classes.escapeHtml(error.message || 'Check your connection and try again.')}</p>
+            <button type="button" class="text-action" onclick="App.renderHomeDashboard()">Try again <span class="icon-mask icon-chevron-right" aria-hidden="true"></span></button>
+          </div>`;
+        UI.finishAsyncUpdate(classesContainer);
+      }
     }
   },
 
