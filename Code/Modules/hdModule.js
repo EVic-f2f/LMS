@@ -3,6 +3,10 @@
  */
 
 const HD = {
+  activeSection: "hd-users",
+  sidebarCollapsed: false,
+  drawerOpen: false,
+
   async render() {
     const container = document.getElementById('hd-content');
     if (!container) return;
@@ -52,7 +56,7 @@ const HD = {
           <td>${this.escapeHtml(this.formatLastSignedIn(user.lastSignedIn))}</td>
           <td><span class="hd-presence ${online ? 'is-online' : ''}"><i></i>${online ? 'Recently active' : 'Not recently active'}</span></td>
           <td>
-            <button class="hd-delete-button" data-email="${email}" ${user.email === currentUser.email || !globalAdmin ? 'disabled' : ''}>Remove</button>
+            <button class="hd-delete-button app-icon-button" data-email="${email}" aria-label="Remove ${this.escapeHtml(user.name || user.email)}" title="Remove account" ${user.email === currentUser.email || !globalAdmin ? 'disabled' : ''}>${UI.actionIcon("trash")}</button>
           </td>
         </tr>
       `;
@@ -68,24 +72,46 @@ const HD = {
           </div>
           <span class="hd-access-badge">${this.escapeHtml(currentUser.status)}</span>
         </section>
+        <button type="button" class="class-workspace-mobile-toggle hd-mobile-toggle" aria-expanded="${this.drawerOpen}" aria-controls="hd-context-sidebar" onclick="HD.toggleDrawer()">
+          <span class="icon-mask icon-admin" aria-hidden="true"></span>Administration sections
+        </button>
+        <div class="class-workspace-sidebar-backdrop hd-sidebar-backdrop${this.drawerOpen ? " is-open" : ""}" aria-hidden="true" onclick="HD.setDrawerOpen(false)"></div>
         <section class="hd-overview-grid" aria-label="Account overview">
           <article class="hd-overview-card"><span class="hd-overview-label">PEOPLE IN VIEW</span><strong>${users.length}</strong><small>Accounts available to you</small></article>
           <article class="hd-overview-card"><span class="hd-overview-label">STUDENTS</span><strong>${students}</strong><small>Student accounts</small></article>
           <article class="hd-overview-card"><span class="hd-overview-label">TEACHERS</span><strong>${teachers}</strong><small>Teacher accounts</small></article>
           <article class="hd-overview-card"><span class="hd-overview-label">RECENTLY ACTIVE</span><strong>${onlineUsers}</strong><small>Signed in within 10 minutes</small></article>
         </section>
-        <section class="hd-directory-card">
-          <div class="hd-section-tabs" role="tablist" aria-label="Administration sections">
-            <button type="button" class="hd-section-tab active" data-section="hd-users" role="tab" aria-selected="true">Live Accounts <span>${users.length}</span></button>
-            <button type="button" class="hd-section-tab" data-section="hd-unverified" role="tab" aria-selected="false">Unverified Accounts <span id="hd-unverified-count">—</span></button>
-            <button type="button" class="hd-section-tab" data-section="hd-join-requests" role="tab" aria-selected="false">Join requests <span id="hd-request-count">—</span></button>
-          </div>
-          <div id="hd-users" class="hd-section-panel">
+        <div class="hd-workspace">
+          <aside class="class-workspace-sidebar hd-context-sidebar${this.sidebarCollapsed ? " is-collapsed" : ""}${this.drawerOpen ? " is-open" : ""}" id="hd-context-sidebar" aria-label="Administration sections">
+            <div class="class-workspace-sidebar-header">
+              <div class="class-workspace-sidebar-title">
+                <div class="section-eyebrow">SCHOOL WORKSPACE</div>
+                <h2>Administration sections</h2>
+              </div>
+              <button type="button" class="class-workspace-sidebar-toggle hd-sidebar-toggle" aria-label="${this.sidebarCollapsed ? "Expand" : "Collapse"} administration sections" title="${this.sidebarCollapsed ? "Expand" : "Collapse"} administration sections" aria-expanded="${!this.sidebarCollapsed}" aria-controls="hd-context-sidebar" onclick="HD.toggleSidebar()">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+              </button>
+            </div>
+            <nav class="class-workspace-nav hd-section-tabs" aria-label="Administration sections">
+              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-users" ? " active" : ""}" data-section="hd-users" data-short="L" aria-label="Live Accounts" title="Live Accounts"${this.activeSection === "hd-users" ? ' aria-current="page"' : ""}>
+                <span class="class-workspace-nav-label">Live Accounts</span><span>${users.length}</span>
+              </button>
+              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-unverified" ? " active" : ""}" data-section="hd-unverified" data-short="U" aria-label="Unverified Accounts" title="Unverified Accounts"${this.activeSection === "hd-unverified" ? ' aria-current="page"' : ""}>
+                <span class="class-workspace-nav-label">Unverified Accounts</span><span id="hd-unverified-count">—</span>
+              </button>
+              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-join-requests" ? " active" : ""}" data-section="hd-join-requests" data-short="J" aria-label="Join requests" title="Join requests"${this.activeSection === "hd-join-requests" ? ' aria-current="page"' : ""}>
+                <span class="class-workspace-nav-label">Join requests</span><span id="hd-request-count">—</span>
+              </button>
+            </nav>
+          </aside>
+          <section class="hd-directory-card">
+          <div id="hd-users" class="hd-section-panel"${this.activeSection === "hd-users" ? "" : " hidden"}>
             <div class="hd-directory-heading">
               <div><h3>People</h3><p>Accounts associated with your school workspace.</p></div>
               <div class="hd-directory-filters">
                 <label class="hd-search"><span class="sr-only">Search users</span><input id="hd-user-search" type="search" placeholder="Search name or email"></label>
-                <label><span class="sr-only">Filter by role</span><select id="hd-role-filter"><option value="">All roles</option>${[...new Set(users.map((user) => user.status).filter(Boolean))].sort().map((status) => `<option value="${this.escapeHtml(status)}">${this.escapeHtml(status)}</option>`).join('')}</select></label>
+                <label class="hd-filter"><span class="sr-only">Filter by role</span><select id="hd-role-filter"><option value="">All roles</option>${[...new Set(users.map((user) => user.status).filter(Boolean))].sort().map((status) => `<option value="${this.escapeHtml(status)}">${this.escapeHtml(status)}</option>`).join('')}</select></label>
               </div>
             </div>
             <div class="hd-table-wrap">
@@ -96,40 +122,96 @@ const HD = {
             </div>
             <p class="hd-directory-note">${globalAdmin ? "You can update roles and remove accounts." : "You can view accounts in your school. Contact a global administrator to change account roles."}</p>
           </div>
-          <div id="hd-unverified" class="hd-section-panel" style="display:none;">
+          <div id="hd-unverified" class="hd-section-panel"${this.activeSection === "hd-unverified" ? "" : " hidden"}>
             <div class="hd-directory-heading"><div><h3>Unverified Accounts</h3><p>Imported students and teachers who have not claimed their school invitations.</p></div></div>
             <p class="hd-loading-state">Loading unverified accounts…</p>
           </div>
-          <div id="hd-join-requests" class="hd-section-panel" style="display:none;">
+          <div id="hd-join-requests" class="hd-section-panel"${this.activeSection === "hd-join-requests" ? "" : " hidden"}>
             <div class="hd-directory-heading"><div><h3>Join requests</h3><p>Review requests from people asking to join your school.</p></div></div>
             <p class="hd-loading-state">Loading requests…</p>
           </div>
-        </section>
+          </section>
+        </div>
       </div>
     `;
   },
 
+  setActiveSection(sectionId) {
+    const container = document.getElementById("hd-content");
+    const selectedPanel = container?.querySelector(`#${sectionId}`);
+    const selectedButton = container?.querySelector(`.hd-section-tab[data-section="${sectionId}"]`);
+    if (!selectedPanel || !selectedButton) {
+      throw new RangeError(`Administration section is unavailable: ${sectionId}`);
+    }
+
+    this.activeSection = sectionId;
+    container.querySelectorAll(".hd-section-panel").forEach((panel) => {
+      panel.hidden = panel !== selectedPanel;
+    });
+    container.querySelectorAll(".hd-section-tab").forEach((button) => {
+      const active = button === selectedButton;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    if (window.matchMedia("(max-width: 820px)").matches) this.setDrawerOpen(false);
+  },
+
+  toggleSidebar() {
+    const sidebar = document.getElementById("hd-context-sidebar");
+    const toggle = sidebar?.querySelector(".hd-sidebar-toggle");
+    if (!sidebar || !toggle) return;
+    if (window.matchMedia("(max-width: 820px)").matches) {
+      this.setDrawerOpen(false);
+      return;
+    }
+
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+    sidebar.classList.toggle("is-collapsed", this.sidebarCollapsed);
+    document.body.classList.toggle("hd-context-sidebar-collapsed", this.sidebarCollapsed);
+    const label = `${this.sidebarCollapsed ? "Expand" : "Collapse"} administration sections`;
+    toggle.setAttribute("aria-expanded", String(!this.sidebarCollapsed));
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  },
+
+  toggleDrawer() {
+    this.setDrawerOpen(!this.drawerOpen);
+  },
+
+  setDrawerOpen(open) {
+    this.drawerOpen = Boolean(open);
+    const sidebar = document.getElementById("hd-context-sidebar");
+    const backdrop = document.querySelector(".hd-sidebar-backdrop");
+    const trigger = document.querySelector(".hd-mobile-toggle");
+    const sidebarToggle = sidebar?.querySelector(".hd-sidebar-toggle");
+    sidebar?.classList.toggle("is-open", this.drawerOpen);
+    backdrop?.classList.toggle("is-open", this.drawerOpen);
+    trigger?.setAttribute("aria-expanded", String(this.drawerOpen));
+    if (sidebarToggle && window.matchMedia("(max-width: 820px)").matches) {
+      const label = `${this.drawerOpen ? "Close" : "Open"} administration sections`;
+      sidebarToggle.setAttribute("aria-expanded", String(this.drawerOpen));
+      sidebarToggle.setAttribute("aria-label", label);
+      sidebarToggle.title = label;
+    }
+    document.body.classList.toggle("hd-context-sidebar-drawer-open", this.drawerOpen);
+  },
+
   attachActions(users, currentUser) {
-    document.querySelectorAll('.hd-section-tab').forEach((tab) => {
+    const container = document.getElementById('hd-content');
+    container?.querySelectorAll('.hd-section-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.hd-section-tab').forEach((item) => item.classList.remove('active'));
-        document.querySelectorAll('.hd-section-panel').forEach((panel) => { panel.style.display = 'none'; });
-        tab.classList.add('active');
-        tab.setAttribute('aria-selected', 'true');
-        document.querySelectorAll('.hd-section-tab').forEach((item) => {
-          if (item !== tab) item.setAttribute('aria-selected', 'false');
-        });
-        document.getElementById(tab.dataset.section).style.display = 'block';
+        this.setActiveSection(tab.dataset.section);
       });
     });
 
-    const search = document.getElementById('hd-user-search');
-    const roleFilter = document.getElementById('hd-role-filter');
+    const search = container?.querySelector('#hd-user-search');
+    const roleFilter = container?.querySelector('#hd-role-filter');
     const filterUsers = () => this.filterUsers(search?.value || '', roleFilter?.value || '');
     search?.addEventListener('input', filterUsers);
     roleFilter?.addEventListener('change', filterUsers);
 
-    const selects = document.querySelectorAll('.hd-role-select');
+    const selects = container?.querySelectorAll('.hd-role-select') || [];
     selects.forEach(select => {
       select.addEventListener('change', async (event) => {
         const email = event.target.dataset.email;
@@ -138,7 +220,7 @@ const HD = {
       });
     });
 
-    const buttons = document.querySelectorAll('.hd-delete-button');
+    const buttons = container?.querySelectorAll('.hd-delete-button') || [];
     buttons.forEach(button => {
       button.addEventListener('click', async (event) => {
         const email = event.target.dataset.email;
@@ -188,7 +270,7 @@ const HD = {
         <div class="hd-directory-heading">
           <div><h3>Unverified Accounts</h3><p>Imported students and teachers awaiting claim-code verification.</p></div>
           <label class="hd-search"><span class="sr-only">Search unverified accounts</span><input id="hd-unverified-search" type="search" placeholder="Search name or email"></label>
-          <button type="button" class="app-secondary-button" data-export-unverified>Download CSV</button>
+          <button type="button" class="app-secondary-button" data-export-unverified>${UI.actionIcon("download")}Download CSV</button>
         </div>
         <div class="hd-table-wrap">
           <table class="hd-users-table">

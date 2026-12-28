@@ -78,7 +78,7 @@ const SchoolUpdates = {
       </div>
       <div class="school-update-form-actions">
         <p class="school-update-status" role="status" aria-live="polite"></p>
-        <button class="app-primary-button" type="submit">Publish update</button>
+        <button class="app-primary-button" type="submit">${UI.actionIcon("publish")}Publish update</button>
         <button class="app-secondary-button" type="button" data-cancel-edit hidden>Cancel edit</button>
       </div>
     `;

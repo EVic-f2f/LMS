@@ -7,6 +7,29 @@ const UI = {
   selectedColumn: -1,
   currentTab: "Home",
 
+  actionIcon(name) {
+    const sources = {
+      back: "back-svgrepo-com.svg",
+      chevronDown: "chevron-down-svgrepo-com.svg",
+      close: "close-svgrepo-com.svg",
+      download: "download-svgrepo-com.svg",
+      drag: "drag-handle-svgrepo-com.svg",
+      edit: "edit-svgrepo-com.svg",
+      filter: "filter-svgrepo-com.svg",
+      pdf: "file-pdf-1754-svgrepo-com.svg",
+      plus: "plus-svgrepo-com.svg",
+      publish: "publish-document-svgrepo-com.svg",
+      refresh: "refresh-svgrepo-com.svg",
+      save: "save-svgrepo-com.svg",
+      search: "search-svgrepo-com.svg",
+      trash: "trash-svgrepo-com.svg",
+      upload: "upload-svgrepo-com.svg"
+    };
+    const source = sources[name];
+    if (!source) throw new Error(`Unknown action icon: ${name}`);
+    return `<img class="app-action-icon" src="/Storage/Image_assets/${source}" alt="" aria-hidden="true">`;
+  },
+
   openTab(evt, tabName) {
     const normalizedTabName = tabName === "Student" ? "Classes" : tabName;
 
@@ -20,6 +43,19 @@ const UI = {
       return;
     }
 
+    const showClassSidebar = normalizedTabName === "ClassDetail";
+    const showSettingsSidebar = normalizedTabName === "Settings";
+    const showAdministrationSidebar = normalizedTabName === "HD";
+    document.body.classList.toggle("class-detail-sidebar-open", showClassSidebar);
+    document.body.classList.toggle("class-detail-sidebar-collapsed", showClassSidebar && typeof Classes !== "undefined" && Classes.classWorkspaceSidebarCollapsed);
+    document.body.classList.toggle("settings-context-sidebar-open", showSettingsSidebar);
+    document.body.classList.toggle("settings-context-sidebar-collapsed", showSettingsSidebar && typeof Settings !== "undefined" && Settings.settingsSidebarCollapsed);
+    document.body.classList.toggle("hd-context-sidebar-open", showAdministrationSidebar);
+    document.body.classList.toggle("hd-context-sidebar-collapsed", showAdministrationSidebar && typeof HD !== "undefined" && HD.sidebarCollapsed);
+    document.body.classList.remove("class-context-sidebar-drawer-open", "settings-context-sidebar-drawer-open", "hd-context-sidebar-drawer-open");
+    if (typeof Classes !== "undefined") Classes.classWorkspaceDrawerOpen = false;
+    if (typeof Settings !== "undefined") Settings.settingsDrawerOpen = false;
+    if (typeof HD !== "undefined") HD.drawerOpen = false;
     this.currentTab = normalizedTabName;
 
     const tabcontent = document.querySelectorAll(".tabcontent");

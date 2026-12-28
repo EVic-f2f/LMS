@@ -10,6 +10,9 @@ const Settings = {
   config: {},
   activeTab: "edit",
   activeImportSection: "students",
+  settingsSidebarCollapsed: false,
+  settingsDrawerOpen: false,
+  settingsExpandedSection: null,
   timetableYearId: "",
   timetableView: "grid",
   staleTimetableWarningId: "",
@@ -87,6 +90,11 @@ const Settings = {
       || userStatus === "admin";
     if (!canManageTimetable && this.activeTab === "timetable") this.activeTab = "edit";
     if (!canManageTimetable && this.activeTab === "staff") this.activeTab = "edit";
+    if (this.settingsExpandedSection === null) {
+      this.settingsExpandedSection = ["academic", "imports"].includes(this.activeTab) ? this.activeTab : "";
+    }
+    const academicExpanded = this.settingsExpandedSection === "academic";
+    const importsExpanded = this.settingsExpandedSection === "imports";
     const previewColors = ["primary", "secondary", "accent", "background"].map((key) => {
       const color = this.isColorValue(theme[key]) ? this.normalizeColor(theme[key]) : "#d8d8d8";
       return `<span class="settings-preview-swatch" style="--swatch-color:${this.escapeHtml(color)}" title="${key}"></span>`;
@@ -94,6 +102,10 @@ const Settings = {
 
     container.innerHTML = `
       <div class="settings-page">
+        <button type="button" class="class-workspace-mobile-toggle settings-mobile-toggle" aria-expanded="${this.settingsDrawerOpen}" aria-controls="settings-context-sidebar" onclick="Settings.toggleSettingsDrawer()">
+          <span class="icon-mask icon-settings" aria-hidden="true"></span>Settings sections
+        </button>
+        <div class="class-workspace-sidebar-backdrop settings-sidebar-backdrop${this.settingsDrawerOpen ? " is-open" : ""}" aria-hidden="true" onclick="Settings.setSettingsDrawerOpen(false)"></div>
         <section class="settings-overview-card">
           <div class="settings-overview-copy">
             <div class="section-eyebrow">WORKSPACE CONFIGURATION</div>
@@ -109,43 +121,62 @@ const Settings = {
           <div><div class="section-eyebrow">PREFERENCES</div><h2>School settings</h2></div>
           <p>Manage your school's identity, academic structure, timetable, student CSV imports, grade weights, and API connection. <a class="docs-inline-link" href="/Docs/doc.html#school-settings" target="_blank" rel="noopener" aria-label="Read settings documentation" title="Read settings documentation"><span class="icon-mask icon-info" aria-hidden="true"></span></a></p>
         </div>
-        <nav class="settings-tabs" aria-label="Settings sections">
-          <div class="settings-nav-group">
-            <span class="settings-nav-label">School</span>
-            <button type="button" class="settings-tab ${this.activeTab === "edit" ? "active" : ""}" data-settings-tab="edit">Edit School</button>
-            ${canManageTimetable ? `<button type="button" class="settings-tab ${this.activeTab === "staff" ? "active" : ""}" data-settings-tab="staff">Staff</button>` : ""}
-          </div>
-          <div class="settings-nav-group">
-            <span class="settings-nav-label">Academics</span>
-            <button type="button" class="settings-tab ${this.activeTab === "academic" ? "active" : ""}" data-settings-tab="academic">Academic structure</button>
-            <div class="settings-academic-picker" data-academic-picker hidden>
-              <button type="button" data-academic-section="academic-years">Academic Years</button>
-              <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
-              <button type="button" data-academic-section="levels">Levels &amp; Streams</button>
-              <button type="button" data-academic-section="subjects">Subject Catalog</button>
-              <button type="button" data-academic-section="rules">Subject Rules</button>
-              <button type="button" data-academic-section="grade-fields">Grade Fields</button>
-              <button type="button" data-academic-section="settings">Academic Settings</button>
+        <aside class="class-workspace-sidebar settings-context-sidebar${this.settingsSidebarCollapsed ? " is-collapsed" : ""}${this.settingsDrawerOpen ? " is-open" : ""}" id="settings-context-sidebar" aria-label="Settings sections">
+          <div class="class-workspace-sidebar-header">
+            <div class="class-workspace-sidebar-title">
+              <div class="section-eyebrow">WORKSPACE CONFIGURATION</div>
+              <h2>Settings sections</h2>
             </div>
-            ${canManageTimetable ? `<button type="button" class="settings-tab ${this.activeTab === "timetable" ? "active" : ""}" data-settings-tab="timetable">Timetable</button>` : ""}
+            <button type="button" class="class-workspace-sidebar-toggle settings-sidebar-toggle" aria-label="${this.settingsSidebarCollapsed ? "Expand" : "Collapse"} settings sections" title="${this.settingsSidebarCollapsed ? "Expand" : "Collapse"} settings sections" aria-expanded="${!this.settingsSidebarCollapsed}" aria-controls="settings-context-sidebar" onclick="Settings.toggleSettingsSidebar()">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
           </div>
-          <div class="settings-nav-group">
-            <span class="settings-nav-label">Data &amp; grading</span>
-            <button type="button" class="settings-tab ${this.activeTab === "imports" ? "active" : ""}" data-settings-tab="imports">CSV imports</button>
-            <div class="settings-csv-import-picker" data-csv-import-picker hidden>
-              <button type="button" data-csv-import-section="students" class="${this.activeImportSection === "students" ? "active" : ""}">Student imports</button>
-              <button type="button" disabled><span>Subject import</span><small>Coming soon</small></button>
-              <button type="button" disabled><span>Class import</span><small>Coming soon</small></button>
-              <button type="button" data-csv-import-section="teachers" class="${this.activeImportSection === "teachers" ? "active" : ""}">Teacher imports</button>
-              <button type="button" disabled><span>Staff import</span><small>Coming soon</small></button>
+          <nav class="class-workspace-nav settings-tabs" aria-label="Settings sections">
+            <div class="settings-nav-group">
+              <span class="settings-nav-label">School</span>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "edit" ? " active" : ""}" data-settings-tab="edit" data-short="E" aria-label="Edit School" title="Edit School"${this.activeTab === "edit" ? ' aria-current="page"' : ""}><span class="class-workspace-nav-label">Edit School</span></button>
+              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "staff" ? " active" : ""}" data-settings-tab="staff" data-short="S" aria-label="Staff" title="Staff"><span class="class-workspace-nav-label">Staff</span></button>` : ""}
             </div>
-            <button type="button" class="settings-tab ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-tab="gradeweights">Grade weights</button>
-          </div>
-          <div class="settings-nav-group">
-            <span class="settings-nav-label">Integrations</span>
-            <button type="button" class="settings-tab ${this.activeTab === "apis" ? "active" : ""}" data-settings-tab="apis">API connection</button>
-          </div>
-        </nav>
+            <div class="settings-nav-group">
+              <span class="settings-nav-label">Academics</span>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button settings-disclosure-tab${this.activeTab === "academic" ? " active" : ""}" data-settings-tab="academic" data-settings-disclosure="academic" data-short="A" aria-label="Academic structure" title="Academic structure" aria-expanded="${academicExpanded}" aria-controls="settings-academic-subnav">
+                <svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="class-workspace-nav-label">Academic structure</span>
+              </button>
+              <div class="settings-section-subnav${academicExpanded ? " is-open" : ""}" id="settings-academic-subnav" aria-hidden="${!academicExpanded}"${academicExpanded ? "" : " hidden"}>
+                <div class="settings-section-subnav-inner"><div class="settings-academic-picker">
+                  <button type="button" data-academic-section="academic-years">Academic Years</button>
+                  <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
+                  <button type="button" data-academic-section="levels">Levels &amp; Streams</button>
+                  <button type="button" data-academic-section="subjects">Subject Catalog</button>
+                  <button type="button" data-academic-section="rules">Subject Rules</button>
+                  <button type="button" data-academic-section="grade-fields">Grade Fields</button>
+                  <button type="button" data-academic-section="settings">Academic Settings</button>
+                </div></div>
+              </div>
+              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "timetable" ? " active" : ""}" data-settings-tab="timetable" data-short="T" aria-label="Timetable" title="Timetable"><span class="class-workspace-nav-label">Timetable</span></button>` : ""}
+            </div>
+            <div class="settings-nav-group">
+              <span class="settings-nav-label">Data &amp; grading</span>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button settings-disclosure-tab${this.activeTab === "imports" ? " active" : ""}" data-settings-tab="imports" data-settings-disclosure="imports" data-short="C" aria-label="CSV imports" title="CSV imports" aria-expanded="${importsExpanded}" aria-controls="settings-imports-subnav">
+                <svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="class-workspace-nav-label">CSV imports</span>
+              </button>
+              <div class="settings-section-subnav${importsExpanded ? " is-open" : ""}" id="settings-imports-subnav" aria-hidden="${!importsExpanded}"${importsExpanded ? "" : " hidden"}>
+                <div class="settings-section-subnav-inner"><div class="settings-csv-import-picker">
+                  <button type="button" data-csv-import-section="students" class="${this.activeImportSection === "students" ? "active" : ""}"${this.activeImportSection === "students" ? ' aria-current="page"' : ""}>Student imports</button>
+                  <button type="button" disabled><span>Subject import</span><small>Coming soon</small></button>
+                  <button type="button" disabled><span>Class import</span><small>Coming soon</small></button>
+                  <button type="button" data-csv-import-section="teachers" class="${this.activeImportSection === "teachers" ? "active" : ""}"${this.activeImportSection === "teachers" ? ' aria-current="page"' : ""}>Teacher imports</button>
+                  <button type="button" disabled><span>Staff import</span><small>Coming soon</small></button>
+                </div></div>
+              </div>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "gradeweights" ? " active" : ""}" data-settings-tab="gradeweights" data-short="G" aria-label="Grade weights" title="Grade weights"><span class="class-workspace-nav-label">Grade weights</span></button>
+            </div>
+            <div class="settings-nav-group">
+              <span class="settings-nav-label">Integrations</span>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "apis" ? " active" : ""}" data-settings-tab="apis" data-short="I" aria-label="API connection" title="API connection"><span class="class-workspace-nav-label">API connection</span></button>
+            </div>
+          </nav>
+        </aside>
         <form id="settings-form" class="settings-form">
           <section class="settings-panel ${this.activeTab === "edit" ? "active" : ""}" data-settings-panel="edit">
             <div class="settings-panel-heading"><h3>Edit School</h3><p>Update school information and visual theme in one place.</p></div>
@@ -180,11 +211,11 @@ const Settings = {
             </div>
             <div class="grade-rules-heading">
               <div><h4>Weight rules</h4><p>Each rule contains assessment buckets that total 100%. The school default is the fallback rule.</p></div>
-              <button type="button" class="app-secondary-button" data-grade-rule-add>Add rule</button>
+              <button type="button" class="app-secondary-button" data-grade-rule-add>${UI.actionIcon("plus")}Add rule</button>
             </div>
             <div class="grade-rule-list" data-grade-rule-list></div>
             <p class="grade-weight-status" id="grade-weight-status" role="status"></p>
-            <button type="button" class="app-primary-button" id="save-grade-weights">Save grade weights</button>
+            <button type="button" class="app-primary-button" id="save-grade-weights">${UI.actionIcon("save")}Save grade weights</button>
           </section>
           <section class="settings-panel ${this.activeTab === "apis" ? "active" : ""}" data-settings-panel="apis">
             <div class="settings-panel-heading"><h3>API connection</h3><p>Configure the endpoint used by connected school services.</p></div>
@@ -193,8 +224,8 @@ const Settings = {
           <div class="settings-actions">
             <div id="settings-save-status" class="settings-save-status" role="status" aria-live="polite"></div>
             <div class="settings-action-buttons">
-              <button type="button" class="settings-save app-primary-button" id="settings-save">Save changes</button>
-              <button type="button" class="settings-reload app-secondary-button" id="settings-reload">Reload</button>
+              <button type="button" class="settings-save app-primary-button" id="settings-save">${UI.actionIcon("save")}Save changes</button>
+              <button type="button" class="settings-reload app-secondary-button" id="settings-reload">${UI.actionIcon("refresh")}Reload</button>
             </div>
           </div>
         </form>
@@ -202,29 +233,22 @@ const Settings = {
 
     container.querySelectorAll(".settings-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
-        container.querySelectorAll(".settings-tab").forEach((item) => item.classList.remove("active"));
-        container.querySelectorAll(".settings-panel").forEach((panel) => panel.classList.remove("active"));
-        tab.classList.add("active");
-          this.activeTab = tab.dataset.settingsTab;
-          container.querySelector(`[data-settings-panel="${tab.dataset.settingsTab}"]`)?.classList.add("active");
-          const academicPicker = container.querySelector("[data-academic-picker]");
-          if (academicPicker) academicPicker.hidden = tab.dataset.settingsTab !== "academic";
-          const csvImportPicker = container.querySelector("[data-csv-import-picker]");
-          if (csvImportPicker) csvImportPicker.hidden = tab.dataset.settingsTab !== "imports";
-          const actions = container.querySelector(".settings-actions");
-          if (actions) actions.hidden = ["timetable", "staff"].includes(tab.dataset.settingsTab);
-          if (tab.dataset.settingsTab === "timetable") {
-            this.loadTimetable(container.querySelector("[data-timetable-content]"));
-          }
-          if (tab.dataset.settingsTab === "staff") {
-            this.loadStaff(container.querySelector("[data-staff-content]"));
-          }
+        if (tab.dataset.settingsDisclosure) {
+          this.toggleSettingsSection(tab.dataset.settingsDisclosure);
+          return;
+        }
+        this.activateSettingsTab(tab.dataset.settingsTab);
       });
     });
     container.querySelectorAll("[data-academic-section]").forEach((button) => {
       button.addEventListener("click", () => {
-        container.querySelectorAll("[data-academic-section]").forEach((item) => item.classList.remove("active"));
+        container.querySelectorAll("[data-academic-section]").forEach((item) => {
+          item.classList.remove("active");
+          item.removeAttribute("aria-current");
+        });
         button.classList.add("active");
+        button.setAttribute("aria-current", "page");
+        this.activateSettingsTab("academic");
         if (typeof AcademicStructure !== "undefined") {
           AcademicStructure.activeTab = button.dataset.academicSection;
           const academicContent = container.querySelector("#academic-structure-content");
@@ -235,8 +259,13 @@ const Settings = {
     container.querySelectorAll("[data-csv-import-section]").forEach((button) => {
       button.addEventListener("click", () => {
         this.activeImportSection = button.dataset.csvImportSection;
-        container.querySelectorAll("[data-csv-import-section]").forEach((item) => item.classList.remove("active"));
+        container.querySelectorAll("[data-csv-import-section]").forEach((item) => {
+          item.classList.remove("active");
+          item.removeAttribute("aria-current");
+        });
         button.classList.add("active");
+        button.setAttribute("aria-current", "page");
+        this.activateSettingsTab("imports");
         this.renderImportPanel(container);
       });
     });
@@ -261,10 +290,7 @@ const Settings = {
     if (academicContent && typeof AcademicStructure !== "undefined") {
       AcademicStructure.load(academicContent);
     }
-    const academicPicker = container.querySelector("[data-academic-picker]");
-    if (academicPicker) academicPicker.hidden = this.activeTab !== "academic";
-    const csvImportPicker = container.querySelector("[data-csv-import-picker]");
-    if (csvImportPicker) csvImportPicker.hidden = this.activeTab !== "imports";
+    this.applySettingsDisclosureState();
     const settingsActions = container.querySelector(".settings-actions");
     if (settingsActions) settingsActions.hidden = ["timetable", "staff"].includes(this.activeTab);
     if (this.activeTab === "timetable") {
@@ -277,10 +303,131 @@ const Settings = {
       `[data-academic-section="${typeof AcademicStructure !== "undefined" ? AcademicStructure.activeTab : "academic-years"}"]`
     );
     if (activeAcademicSection) {
-      container.querySelectorAll("[data-academic-section]").forEach((item) => item.classList.remove("active"));
+      container.querySelectorAll("[data-academic-section]").forEach((item) => {
+        item.classList.remove("active");
+        item.removeAttribute("aria-current");
+      });
       activeAcademicSection.classList.add("active");
+      activeAcademicSection.setAttribute("aria-current", "page");
     }
     this.renderImportPanel(container);
+  },
+
+  activateSettingsTab(tabName, closeDrawer = true) {
+    const container = document.getElementById("settings-content");
+    if (!container) return;
+
+    this.activeTab = tabName;
+    container.querySelectorAll(".settings-tab").forEach((item) => {
+      const active = item.dataset.settingsTab === tabName;
+      item.classList.toggle("active", active);
+      if (active) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+    container.querySelectorAll(".settings-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.settingsPanel === tabName);
+    });
+
+    if (!["academic", "imports"].includes(tabName)) {
+      this.settingsExpandedSection = "";
+    } else {
+      this.settingsExpandedSection = tabName;
+    }
+    this.applySettingsDisclosureState();
+
+    const actions = container.querySelector(".settings-actions");
+    if (actions) actions.hidden = ["timetable", "staff"].includes(tabName);
+    if (tabName === "timetable") this.loadTimetable(container.querySelector("[data-timetable-content]"));
+    if (tabName === "staff") this.loadStaff(container.querySelector("[data-staff-content]"));
+    if (closeDrawer && window.matchMedia("(max-width: 820px)").matches) {
+      this.setSettingsDrawerOpen(false);
+    }
+  },
+
+  toggleSettingsSection(section) {
+    const isCurrentSection = this.activeTab === section;
+    const isExpanded = this.settingsExpandedSection === section;
+    if (!isCurrentSection) {
+      this.activateSettingsTab(section, false);
+      return;
+    }
+    this.setSettingsSectionExpanded(section, !isExpanded);
+  },
+
+  setSettingsSectionExpanded(section, expanded) {
+    const container = document.getElementById("settings-content");
+    if (!container) return;
+    this.settingsExpandedSection = expanded ? section : "";
+    this.applySettingsDisclosureState();
+  },
+
+  applySettingsDisclosureState() {
+    const container = document.getElementById("settings-content");
+    if (!container) return;
+    ["academic", "imports"].forEach((section) => {
+      const expanded = this.settingsExpandedSection === section;
+      const toggle = container.querySelector(`[data-settings-disclosure="${section}"]`);
+      const subnav = container.querySelector(`#settings-${section === "academic" ? "academic" : "imports"}-subnav`);
+      if (!toggle || !subnav) return;
+
+      toggle.setAttribute("aria-expanded", String(expanded));
+      if (expanded) {
+        subnav.hidden = false;
+        subnav.inert = false;
+        subnav.setAttribute("aria-hidden", "false");
+        requestAnimationFrame(() => {
+          if (toggle.getAttribute("aria-expanded") === "true") subnav.classList.add("is-open");
+        });
+        return;
+      }
+
+      subnav.classList.remove("is-open");
+      subnav.inert = true;
+      subnav.setAttribute("aria-hidden", "true");
+      setTimeout(() => {
+        if (toggle.getAttribute("aria-expanded") === "false") subnav.hidden = true;
+      }, 260);
+    });
+  },
+
+  toggleSettingsSidebar() {
+    const sidebar = document.getElementById("settings-context-sidebar");
+    const toggle = sidebar?.querySelector(".settings-sidebar-toggle");
+    if (!sidebar || !toggle) return;
+    if (window.matchMedia("(max-width: 820px)").matches) {
+      this.setSettingsDrawerOpen(false);
+      return;
+    }
+
+    this.settingsSidebarCollapsed = !this.settingsSidebarCollapsed;
+    sidebar.classList.toggle("is-collapsed", this.settingsSidebarCollapsed);
+    document.body.classList.toggle("settings-context-sidebar-collapsed", this.settingsSidebarCollapsed);
+    const label = `${this.settingsSidebarCollapsed ? "Expand" : "Collapse"} settings sections`;
+    toggle.setAttribute("aria-expanded", String(!this.settingsSidebarCollapsed));
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  },
+
+  toggleSettingsDrawer() {
+    this.setSettingsDrawerOpen(!this.settingsDrawerOpen);
+  },
+
+  setSettingsDrawerOpen(open) {
+    this.settingsDrawerOpen = Boolean(open);
+    const sidebar = document.getElementById("settings-context-sidebar");
+    const backdrop = document.querySelector(".settings-sidebar-backdrop");
+    const trigger = document.querySelector(".settings-mobile-toggle");
+    const sidebarToggle = sidebar?.querySelector(".settings-sidebar-toggle");
+    sidebar?.classList.toggle("is-open", this.settingsDrawerOpen);
+    backdrop?.classList.toggle("is-open", this.settingsDrawerOpen);
+    trigger?.setAttribute("aria-expanded", String(this.settingsDrawerOpen));
+    if (sidebarToggle && window.matchMedia("(max-width: 820px)").matches) {
+      const label = `${this.settingsDrawerOpen ? "Close" : "Open"} settings sections`;
+      sidebarToggle.setAttribute("aria-expanded", String(this.settingsDrawerOpen));
+      sidebarToggle.setAttribute("aria-label", label);
+      sidebarToggle.title = label;
+    }
+    document.body.classList.toggle("settings-context-sidebar-drawer-open", this.settingsDrawerOpen);
   },
 
   renderImportPanel(container) {
@@ -404,7 +551,7 @@ const Settings = {
             </div>
             <div class="staff-assignment-actions">
               <p data-staff-status role="status" aria-live="polite"></p>
-              <button type="button" class="app-primary-button" data-staff-save>Save teacher assignments</button>
+              <button type="button" class="app-primary-button" data-staff-save>${UI.actionIcon("save")}Save teacher assignments</button>
             </div>
             <section class="staff-timetable-section">
               <h5>Timetable</h5>
@@ -471,7 +618,7 @@ const Settings = {
       <label class="settings-field"><span>Block name</span><input class="settings-input" data-block-label maxlength="80" value="${this.escapeHtml(block.label || (type === "activity" ? "Devotion" : "Break"))}" placeholder="${type === "activity" ? "e.g. Devotion" : "e.g. Lunch"}"></label>
       <label class="settings-field"><span>Starts at</span><input class="settings-input" data-block-start type="time" value="${this.escapeHtml(this.formatTimetableTime(block.starts_at))}"></label>
       <label class="settings-field"><span>Duration (periods)</span><input class="settings-input" data-block-period-count type="number" min="1" max="40" step="1" value="${this.escapeHtml(block.period_count || 1)}"></label>
-      <button type="button" class="timetable-remove-block" data-remove-timetable-block aria-label="Remove ${type}">Remove</button>
+      <button type="button" class="timetable-remove-block app-icon-button" data-remove-timetable-block aria-label="Remove ${type}" title="Remove ${type}">${UI.actionIcon("trash")}</button>
     </div>`;
   },
 
@@ -782,12 +929,12 @@ const Settings = {
           <section class="timetable-block-editor">
             <h5>Breaks</h5>
             <div data-break-list>${breakRows.map((period) => this.timetableSpecialBlockRow(period, "break")).join("")}</div>
-            <button type="button" class="app-secondary-button" data-add-break>Add break</button>
+            <button type="button" class="app-secondary-button" data-add-break>${UI.actionIcon("plus")}Add break</button>
           </section>
           <section class="timetable-block-editor">
             <h5>School activities</h5>
             <div data-activity-list>${activityRows.map((period) => this.timetableSpecialBlockRow(period, "activity")).join("")}</div>
-            <button type="button" class="app-secondary-button" data-add-activity>Add activity</button>
+            <button type="button" class="app-secondary-button" data-add-activity>${UI.actionIcon("plus")}Add activity</button>
           </section>
         </div>
       </article>`;
@@ -887,17 +1034,17 @@ const Settings = {
               <label class="settings-field timetable-period-length"><span>Period length (minutes)</span><input class="settings-input" type="number" min="5" max="240" step="1" data-period-length value="${periodLengthMinutes}"></label>
               <div class="timetable-day-settings-list">${dayRows}</div>
             </details>
-            <button type="button" class="app-primary-button" data-timetable-save-days>Save school hours and periods</button>
+            <button type="button" class="app-primary-button" data-timetable-save-days>${UI.actionIcon("save")}Save school hours and periods</button>
           </section>
           <section class="timetable-editor-section">
             <h4>Weekly class requirements</h4>
             <p>The daily maximum applies on each day with lesson periods. For example, 6 periods per week with a maximum of 2 needs at least 3 lesson days. Set the weekly count to 0 to exclude a class.</p>
             <p>Assign one or more active teachers to each class from the Staff settings tab before generating a draft.</p>
             <div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-requirements-table"><thead><tr><th>Class / subject</th><th>Periods per week</th><th>Maximum per day</th></tr></thead><tbody>${requirementRows || '<tr><td colspan="3">Create classes before assigning timetable periods.</td></tr>'}</tbody></table></div>
-            <button type="button" class="app-secondary-button" data-timetable-save-requirements>Save requirements</button>
+            <button type="button" class="app-secondary-button" data-timetable-save-requirements>${UI.actionIcon("save")}Save requirements</button>
           </section>
           <section class="timetable-editor-section">
-            <div class="timetable-draft-heading"><div><h4>Weekly timetable</h4><p>Days are rows; periods are columns. Each class session is outlined across its consecutive periods.</p></div><div class="timetable-draft-actions"><button type="button" class="app-secondary-button" data-timetable-download-pdf>Download PDF</button><button type="button" class="app-secondary-button" data-timetable-generate>Generate draft</button>${isDraft && !staleDraft ? '<button type="button" class="app-primary-button" data-timetable-publish>Publish timetable</button>' : ""}</div></div>
+            <div class="timetable-draft-heading"><div><h4>Weekly timetable</h4><p>Days are rows; periods are columns. Each class session is outlined across its consecutive periods.</p></div><div class="timetable-draft-actions"><button type="button" class="app-secondary-button" data-timetable-download-pdf>${UI.actionIcon("pdf")}Download PDF</button><button type="button" class="app-secondary-button" data-timetable-generate>${UI.actionIcon("refresh")}Generate draft</button>${isDraft && !staleDraft ? `<button type="button" class="app-primary-button" data-timetable-publish>${UI.actionIcon("publish")}Publish timetable</button>` : ""}</div></div>
             <div class="timetable-view-toggle" role="group" aria-label="Timetable view"><button type="button" class="app-secondary-button ${this.timetableView === "grid" ? "active" : ""}" data-timetable-view-toggle="grid" aria-pressed="${this.timetableView === "grid"}">Weekly grid</button><button type="button" class="app-secondary-button ${this.timetableView === "table" ? "active" : ""}" data-timetable-view-toggle="table" aria-pressed="${this.timetableView === "table"}">Session list</button></div>
             <div data-timetable-view-panel="grid" ${this.timetableView === "grid" ? "" : "hidden"}>${scheduleGrid}</div>
             <div data-timetable-view-panel="table" ${this.timetableView === "table" ? "" : "hidden"}>${sessionRows ? `<div class="class-table-wrap timetable-table-wrap"><table class="class-grade-table timetable-entries-table"><thead><tr><th>Class</th><th>Teacher</th><th>Day</th><th>Time</th><th>Periods</th></tr></thead><tbody>${sessionRows}</tbody></table></div>` : '<p class="class-detail-empty">Save requirements and generate a draft to see class assignments here.</p>'}</div>
@@ -1234,21 +1381,21 @@ const Settings = {
           <label class="settings-field"><span>Rule name</span><input class="settings-input" data-rule-name maxlength="100" value="${this.escapeHtml(rule.name || "")}"></label>
           <label class="settings-field"><span>Applies to</span><select class="settings-input" data-rule-scope>${scopes.map(([value, label]) => `<option value="${value}" ${rule.scope === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
           <label class="grade-rule-default"><input type="checkbox" data-rule-default ${rule.isDefault ? "checked" : ""}><span>School default</span></label>
-          <button type="button" class="app-secondary-button" data-rule-remove aria-label="Remove ${this.escapeHtml(rule.name || `rule ${ruleIndex + 1}`)}">Remove rule</button>
+          <button type="button" class="app-secondary-button app-icon-button" data-rule-remove aria-label="Remove ${this.escapeHtml(rule.name || `rule ${ruleIndex + 1}`)}" title="Remove rule">${UI.actionIcon("trash")}</button>
         </div>
         <div class="grade-rule-targets">
           <label class="settings-field" data-scope-field="reporting_period"><span>Reporting period</span><select class="settings-input" data-rule-period>${optionMarkup(this.gradeRuleOptions.reportingPeriods, rule.reportingPeriodId, (row) => row.name || row.id)}</select></label>
           <label class="settings-field" data-scope-field="form"><span>Form</span><select class="settings-input" data-rule-level>${optionMarkup(this.gradeRuleOptions.levels, rule.levelId, (row) => row.name || row.id)}</select></label>
           <label class="settings-field" data-scope-field="subject"><span>Subject</span><select class="settings-input" data-rule-subject>${optionMarkup(this.gradeRuleOptions.subjects, rule.subjectId, (row) => [row.code, row.name].filter(Boolean).join(" - ") || row.id)}</select></label>
         </div>
-        <div class="grade-rule-bucket-heading"><strong>Assessment buckets</strong><button type="button" class="app-secondary-button" data-bucket-add>Add bucket</button></div>
+        <div class="grade-rule-bucket-heading"><strong>Assessment buckets</strong><button type="button" class="app-secondary-button" data-bucket-add>${UI.actionIcon("plus")}Add bucket</button></div>
         <div class="grade-rule-buckets">
           ${(Array.isArray(rule.buckets) ? rule.buckets : []).map((bucket) => `
             <div class="grade-rule-bucket" data-grade-rule-bucket>
               <label class="settings-field"><span>Bucket name</span><input class="settings-input" data-bucket-name maxlength="100" value="${this.escapeHtml(bucket.name || "")}"></label>
               <label class="settings-field"><span>Category</span><select class="settings-input" data-bucket-type>${["coursework", "exam", "custom"].map((type) => `<option value="${type}" ${bucket.type === type ? "selected" : ""}>${type === "coursework" ? "Coursework" : type === "exam" ? "Exam" : "Custom"}</option>`).join("")}</select></label>
               <label class="settings-field"><span>Weight (%)</span><input class="settings-input" type="number" min="0" max="100" step="0.01" data-bucket-weight value="${this.escapeHtml(bucket.weight ?? "")}"></label>
-              <button type="button" class="app-secondary-button" data-bucket-remove aria-label="Remove bucket">Remove</button>
+              <button type="button" class="app-secondary-button app-icon-button" data-bucket-remove aria-label="Remove bucket" title="Remove bucket">${UI.actionIcon("trash")}</button>
             </div>
           `).join("")}
         </div>

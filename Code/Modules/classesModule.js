@@ -4,6 +4,11 @@
 
 const Classes = {
   selectedClassId: null,
+  attendanceSelectedClassId: null,
+  selectedAttendanceView: null,
+  attendanceSidebarExpanded: false,
+  classWorkspaceSidebarCollapsed: false,
+  classWorkspaceDrawerOpen: false,
 
   escapeHtml(value) {
     return String(value || "").replace(/[&<>"'`=\/]/g, (char) => {
@@ -109,7 +114,7 @@ const Classes = {
         </div>
         ${enrolled
           ? `<button type="button" class="app-primary-button" onclick="Classes.openClassDetail('${this.escapeHtml(classInfo.id)}')">Open class</button>`
-          : `<button type="button" class="app-secondary-button" onclick="Classes.requestJoinClass('${this.escapeHtml(classInfo.id)}')" ${classInfo.hasPendingRequest ? 'disabled' : ''}>${classInfo.hasPendingRequest ? 'Request pending' : 'Request to join'}</button>`}
+          : `<button type="button" class="app-secondary-button" onclick="Classes.requestJoinClass('${this.escapeHtml(classInfo.id)}')" ${classInfo.hasPendingRequest ? 'disabled' : ''}>${classInfo.hasPendingRequest ? 'Request pending' : `${UI.actionIcon("plus")}Request to join`}</button>`}
       </article>
     `;
 
@@ -196,7 +201,7 @@ const Classes = {
             <h2>Your classes, ${this.escapeHtml(currentUser.name || 'teacher')}</h2>
             <p>Manage your classes, review enrollment requests, and share resources.</p>
           </div>
-          <button type="button" class="app-primary-button" onclick="Classes.createNewClass()">Create a class</button>
+          <button type="button" class="app-primary-button" onclick="Classes.createNewClass()">${UI.actionIcon("plus")}Create a class</button>
         </section>
         <div class="classes-summary">
           <article><span>YOUR CLASSES</span><strong>${classes.length}</strong><small>Classes you manage</small></article>
@@ -251,14 +256,24 @@ const Classes = {
     this.quizGradeFields = new Set(classInfo.quizGradeFields || []);
     const teacher = classInfo.teacher || { name: 'Unknown' };
     const enrolledStudents = classInfo.students || [];
+    const attendanceViews = classInfo.canManage
+      ? ["take", "timetable", "summary", "sessions"]
+      : ["summary", "sessions"];
+    const selectedClassKey = String(this.selectedClassId);
+    if (this.attendanceSelectedClassId !== selectedClassKey || !attendanceViews.includes(this.selectedAttendanceView)) {
+      this.attendanceSelectedClassId = selectedClassKey;
+      this.selectedAttendanceView = classInfo.canManage ? "take" : "summary";
+      this.attendanceSidebarExpanded = false;
+    }
 
     const header = `
       <section class="class-detail-hero">
         <div class="class-detail-heading">
-          <button type="button" class="app-secondary-button class-back-button" onclick="Classes.goBackToClasses()">Back to classes</button>
-          <div class="section-eyebrow">CLASS WORKSPACE</div>
-          <h2>${this.escapeHtml(classInfo.name)}</h2>
-          <p>${this.escapeHtml(classInfo.subject || 'Class')} <span aria-hidden="true">·</span> Taught by ${this.escapeHtml(teacher.name)}</p>
+          <button type="button" class="app-secondary-button class-back-button" onclick="Classes.goBackToClasses()">${UI.actionIcon("back")}Back to classes</button>
+          <div class="class-detail-title">
+            <h2>${this.escapeHtml(classInfo.name)}</h2>
+            <p>${this.escapeHtml(classInfo.subject || 'Class')} <span aria-hidden="true">·</span> Taught by ${this.escapeHtml(teacher.name)}</p>
+          </div>
         </div>
         <div class="class-detail-meta">
           <span><small>STUDENTS</small><strong>${enrolledStudents.length}</strong></span>
@@ -267,12 +282,60 @@ const Classes = {
       </section>
     `;
 
-    const tabBar = `
-      <div class="class-workspace-tabs" role="tablist" aria-label="Class workspace">
-        <button type="button" onclick="Classes.switchClassTab('grades')" class="class-tab-btn active" data-tab="grades" role="tab" aria-selected="true">Grades</button>
-        ${classInfo.canManage ? '<button type="button" onclick="Classes.switchClassTab(\'reports\')" class="class-tab-btn" data-tab="reports" role="tab" aria-selected="false">Reports</button>' : ''}
-        <button type="button" onclick="Classes.switchClassTab('attendance')" class="class-tab-btn" data-tab="attendance" role="tab" aria-selected="false">Attendance</button>
-        <button type="button" onclick="Classes.switchClassTab('classwork')" class="class-tab-btn" data-tab="classwork" role="tab" aria-selected="false">Files &amp; resources</button>
+    const renderClassSectionButton = (tab, label, shortLabel) => `
+      <button type="button" class="class-tab-btn class-workspace-nav-button${tab === "grades" ? " active" : ""}" data-tab="${tab}" data-short="${shortLabel}" aria-label="${label}" title="${label}"${tab === "grades" ? ' aria-current="page"' : ""} onclick="Classes.switchClassTab('${tab}')">
+        <span class="class-workspace-nav-label">${label}</span>
+      </button>
+    `;
+    const attendanceNavItems = attendanceViews.map((view) => {
+      const labels = {
+        take: "Take attendance",
+        timetable: "Timetable periods",
+        summary: "Student summary",
+        sessions: "Past sessions"
+      };
+      return `<button type="button" class="class-attendance-subtab${view === this.selectedAttendanceView ? " active" : ""}" data-attendance-view="${view}" aria-label="${labels[view]}" title="${labels[view]}"${view === this.selectedAttendanceView ? ' aria-current="page"' : ""} onclick="Classes.switchAttendanceView('${view}')">${labels[view]}</button>`;
+    }).join("");
+    const attendanceExpanded = Boolean(this.attendanceSidebarExpanded);
+    const sidebarCollapsed = this.classWorkspaceSidebarCollapsed;
+    const classWorkspaceSidebar = `
+      <aside class="class-workspace-sidebar${sidebarCollapsed ? " is-collapsed" : ""}${this.classWorkspaceDrawerOpen ? " is-open" : ""}" id="class-workspace-sidebar" aria-label="Class sections">
+        <div class="class-workspace-sidebar-header">
+          <div class="class-workspace-sidebar-title">
+            <div class="section-eyebrow">CLASS WORKSPACE</div>
+            <h2>Class sections</h2>
+          </div>
+          <button type="button" class="class-workspace-sidebar-toggle" aria-label="${sidebarCollapsed ? "Expand" : "Collapse"} class sections" title="${sidebarCollapsed ? "Expand" : "Collapse"} class sections" aria-expanded="${!sidebarCollapsed}" aria-controls="class-workspace-sidebar" onclick="Classes.toggleClassWorkspaceSidebar()">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </button>
+        </div>
+        <nav class="class-workspace-nav" aria-label="Class sections">
+          ${renderClassSectionButton("grades", "Grades", "G")}
+          ${classInfo.canManage ? renderClassSectionButton("reports", "Reports", "R") : ""}
+          <div class="class-sidebar-attendance-group">
+            <button type="button" class="class-tab-btn class-workspace-nav-button class-workspace-attendance-toggle" data-tab="attendance" data-short="A" aria-label="Attendance" title="Attendance" aria-expanded="${attendanceExpanded}" aria-controls="class-attendance-subnav" onclick="Classes.toggleAttendanceSections()">
+              <svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+              <span class="class-workspace-nav-label">Attendance</span>
+            </button>
+            <div class="class-attendance-subnav${attendanceExpanded ? " is-open" : ""}" id="class-attendance-subnav" aria-hidden="${!attendanceExpanded}"${attendanceExpanded ? "" : " hidden"}>
+              <div class="class-attendance-subnav-inner">${attendanceNavItems}</div>
+            </div>
+          </div>
+          ${renderClassSectionButton("classwork", "Files & resources", "F")}
+        </nav>
+      </aside>
+    `;
+    const classWorkspaceLayout = (tabContent) => `
+      <div class="class-workspace-layout">
+        <button type="button" class="class-workspace-mobile-toggle" aria-expanded="${this.classWorkspaceDrawerOpen}" aria-controls="class-workspace-sidebar" onclick="Classes.toggleClassWorkspaceDrawer()">
+          <span class="icon-mask icon-classes" aria-hidden="true"></span>Sections
+        </button>
+        <div class="class-workspace-sidebar-backdrop${this.classWorkspaceDrawerOpen ? " is-open" : ""}" aria-hidden="true" onclick="Classes.setClassWorkspaceDrawerOpen(false)"></div>
+        ${classWorkspaceSidebar}
+        <div class="class-workspace-main">
+          ${header}
+          ${tabContent}
+        </div>
       </div>
     `;
     const classworkTabContent = this.renderClassworkTab(classInfo.canManage);
@@ -315,7 +378,7 @@ const Classes = {
               </div>
               ${Table.gradeFields.some((field) => !this.quizGradeFields.has(field)) ? `
                 <div class="class-detail-actions">
-                  <button type="button" onclick="Classes.saveClassGrades()" class="app-primary-button">Save grades</button>
+                  <button type="button" onclick="Classes.saveClassGrades()" class="app-primary-button">${UI.actionIcon("save")}Save grades</button>
                 </div>
               ` : ''}
             ` : '<p class="class-detail-empty">No students are currently enrolled in this class.</p>'}
@@ -324,7 +387,7 @@ const Classes = {
       `;
 
       const reportsTabContent = `
-        <section id="class-tab-reports" class="class-tab-content" style="display:none;">
+        <section id="class-tab-reports" class="class-tab-content" hidden>
           <div class="class-detail-card">
             <div class="class-detail-section-heading">
               <div><div class="section-eyebrow">REPORT CARD</div><h3>Weighted class reports</h3></div>
@@ -335,14 +398,12 @@ const Classes = {
         </section>
       `;
 
-      content.innerHTML = `
-        ${header}
-        ${tabBar}
+      content.innerHTML = classWorkspaceLayout(`
         ${gradesTabContent}
         ${reportsTabContent}
         ${attendanceTabContent}
         ${classworkTabContent}
-      `;
+      `);
 
       const gradeCells = content.querySelectorAll('#class-grades-table .grade-cell');
       gradeCells.forEach(cell => cell.addEventListener('input', (event) => Validation.validateScore(event)));
@@ -361,9 +422,7 @@ const Classes = {
       const hasGrades = visibleGradeFields.some((field) =>
         studentGrades[field] !== undefined && studentGrades[field] !== null && String(studentGrades[field]).trim() !== ''
       );
-      content.innerHTML = `
-        ${header}
-        ${tabBar}
+      content.innerHTML = classWorkspaceLayout(`
         <section id="class-tab-grades" class="class-tab-content">
           <div class="class-detail-card">
             <div class="class-detail-section-heading">
@@ -381,7 +440,7 @@ const Classes = {
         </section>
         ${attendanceTabContent}
         ${classworkTabContent}
-      `;
+      `);
     }
 
     const uploadInput = content.querySelector('#classwork-upload-input');
@@ -433,12 +492,7 @@ const Classes = {
   renderAttendanceTab() {
     return `
       <section id="class-tab-attendance" class="class-tab-content" hidden>
-        <div class="class-detail-card">
-          <div class="class-detail-section-heading">
-            <div><div class="section-eyebrow">CLASS ROSTER</div><h3>Attendance</h3></div>
-          </div>
-          <div data-class-attendance-content><p class="class-detail-empty">Loading attendance…</p></div>
-        </div>
+        <div data-class-attendance-content><p class="class-detail-empty">Loading attendance…</p></div>
       </section>
     `;
   },
@@ -449,6 +503,16 @@ const Classes = {
     return Number.isNaN(date.getTime())
       ? String(value)
       : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  },
+
+  getNextAttendanceDate(dayOfWeek, fromDate = new Date()) {
+    const targetDay = Number(dayOfWeek);
+    if (!Number.isInteger(targetDay) || targetDay < 0 || targetDay > 6) {
+      throw new RangeError("Attendance schedule must use a weekday from 0 to 6.");
+    }
+    const date = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate(), 12);
+    date.setDate(date.getDate() + ((targetDay - date.getDay() + 7) % 7));
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   },
 
   formatAttendanceTime(value) {
@@ -525,16 +589,22 @@ const Classes = {
 
   renderTeacherAttendance(container, classId, data) {
     const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const selectedView = this.selectedAttendanceView || "take";
     const schedules = data.schedulePeriods || [];
     const activeSchedules = schedules.filter((schedule) => schedule.active);
     const groupedSchedules = this.groupAttendanceSchedules(schedules);
+    const summaries = data.summaries || [];
+    const sessions = data.sessions || [];
     const scheduleById = new Map(schedules.map((schedule) => [String(schedule.id), schedule]));
     const scheduleLabel = (schedule) =>
       `${days[Number(schedule.day_of_week)] || "Day"} · ${this.formatAttendanceTime(schedule.starts_at)}–${this.formatAttendanceTime(schedule.ends_at)}`;
     const today = new Date();
     const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const initialSessionDate = activeSchedules.length
+      ? this.getNextAttendanceDate(activeSchedules[0].day_of_week, today)
+      : todayValue;
     container.innerHTML = `
-      <section class="class-attendance-section">
+      <section class="class-attendance-section class-attendance-view" data-attendance-view="timetable"${selectedView === "timetable" ? "" : " hidden"}>
         <h4>Timetable periods</h4>
         <div class="class-attendance-schedule-list">
           ${groupedSchedules.length ? groupedSchedules.map((dayGroup) => `
@@ -555,44 +625,55 @@ const Classes = {
           `).join("") : '<p class="class-detail-empty">No published timetable periods are set for this class.</p>'}
         </div>
       </section>
-      <section class="class-attendance-section">
+      <section class="class-attendance-section class-attendance-view" data-attendance-view="take"${selectedView === "take" ? "" : " hidden"}>
         <h4>Take attendance</h4>
         ${activeSchedules.length ? `
           <div class="class-attendance-open-controls">
             <label><span>Scheduled period</span><select data-attendance-schedule-choice>${activeSchedules.map((schedule) =>
               `<option value="${this.escapeHtml(schedule.id)}">${this.escapeHtml(scheduleLabel(schedule))}</option>`
             ).join("")}</select></label>
-            <label><span>Class date</span><input type="date" data-attendance-session-date value="${todayValue}"></label>
-            <button type="button" class="app-primary-button" data-attendance-create-session>Open attendance</button>
+            <label><span>Class date</span><input type="date" data-attendance-session-date value="${initialSessionDate}"></label>
+            <button type="button" class="app-primary-button" data-attendance-create-session>${UI.actionIcon("plus")}Open attendance</button>
           </div>
         ` : '<p class="class-detail-empty">A published timetable period is required before taking attendance.</p>'}
         <p class="class-attendance-status" data-attendance-session-status role="status"></p>
         <div data-attendance-session-editor></div>
       </section>
-      <section class="class-attendance-section">
+      <section class="class-attendance-section class-attendance-view" data-attendance-view="summary"${selectedView === "summary" ? "" : " hidden"}>
         <h4>Attendance summary</h4>
         <div class="class-table-wrap">
           <table class="class-grade-table">
             <thead><tr><th>Student</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th><th>Attendance rate</th></tr></thead>
-            <tbody>${(data.summaries || []).length ? data.summaries.map((summary) => `
+            <tbody>${summaries.length ? summaries.map((summary) => `
               <tr><td>${this.escapeHtml(summary.name)}</td><td>${summary.present}</td><td>${summary.absent}</td><td>${summary.late}</td><td>${summary.excused}</td><td>${summary.attendanceRate === null ? "—" : `${summary.attendanceRate}%`}</td></tr>
             `).join("") : '<tr><td colspan="6">No enrolled students to report.</td></tr>'}</tbody>
           </table>
         </div>
       </section>
-      <section class="class-attendance-section">
+      <section class="class-attendance-section class-attendance-view" data-attendance-view="sessions"${selectedView === "sessions" ? "" : " hidden"}>
         <h4>Recorded sessions</h4>
         <div class="class-table-wrap">
           <table class="class-grade-table">
             <thead><tr><th>Date</th><th>Scheduled period</th><th></th></tr></thead>
-            <tbody>${(data.sessions || []).length ? data.sessions.map((session) => {
+            <tbody>${sessions.length ? sessions.map((session) => {
               const schedule = scheduleById.get(String(session.schedule_period_id));
-              return `<tr><td>${this.formatAttendanceDate(session.session_date)}</td><td>${this.escapeHtml(schedule ? scheduleLabel(schedule) : "Scheduled period")}</td><td><button type="button" class="app-secondary-button" data-attendance-open-session="${this.escapeHtml(session.id)}">Open</button></td></tr>`;
+              return `<tr><td>${this.formatAttendanceDate(session.session_date)}</td><td>${this.escapeHtml(schedule ? scheduleLabel(schedule) : "Scheduled period")}</td><td><button type="button" class="app-secondary-button" data-attendance-open-session="${this.escapeHtml(session.id)}">${UI.actionIcon("edit")}Edit attendance</button></td></tr>`;
             }).join("") : '<tr><td colspan="3">No attendance sessions have been recorded.</td></tr>'}</tbody>
           </table>
         </div>
       </section>
     `;
+
+    const scheduleChoice = container.querySelector("[data-attendance-schedule-choice]");
+    const sessionDateInput = container.querySelector("[data-attendance-session-date]");
+    scheduleChoice?.addEventListener("change", () => {
+      const selectedSchedule = scheduleById.get(String(scheduleChoice.value));
+      if (!selectedSchedule) return;
+      const selectedDate = new Date(`${sessionDateInput.value}T12:00:00`);
+      if (Number.isNaN(selectedDate.getTime()) || selectedDate.getDay() !== Number(selectedSchedule.day_of_week)) {
+        sessionDateInput.value = this.getNextAttendanceDate(selectedSchedule.day_of_week);
+      }
+    });
 
     container.querySelector("[data-attendance-create-session]")?.addEventListener("click", async () => {
       const status = container.querySelector("[data-attendance-session-status]");
@@ -643,8 +724,9 @@ const Classes = {
 
   renderStudentAttendance(container, data) {
     const summary = data.summary || {};
+    const selectedView = this.selectedAttendanceView || "summary";
     container.innerHTML = `
-      <section class="class-attendance-section">
+      <section class="class-attendance-section class-attendance-view" data-attendance-view="summary"${selectedView === "summary" ? "" : " hidden"}>
         <h4>Your attendance summary</h4>
         <div class="class-attendance-summary">
           <article><span>Present</span><strong>${summary.present || 0}</strong></article>
@@ -654,7 +736,7 @@ const Classes = {
           <article><span>Attendance rate</span><strong>${summary.attendanceRate === null || summary.attendanceRate === undefined ? "—" : `${summary.attendanceRate}%`}</strong></article>
         </div>
       </section>
-      <section class="class-attendance-section">
+      <section class="class-attendance-section class-attendance-view" data-attendance-view="sessions"${selectedView === "sessions" ? "" : " hidden"}>
         <h4>Attendance history</h4>
         <div class="class-table-wrap">
           <table class="class-grade-table">
@@ -713,7 +795,7 @@ const Classes = {
             `).join("")}</tbody>
           </table>
         </div>
-        ${result.canManage ? '<button type="button" class="app-primary-button" data-attendance-save>Save attendance</button>' : ""}
+        ${result.canManage ? `<button type="button" class="app-primary-button" data-attendance-save>${UI.actionIcon("save")}Save attendance</button>` : ""}
         <p class="class-attendance-status" data-attendance-save-status role="status"></p>
       ` : '<p class="class-detail-empty">No students are enrolled in this class.</p>'}
     `;
@@ -775,7 +857,7 @@ const Classes = {
       <article class="quiz-question-editor">
         <div class="quiz-question-editor-heading">
           <strong>Question ${index + 1}</strong>
-          <button type="button" class="quiz-remove-question" data-remove-question aria-label="Remove question ${index + 1}">Remove</button>
+          <button type="button" class="quiz-remove-question app-icon-button" data-remove-question aria-label="Remove question ${index + 1}" title="Remove question">${UI.actionIcon("trash")}</button>
         </div>
         <label class="quiz-form-field">
           <span>Question</span>
@@ -820,7 +902,7 @@ const Classes = {
       <form id="quiz-editor-form" class="quiz-dialog-shell">
         <header class="quiz-dialog-header">
           <div><div class="section-eyebrow">CLASS ASSESSMENT</div><h2 id="quiz-editor-title">Create quiz</h2></div>
-          <button type="button" class="app-secondary-button" data-quiz-close>Close</button>
+          <button type="button" class="app-secondary-button" data-quiz-close>${UI.actionIcon("close")}Close</button>
         </header>
         <div class="quiz-editor-ribbon" role="toolbar" aria-label="Quiz editing tools">
           <nav class="quiz-editor-ribbon-nav" aria-label="Quiz sections">
@@ -829,9 +911,9 @@ const Classes = {
           </nav>
           <div class="quiz-editor-ribbon-actions">
             <p class="quiz-editor-status" data-quiz-editor-status aria-live="polite"></p>
-            <button type="button" class="app-secondary-button" data-add-question>Add question</button>
-            <button type="submit" class="app-secondary-button" name="action" value="draft" data-save-draft>Save draft</button>
-            <button type="submit" class="app-primary-button" name="action" value="publish" data-publish-quiz>Publish quiz</button>
+            <button type="button" class="app-secondary-button" data-add-question>${UI.actionIcon("plus")}Add question</button>
+            <button type="submit" class="app-secondary-button" name="action" value="draft" data-save-draft>${UI.actionIcon("save")}Save draft</button>
+            <button type="submit" class="app-primary-button" name="action" value="publish" data-publish-quiz>${UI.actionIcon("publish")}Publish quiz</button>
           </div>
         </div>
         <div class="quiz-dialog-body">
@@ -1028,12 +1110,12 @@ const Classes = {
       <form class="quiz-dialog-shell" data-student-quiz-form>
         <header class="quiz-dialog-header">
           <div><div class="section-eyebrow">CLASS ASSESSMENT</div><h2 id="student-quiz-title">Quiz</h2></div>
-          <button type="button" class="app-secondary-button" data-quiz-close>Close</button>
+          <button type="button" class="app-secondary-button" data-quiz-close>${UI.actionIcon("close")}Close</button>
         </header>
         <div class="quiz-dialog-body" data-student-quiz-questions></div>
         <p class="quiz-editor-status" data-student-quiz-status aria-live="polite"></p>
         <footer class="quiz-dialog-actions">
-          <button type="button" class="app-secondary-button" data-quiz-close>Cancel</button>
+          <button type="button" class="app-secondary-button" data-quiz-close>${UI.actionIcon("close")}Cancel</button>
           <button type="submit" class="app-primary-button">Submit quiz</button>
         </footer>
       </form>
@@ -1468,7 +1550,7 @@ const Classes = {
                  </select>
                </label>
              `).join('') || '<p class="class-detail-empty">There are no grade fields or assessments to assign.</p>'}</div>
-             ${(result.classwork || []).length ? '<button type="button" class="app-primary-button" data-save-grade-bucket-assignments>Save assignments</button>' : ''}
+             ${(result.classwork || []).length ? `<button type="button" class="app-primary-button" data-save-grade-bucket-assignments>${UI.actionIcon("save")}Save assignments</button>` : ''}
              <p class="grade-weight-status" data-class-grade-assignment-status role="status"></p>
            </div>`
         : '';
@@ -1529,10 +1611,124 @@ const Classes = {
     }
   },
 
-  switchClassTab(tabName) {
+  toggleClassWorkspaceSidebar() {
+    const sidebar = document.querySelector("#class-workspace-sidebar");
+    const toggle = sidebar?.querySelector(".class-workspace-sidebar-toggle");
+    if (!sidebar || !toggle) return;
+
+    if (window.matchMedia("(max-width: 820px)").matches) {
+      this.setClassWorkspaceDrawerOpen(false);
+      return;
+    }
+
+    const collapsed = !this.classWorkspaceSidebarCollapsed;
+    this.classWorkspaceSidebarCollapsed = collapsed;
+    sidebar.classList.toggle("is-collapsed", collapsed);
+    document.body.classList.toggle("class-detail-sidebar-collapsed", collapsed);
+    const label = `${collapsed ? "Expand" : "Collapse"} class sections`;
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  },
+
+  toggleClassWorkspaceDrawer() {
+    this.setClassWorkspaceDrawerOpen(!this.classWorkspaceDrawerOpen);
+  },
+
+  setClassWorkspaceDrawerOpen(open) {
+    this.classWorkspaceDrawerOpen = Boolean(open);
+    const sidebar = document.querySelector("#class-workspace-sidebar");
+    const backdrop = document.querySelector(".class-workspace-sidebar-backdrop");
+    const trigger = document.querySelector(".class-workspace-mobile-toggle");
+    const sidebarToggle = sidebar?.querySelector(".class-workspace-sidebar-toggle");
+    sidebar?.classList.toggle("is-open", this.classWorkspaceDrawerOpen);
+    backdrop?.classList.toggle("is-open", this.classWorkspaceDrawerOpen);
+    trigger?.setAttribute("aria-expanded", String(this.classWorkspaceDrawerOpen));
+    if (sidebarToggle && window.matchMedia("(max-width: 820px)").matches) {
+      const label = `${this.classWorkspaceDrawerOpen ? "Close" : "Open"} class sections`;
+      sidebarToggle.setAttribute("aria-expanded", String(this.classWorkspaceDrawerOpen));
+      sidebarToggle.setAttribute("aria-label", label);
+      sidebarToggle.title = label;
+    }
+    document.body.classList.toggle("class-context-sidebar-drawer-open", this.classWorkspaceDrawerOpen);
+  },
+
+  setAttendanceSidebarExpanded(expanded) {
+    const content = document.getElementById("class-detail-content");
+    const toggle = content?.querySelector(".class-workspace-attendance-toggle");
+    const submenu = content?.querySelector("#class-attendance-subnav");
+    if (!toggle || !submenu) return;
+
+    this.attendanceSidebarExpanded = Boolean(expanded);
+    toggle.setAttribute("aria-expanded", String(this.attendanceSidebarExpanded));
+    if (this.attendanceSidebarExpanded) {
+      submenu.hidden = false;
+      submenu.inert = false;
+      submenu.setAttribute("aria-hidden", "false");
+      requestAnimationFrame(() => {
+        if (toggle.getAttribute("aria-expanded") === "true") submenu.classList.add("is-open");
+      });
+      return;
+    }
+
+    submenu.classList.remove("is-open");
+    submenu.inert = true;
+    submenu.setAttribute("aria-hidden", "true");
+    setTimeout(() => {
+      if (toggle.getAttribute("aria-expanded") === "false") submenu.hidden = true;
+    }, 260);
+  },
+
+  toggleAttendanceSections() {
+    const content = document.getElementById("class-detail-content");
+    const toggle = content?.querySelector(".class-workspace-attendance-toggle");
+    if (!toggle) return;
+
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    const attendanceIsActive = content.querySelector("#class-tab-attendance")?.hidden === false;
+    this.switchClassTab("attendance", false);
+    this.setAttendanceSidebarExpanded(!(expanded && attendanceIsActive));
+  },
+
+  switchAttendanceView(viewName) {
+    const validViews = ["take", "timetable", "summary", "sessions"];
+    if (!validViews.includes(viewName)) {
+      throw new RangeError(`Unknown attendance section: ${viewName}`);
+    }
+
+    const content = document.getElementById("class-detail-content");
+    const selectedButton = content?.querySelector(`.class-attendance-subtab[data-attendance-view="${viewName}"]`);
+    if (!content || !selectedButton) {
+      throw new RangeError(`Attendance section is unavailable: ${viewName}`);
+    }
+
+    this.selectedAttendanceView = viewName;
+    this.setAttendanceSidebarExpanded(true);
+    content.querySelectorAll(".class-attendance-subtab").forEach((button) => {
+      const active = button === selectedButton;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+
+    const attendanceTab = content.querySelector("#class-tab-attendance");
+    if (attendanceTab?.hidden) {
+      this.switchClassTab("attendance", false);
+      if (window.matchMedia("(max-width: 820px)").matches) this.setClassWorkspaceDrawerOpen(false);
+      return;
+    }
+    content.querySelectorAll("#class-tab-attendance [data-attendance-view]").forEach((panel) => {
+      panel.hidden = panel.dataset.attendanceView !== viewName;
+    });
+    if (window.matchMedia("(max-width: 820px)").matches) this.setClassWorkspaceDrawerOpen(false);
+  },
+
+  switchClassTab(tabName, closeDrawer = true) {
     const content = document.getElementById('class-detail-content');
     if (!content) return;
 
+    const attendanceTab = content.querySelector("#class-tab-attendance");
+    const shouldLoadAttendance = tabName === "attendance" && attendanceTab?.hidden !== false;
     const allTabs = content.querySelectorAll('.class-tab-content');
     allTabs.forEach((tab) => {
       tab.hidden = tab.id !== `class-tab-${tabName}`;
@@ -1546,7 +1742,7 @@ const Classes = {
     if (tabName === 'reports') {
       this.loadClassReports(this.selectedClassId);
     }
-    if (tabName === 'attendance') {
+    if (shouldLoadAttendance) {
       this.loadClassAttendance(this.selectedClassId);
     }
 
@@ -1554,8 +1750,12 @@ const Classes = {
     allButtons.forEach(btn => {
       const active = btn.dataset.tab === tabName;
       btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', String(active));
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
     });
+    if (closeDrawer && window.matchMedia("(max-width: 820px)").matches) {
+      this.setClassWorkspaceDrawerOpen(false);
+    }
   },
   
 
@@ -1604,6 +1804,9 @@ const Classes = {
 
   goBackToClasses() {
     this.selectedClassId = null;
+    this.attendanceSelectedClassId = null;
+    this.selectedAttendanceView = null;
+    this.attendanceSidebarExpanded = false;
     UI.openTab(null, 'Classes');
     this.render();
   },

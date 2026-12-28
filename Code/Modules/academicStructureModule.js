@@ -118,7 +118,7 @@ const AcademicStructure = {
             <textarea class="settings-input" rows="10" data-academic-grade-fields>${this.escapeHtml((this.data.gradeFields || []).join("\n"))}</textarea>
           </label>
           <div class="academic-editor-actions">
-            <button type="button" class="app-primary-button" data-academic-save-grade-fields>Save grade fields</button>
+            <button type="button" class="app-primary-button" data-academic-save-grade-fields>${UI.actionIcon("save")}Save grade fields</button>
           </div>
         </div>
       `;
@@ -129,8 +129,8 @@ const AcademicStructure = {
       <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>${label}</h3><p>${helperText}</p></div></div>
       <div class="academic-editor">
         <div class="academic-editor-actions">
-          <button type="button" class="app-secondary-button" data-academic-add>Add row</button>
-          <button type="button" class="app-primary-button" data-academic-save>Save ${label}</button>
+          <button type="button" class="app-secondary-button" data-academic-add>${UI.actionIcon("plus")}Add row</button>
+          <button type="button" class="app-primary-button" data-academic-save>${UI.actionIcon("save")}Save ${label}</button>
         </div>
         <div class="academic-editor-table-wrap">
           <table class="academic-editor-table">
@@ -260,7 +260,7 @@ const AcademicStructure = {
           const type = ["start_date","end_date","starts_on","ends_on"].includes(field) ? "date" : ["minimum_average","sort_order","maximum_students","sequence","default_section_capacity"].includes(field) ? "number" : "text";
           return `<td><input type="${type}" data-academic-field="${field}" value="${this.escapeHtml(value)}" aria-label="${this.escapeHtml(label)}"></td>`;
         }).join("")}
-        <td><button type="button" class="app-secondary-button" data-academic-remove>Remove</button></td>
+        <td><button type="button" class="app-secondary-button app-icon-button" data-academic-remove aria-label="Remove row" title="Remove row">${UI.actionIcon("trash")}</button></td>
       </tr>
     `;
   },

@@ -55,7 +55,7 @@ const RosterImport = {
             <div class="section-eyebrow">CSV ONBOARDING</div>
             <h2 id="roster-import-title">Import student roster</h2>
           </div>
-          <button type="button" class="app-secondary-button" data-roster-close>Close</button>
+          <button type="button" class="app-secondary-button" data-roster-close>${UI.actionIcon("close")}Close</button>
         </header>
         <nav class="roster-import-steps" aria-label="Import steps">
           <button type="button" data-roster-step="1" class="active"><span>1</span>Upload</button>
@@ -67,7 +67,7 @@ const RosterImport = {
         <div class="roster-import-body" data-roster-body></div>
         <footer class="roster-import-actions">
           <p class="roster-import-status" data-roster-status aria-live="polite"></p>
-          <button type="button" class="app-secondary-button" data-roster-back hidden>Back</button>
+          <button type="button" class="app-secondary-button" data-roster-back hidden>${UI.actionIcon("back")}Back</button>
           <button type="button" class="app-primary-button" data-roster-next>Next</button>
         </footer>
       </div>
@@ -511,7 +511,7 @@ const RosterImport = {
           </div>
           <div class="roster-progress-codes" data-roster-progress-codes hidden></div>
           <p class="roster-progress-status" data-roster-progress-status>Preparing import...</p>
-          <button type="button" class="app-secondary-button" data-roster-progress-close hidden>Close</button>
+          <button type="button" class="app-secondary-button" data-roster-progress-close hidden>${UI.actionIcon("close")}Close</button>
         </div>
       `;
       document.body.appendChild(dialog);
