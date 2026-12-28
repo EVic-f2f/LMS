@@ -1137,7 +1137,7 @@ async function getClassAttendanceData(classRow, user, access) {
     const db = requireSupabase();
     const [{ data: timetableRows, error: timetableError }, members] = await Promise.all([
         db.from("school_timetables")
-            .select("id, status")
+            .select("id, status, academic_year_id")
             .eq("school_id", classRow.school_id)
             .in("status", ["published", "archived"]),
         access.canManage
@@ -1150,7 +1150,17 @@ async function getClassAttendanceData(classRow, user, access) {
     if (timetableError) throw timetableError;
 
     const timetableIds = (timetableRows || []).map((timetable) => timetable.id);
-    const timetableById = new Map((timetableRows || []).map((timetable) => [String(timetable.id), timetable]));
+    const academicYearIds = [...new Set((timetableRows || []).map((timetable) => timetable.academic_year_id).filter(Boolean))];
+    const academicYears = academicYearIds.length
+        ? await getPagedRows(() => db.from("academic_years")
+            .select("id, start_date, end_date")
+            .in("id", academicYearIds), ["id"])
+        : [];
+    const academicYearById = new Map(academicYears.map((year) => [String(year.id), year]));
+    const timetableById = new Map((timetableRows || []).map((timetable) => [
+        String(timetable.id),
+        { ...timetable, academicYear: academicYearById.get(String(timetable.academic_year_id)) }
+    ]));
     const scheduleEntries = timetableIds.length
         ? await getPagedRows(() => db.from("class_schedule_periods")
             .select("id, school_id, timetable_id, class_id, teacher_id, time_period_id")
@@ -1160,7 +1170,7 @@ async function getClassAttendanceData(classRow, user, access) {
     const timePeriodIds = [...new Set(scheduleEntries.map((entry) => entry.time_period_id))];
     const timePeriods = timePeriodIds.length
         ? await getPagedRows(() => db.from("school_timetable_periods")
-            .select("id, label, day_of_week, period_order, starts_at, ends_at")
+            .select("id, label, day_of_week, period_order, starts_at, ends_at, active")
             .in("id", timePeriodIds), ["day_of_week", "period_order"])
         : [];
     const timePeriodsById = new Map(timePeriods.map((period) => [String(period.id), period]));
@@ -1173,7 +1183,9 @@ async function getClassAttendanceData(classRow, user, access) {
             period_order: timePeriod?.period_order,
             starts_at: timePeriod?.starts_at,
             ends_at: timePeriod?.ends_at,
-            active: timetableById.get(String(entry.timetable_id))?.status === "published"
+            academic_year_start_date: timetableById.get(String(entry.timetable_id))?.academicYear?.start_date || null,
+            academic_year_end_date: timetableById.get(String(entry.timetable_id))?.academicYear?.end_date || null,
+            active: timetableById.get(String(entry.timetable_id))?.status === "published" && Boolean(timePeriod?.active)
         };
     });
     const scheduleIds = schedulePeriods.map((period) => period.id);
@@ -1233,7 +1245,7 @@ async function getClassAttendanceData(classRow, user, access) {
     }]));
     for (const record of records) {
         const summary = summaries.get(String(record.student_id));
-        if (!summary) continue;
+        if (!summary || !["present", "absent", "late", "excused"].includes(record.status)) continue;
         summary[record.status] += 1;
         summary.marked += 1;
     }
@@ -1247,6 +1259,7 @@ async function getClassAttendanceData(classRow, user, access) {
         canManage: true,
         schedulePeriods,
         sessions: classSessions,
+        records,
         students,
         summaries: [...summaries.values()]
     };
@@ -1255,6 +1268,7 @@ async function getClassAttendanceData(classRow, user, access) {
 function summarizeAttendance(records) {
     const summary = { present: 0, absent: 0, late: 0, excused: 0, marked: 0, attendanceRate: null };
     for (const record of records) {
+        if (!["present", "absent", "late", "excused"].includes(record.status)) continue;
         summary[record.status] += 1;
         summary.marked += 1;
     }
@@ -1268,7 +1282,7 @@ function summarizeAttendance(records) {
 
 function setCorsHeaders(res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-File-Name, X-School-Id, X-Class-Id");
 }
 
@@ -2098,6 +2112,64 @@ function handleRequest(req, res) {
                         return;
                     }
                     sendJson(res, 200, { success: true, session });
+                    return;
+                }
+
+                if (attendanceRoute === "sessions" && segments.length === 7
+                    && segments[6] === "records" && req.method === "PATCH") {
+                    if (!access.canManage) throw httpError("Only an authorized teacher or administrator can edit attendance.", 403);
+                    const sessionId = segments[5];
+                    if (!isUuid(sessionId)) throw httpError("Invalid attendance session identifier.", 400);
+                    const body = await readJsonBody(req);
+                    if (!body || typeof body !== "object" || Array.isArray(body)
+                        || !Object.prototype.hasOwnProperty.call(body, "status")
+                        || typeof body.note !== "string") {
+                        throw httpError("Attendance status and note are required.", 400);
+                    }
+                    const studentId = String(body.studentId || "").trim();
+                    const status = body.status === null || body.status === ""
+                        ? null
+                        : String(body.status).toLowerCase();
+                    const note = body.note.trim();
+                    if (!isUuid(studentId)) throw httpError("Choose a valid student.", 400);
+                    if (status !== null && !["present", "absent", "late", "excused"].includes(status)) {
+                        throw httpError("Choose a valid attendance status.", 400);
+                    }
+                    if (note.length > 500) throw httpError("Attendance notes must be 500 characters or fewer.", 400);
+                    const { data: session, error: sessionError } = await supabaseClient.from("class_attendance_sessions")
+                        .select("id, schedule_period_id")
+                        .eq("id", sessionId)
+                        .maybeSingle();
+                    if (sessionError) throw sessionError;
+                    if (!session) throw httpError("Attendance session not found.", 404);
+                    const { data: schedulePeriod, error: periodError } = await supabaseClient.from("class_schedule_periods")
+                        .select("id")
+                        .eq("id", session.schedule_period_id)
+                        .eq("class_id", classRow.id)
+                        .maybeSingle();
+                    if (periodError) throw periodError;
+                    if (!schedulePeriod) throw httpError("Attendance session not found for this class.", 404);
+                    const { data: membership, error: membershipError } = await supabaseClient.from("class_members")
+                        .select("user_id")
+                        .eq("class_id", classRow.id)
+                        .eq("user_id", studentId)
+                        .eq("role", "student")
+                        .maybeSingle();
+                    if (membershipError) throw membershipError;
+                    if (!membership) throw httpError("That student is not enrolled in this class.", 400);
+                    const { data: record, error: recordError } = await supabaseClient.from("class_attendance_records")
+                        .upsert({
+                            session_id: session.id,
+                            student_id: studentId,
+                            status,
+                            note,
+                            updated_by: user.id,
+                            updated_at: new Date().toISOString()
+                        }, { onConflict: "session_id,student_id" })
+                        .select("session_id, student_id, status, note, updated_at")
+                        .single();
+                    if (recordError) throw recordError;
+                    sendJson(res, 200, { success: true, record });
                     return;
                 }
 

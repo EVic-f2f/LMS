@@ -134,13 +134,13 @@ const Settings = {
           <nav class="class-workspace-nav settings-tabs" aria-label="Settings sections">
             <div class="settings-nav-group">
               <span class="settings-nav-label">School</span>
-              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "edit" ? " active" : ""}" data-settings-tab="edit" data-short="E" aria-label="Edit School" title="Edit School"${this.activeTab === "edit" ? ' aria-current="page"' : ""}><span class="class-workspace-nav-label">Edit School</span></button>
-              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "staff" ? " active" : ""}" data-settings-tab="staff" data-short="S" aria-label="Staff" title="Staff"><span class="class-workspace-nav-label">Staff</span></button>` : ""}
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "edit" ? " active" : ""}" data-settings-tab="edit" aria-label="Edit School" title="Edit School"${this.activeTab === "edit" ? ' aria-current="page"' : ""}>${UI.workspaceIcon("edit-school")}<span class="class-workspace-nav-label">Edit School</span></button>
+              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "staff" ? " active" : ""}" data-settings-tab="staff" aria-label="Staff" title="Staff">${UI.workspaceIcon("staff")}<span class="class-workspace-nav-label">Staff</span></button>` : ""}
             </div>
             <div class="settings-nav-group">
               <span class="settings-nav-label">Academics</span>
-              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button settings-disclosure-tab${this.activeTab === "academic" ? " active" : ""}" data-settings-tab="academic" data-settings-disclosure="academic" data-short="A" aria-label="Academic structure" title="Academic structure" aria-expanded="${academicExpanded}" aria-controls="settings-academic-subnav">
-                <svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="class-workspace-nav-label">Academic structure</span>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button settings-disclosure-tab${this.activeTab === "academic" ? " active" : ""}" data-settings-tab="academic" data-settings-disclosure="academic" aria-label="Academic structure" title="Academic structure" aria-expanded="${academicExpanded}" aria-controls="settings-academic-subnav">
+                ${UI.workspaceIcon("academic")}<svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="class-workspace-nav-label">Academic structure</span>
               </button>
               <div class="settings-section-subnav${academicExpanded ? " is-open" : ""}" id="settings-academic-subnav" aria-hidden="${!academicExpanded}"${academicExpanded ? "" : " hidden"}>
                 <div class="settings-section-subnav-inner"><div class="settings-academic-picker">
@@ -153,12 +153,12 @@ const Settings = {
                   <button type="button" data-academic-section="settings">Academic Settings</button>
                 </div></div>
               </div>
-              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "timetable" ? " active" : ""}" data-settings-tab="timetable" data-short="T" aria-label="Timetable" title="Timetable"><span class="class-workspace-nav-label">Timetable</span></button>` : ""}
+              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "timetable" ? " active" : ""}" data-settings-tab="timetable" aria-label="Timetable" title="Timetable">${UI.workspaceIcon("timetable")}<span class="class-workspace-nav-label">Timetable</span></button>` : ""}
             </div>
             <div class="settings-nav-group">
               <span class="settings-nav-label">Data &amp; grading</span>
-              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button settings-disclosure-tab${this.activeTab === "imports" ? " active" : ""}" data-settings-tab="imports" data-settings-disclosure="imports" data-short="C" aria-label="CSV imports" title="CSV imports" aria-expanded="${importsExpanded}" aria-controls="settings-imports-subnav">
-                <svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="class-workspace-nav-label">CSV imports</span>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button settings-disclosure-tab${this.activeTab === "imports" ? " active" : ""}" data-settings-tab="imports" data-settings-disclosure="imports" aria-label="CSV imports" title="CSV imports" aria-expanded="${importsExpanded}" aria-controls="settings-imports-subnav">
+                ${UI.workspaceIcon("imports")}<svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="class-workspace-nav-label">CSV imports</span>
               </button>
               <div class="settings-section-subnav${importsExpanded ? " is-open" : ""}" id="settings-imports-subnav" aria-hidden="${!importsExpanded}"${importsExpanded ? "" : " hidden"}>
                 <div class="settings-section-subnav-inner"><div class="settings-csv-import-picker">
@@ -169,11 +169,11 @@ const Settings = {
                   <button type="button" disabled><span>Staff import</span><small>Coming soon</small></button>
                 </div></div>
               </div>
-              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "gradeweights" ? " active" : ""}" data-settings-tab="gradeweights" data-short="G" aria-label="Grade weights" title="Grade weights"><span class="class-workspace-nav-label">Grade weights</span></button>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "gradeweights" ? " active" : ""}" data-settings-tab="gradeweights" aria-label="Grade weights" title="Grade weights">${UI.workspaceIcon("grade-weights")}<span class="class-workspace-nav-label">Grade weights</span></button>
             </div>
             <div class="settings-nav-group">
               <span class="settings-nav-label">Integrations</span>
-              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "apis" ? " active" : ""}" data-settings-tab="apis" data-short="I" aria-label="API connection" title="API connection"><span class="class-workspace-nav-label">API connection</span></button>
+              <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "apis" ? " active" : ""}" data-settings-tab="apis" aria-label="API connection" title="API connection">${UI.workspaceIcon("api")}<span class="class-workspace-nav-label">API connection</span></button>
             </div>
           </nav>
         </aside>

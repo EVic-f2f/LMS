@@ -30,6 +30,28 @@ const UI = {
     return `<img class="app-action-icon" src="/Storage/Image_assets/${source}" alt="" aria-hidden="true">`;
   },
 
+  workspaceIcon(name) {
+    const sources = {
+      "edit-school": "school-edit-svgrepo-com.svg",
+      staff: "user-svgrepo-com.svg",
+      academic: "graduation-svgrepo-com.svg",
+      timetable: "calender-svgrepo-com.svg",
+      imports: "csv-svgrepo-com.svg",
+      "grade-weights": "balance-svgrepo-com.svg",
+      api: "api-svgrepo-com.svg",
+      "live-accounts": "users-svgrepo-com.svg",
+      unverified: "user-question-svgrepo-com.svg",
+      "join-requests": "user-plus-svgrepo-com.svg",
+      grades: "bar-chart-svgrepo-com.svg",
+      reports: "report-business-document-svgrepo-com.svg",
+      attendance: "calendar-check-svgrepo-com.svg",
+      resources: "folder-svgrepo-com.svg"
+    };
+    const source = sources[name];
+    if (!source) throw new Error(`Unknown workspace icon: ${name}`);
+    return `<span class="class-workspace-nav-icon icon-mask" style="--icon-source: url('/Storage/Image_assets/${source}')" aria-hidden="true"></span>`;
+  },
+
   openTab(evt, tabName) {
     const normalizedTabName = tabName === "Student" ? "Classes" : tabName;
 

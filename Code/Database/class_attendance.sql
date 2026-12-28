@@ -159,7 +159,7 @@ CREATE TABLE IF NOT EXISTS public.class_attendance_records (
     session_id uuid NOT NULL
         REFERENCES public.class_attendance_sessions(id) ON DELETE CASCADE,
     student_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
-    status text NOT NULL CHECK (status IN ('present', 'absent', 'late', 'excused')),
+    status text CHECK (status IS NULL OR status IN ('present', 'absent', 'late', 'excused')),
     note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 500),
     updated_by uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -169,6 +169,9 @@ CREATE TABLE IF NOT EXISTS public.class_attendance_records (
 CREATE INDEX IF NOT EXISTS class_attendance_records_student_idx
     ON public.class_attendance_records (student_id, session_id);
 
+ALTER TABLE public.class_attendance_records
+    ALTER COLUMN status DROP NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public.class_attendance_history (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id uuid NOT NULL
@@ -177,7 +180,7 @@ CREATE TABLE IF NOT EXISTS public.class_attendance_history (
     previous_status text CHECK (
         previous_status IS NULL OR previous_status IN ('present', 'absent', 'late', 'excused')
     ),
-    new_status text NOT NULL CHECK (new_status IN ('present', 'absent', 'late', 'excused')),
+    new_status text CHECK (new_status IS NULL OR new_status IN ('present', 'absent', 'late', 'excused')),
     previous_note text NOT NULL DEFAULT '',
     new_note text NOT NULL DEFAULT '',
     changed_by uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
@@ -186,6 +189,9 @@ CREATE TABLE IF NOT EXISTS public.class_attendance_history (
 
 CREATE INDEX IF NOT EXISTS class_attendance_history_session_idx
     ON public.class_attendance_history (session_id, changed_at DESC);
+
+ALTER TABLE public.class_attendance_history
+    ALTER COLUMN new_status DROP NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.log_class_attendance_change()
 RETURNS trigger

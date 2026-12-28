@@ -7,6 +7,8 @@ const Classes = {
   attendanceSelectedClassId: null,
   selectedAttendanceView: null,
   attendanceSidebarExpanded: false,
+  attendanceGridWeeks: 1,
+  attendanceGridSaveStates: new Map(),
   classWorkspaceSidebarCollapsed: false,
   classWorkspaceDrawerOpen: false,
 
@@ -282,8 +284,9 @@ const Classes = {
       </section>
     `;
 
-    const renderClassSectionButton = (tab, label, shortLabel) => `
-      <button type="button" class="class-tab-btn class-workspace-nav-button${tab === "grades" ? " active" : ""}" data-tab="${tab}" data-short="${shortLabel}" aria-label="${label}" title="${label}"${tab === "grades" ? ' aria-current="page"' : ""} onclick="Classes.switchClassTab('${tab}')">
+    const renderClassSectionButton = (tab, label, icon) => `
+      <button type="button" class="class-tab-btn class-workspace-nav-button${tab === "grades" ? " active" : ""}" data-tab="${tab}" aria-label="${label}" title="${label}"${tab === "grades" ? ' aria-current="page"' : ""} onclick="Classes.switchClassTab('${tab}')">
+        ${UI.workspaceIcon(icon)}
         <span class="class-workspace-nav-label">${label}</span>
       </button>
     `;
@@ -310,10 +313,11 @@ const Classes = {
           </button>
         </div>
         <nav class="class-workspace-nav" aria-label="Class sections">
-          ${renderClassSectionButton("grades", "Grades", "G")}
-          ${classInfo.canManage ? renderClassSectionButton("reports", "Reports", "R") : ""}
+          ${renderClassSectionButton("grades", "Grades", "grades")}
+          ${classInfo.canManage ? renderClassSectionButton("reports", "Reports", "reports") : ""}
           <div class="class-sidebar-attendance-group">
-            <button type="button" class="class-tab-btn class-workspace-nav-button class-workspace-attendance-toggle" data-tab="attendance" data-short="A" aria-label="Attendance" title="Attendance" aria-expanded="${attendanceExpanded}" aria-controls="class-attendance-subnav" onclick="Classes.toggleAttendanceSections()">
+            <button type="button" class="class-tab-btn class-workspace-nav-button class-workspace-attendance-toggle" data-tab="attendance" aria-label="Attendance" title="Attendance" aria-expanded="${attendanceExpanded}" aria-controls="class-attendance-subnav" onclick="Classes.toggleAttendanceSections()">
+              ${UI.workspaceIcon("attendance")}
               <svg class="class-sidebar-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
               <span class="class-workspace-nav-label">Attendance</span>
             </button>
@@ -321,7 +325,7 @@ const Classes = {
               <div class="class-attendance-subnav-inner">${attendanceNavItems}</div>
             </div>
           </div>
-          ${renderClassSectionButton("classwork", "Files & resources", "F")}
+          ${renderClassSectionButton("classwork", "Files & resources", "resources")}
         </nav>
       </aside>
     `;
@@ -519,6 +523,156 @@ const Classes = {
     return String(value || "").slice(0, 5);
   },
 
+  getAttendanceGridStartDate(classId, meetings) {
+    const today = new Date();
+    const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const savedDate = localStorage.getItem(`attendance-grid-start:${classId}`);
+    if (savedDate && /^\d{4}-\d{2}-\d{2}$/.test(savedDate)) {
+      const savedDateParts = savedDate.split("-").map(Number);
+      const parsedSavedDate = new Date(`${savedDate}T12:00:00`);
+      if (!Number.isNaN(parsedSavedDate.getTime())
+        && parsedSavedDate.getFullYear() === savedDateParts[0]
+        && parsedSavedDate.getMonth() + 1 === savedDateParts[1]
+        && parsedSavedDate.getDate() === savedDateParts[2]) return savedDate;
+    }
+    const nextMeetingDates = [...new Set(meetings.map((meeting) => {
+      const yearStart = meeting.academic_year_start_date || todayValue;
+      const fromDate = yearStart > todayValue ? new Date(`${yearStart}T12:00:00`) : today;
+      const nextDate = this.getNextAttendanceDate(meeting.day_of_week, fromDate);
+      return meeting.academic_year_end_date && nextDate > meeting.academic_year_end_date ? null : nextDate;
+    }).filter(Boolean))].sort();
+    return nextMeetingDates[0] || todayValue;
+  },
+
+  buildAttendanceGridMeetings(meetings, startDate, weeks) {
+    const start = new Date(`${startDate}T12:00:00`);
+    if (Number.isNaN(start.getTime())) return [];
+    const dates = [];
+    for (let offset = 0; offset < weeks * 7; offset += 1) {
+      const date = new Date(start);
+      date.setDate(start.getDate() + offset);
+      const sessionDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      meetings.filter((meeting) => meeting.day_of_week === date.getDay()
+        && (!meeting.academic_year_start_date || sessionDate >= meeting.academic_year_start_date)
+        && (!meeting.academic_year_end_date || sessionDate <= meeting.academic_year_end_date)).forEach((meeting) => {
+        dates.push({ ...meeting, session_date: sessionDate });
+      });
+    }
+    return dates;
+  },
+
+  updateAttendanceGridSaveStatus(element, classId) {
+    if (!element?.isConnected) return;
+    const states = [...this.attendanceGridSaveStates.values()]
+      .filter((state) => !classId || state.cellState?.class_id === classId);
+    const pending = states.some((state) => state.timer || state.inFlight || state.dirty);
+    if (pending) {
+      element.textContent = "Saving changes…";
+      element.classList.remove("is-error");
+      return;
+    }
+    const failed = states.find((state) => state.error);
+    if (failed) {
+      element.textContent = `Could not save: ${failed.error}`;
+      element.classList.add("is-error");
+      return;
+    }
+    element.textContent = "All changes saved";
+    element.classList.remove("is-error");
+  },
+
+  scheduleAttendanceGridSave(classId, cellState, sessionsByScheduleDate, statusElement) {
+    const key = `${classId}:${cellState.schedule_period_id}:${cellState.session_date}:${cellState.student_id}`;
+    let state = this.attendanceGridSaveStates.get(key);
+    if (!state) {
+      state = { timer: null, inFlight: null, dirty: false, version: 0, error: null };
+      this.attendanceGridSaveStates.set(key, state);
+    }
+    state.cellState = cellState;
+    state.class_id = classId;
+    state.sessionsByScheduleDate = sessionsByScheduleDate;
+    state.statusElement = statusElement;
+    state.version += 1;
+    state.dirty = true;
+    state.error = null;
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = setTimeout(() => this.flushAttendanceGridSave(key), 400);
+    this.updateAttendanceGridSaveStatus(statusElement, classId);
+  },
+
+  async flushAttendanceGridSave(key) {
+    const state = this.attendanceGridSaveStates.get(key);
+    if (!state) return;
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    if (state.inFlight) {
+      await state.inFlight;
+      if (this.attendanceGridSaveStates.has(key) && (state.timer || state.dirty)) {
+        return this.flushAttendanceGridSave(key);
+      }
+      return;
+    }
+    if (!state.dirty) return;
+
+    const version = state.version;
+    const cell = { ...state.cellState };
+    state.dirty = false;
+    state.inFlight = (async () => {
+      if (!cell.session_id && (cell.status || cell.note)) {
+        const created = await this.apiRequest(`/api/classes/${encodeURIComponent(cell.class_id)}/attendance/sessions`, {
+          method: "POST",
+          body: {
+            schedulePeriodId: cell.schedule_period_id,
+            sessionDate: cell.session_date
+          }
+        });
+        cell.session_id = created.session.id;
+        state.cellState.session_id = created.session.id;
+        state.sessionsByScheduleDate.set(`${cell.schedule_period_id}:${cell.session_date}`, created.session);
+      }
+      if (!cell.session_id) return;
+      await this.apiRequest(`/api/classes/${encodeURIComponent(cell.class_id)}/attendance/sessions/${encodeURIComponent(cell.session_id)}/records`, {
+        method: "PATCH",
+        body: {
+          studentId: cell.student_id,
+          status: cell.status || null,
+          note: cell.note
+        }
+      });
+    })();
+
+    try {
+      await state.inFlight;
+      state.error = null;
+    } catch (error) {
+      state.error = error.message || "Attendance could not be saved.";
+    } finally {
+      state.inFlight = null;
+      if (state.version !== version || state.dirty) {
+        state.dirty = true;
+        void this.flushAttendanceGridSave(key);
+      } else if (!state.error) {
+        this.attendanceGridSaveStates.delete(key);
+      }
+      this.updateAttendanceGridSaveStatus(state.statusElement, state.class_id);
+    }
+  },
+
+  async flushAttendanceGridSaves(classId) {
+    while (true) {
+      const pendingKeys = [...this.attendanceGridSaveStates.entries()]
+        .filter(([, state]) => (!classId || state.class_id === classId) && (state.timer || state.inFlight || state.dirty))
+        .map(([key]) => key);
+      if (!pendingKeys.length) {
+        return ![...this.attendanceGridSaveStates.values()]
+          .some((state) => (!classId || state.class_id === classId) && state.error);
+      }
+      await Promise.all(pendingKeys.map((key) => this.flushAttendanceGridSave(key)));
+    }
+  },
+
   groupAttendanceSchedules(schedules) {
     const dayGroups = new Map();
     for (const schedule of schedules || []) {
@@ -593,16 +747,95 @@ const Classes = {
     const schedules = data.schedulePeriods || [];
     const activeSchedules = schedules.filter((schedule) => schedule.active);
     const groupedSchedules = this.groupAttendanceSchedules(schedules);
+    const meetingBlocks = this.groupAttendanceSchedules(activeSchedules).flatMap((dayGroup) =>
+      dayGroup.sessions.map((session) => {
+        const firstPeriod = session.periods[0];
+        const lastPeriod = session.periods[session.periods.length - 1];
+        return {
+          ...session,
+          day_of_week: Number(dayGroup.day_of_week),
+          schedule_period_id: String(firstPeriod.id),
+          academic_year_start_date: firstPeriod.academic_year_start_date || null,
+          academic_year_end_date: firstPeriod.academic_year_end_date || null,
+          periodLabel: session.periods.length === 1
+            ? firstPeriod.label || `Period ${firstPeriod.period_order || ""}`
+            : `Periods ${firstPeriod.period_order}–${lastPeriod.period_order}`
+        };
+      })
+    );
     const summaries = data.summaries || [];
     const sessions = data.sessions || [];
+    const records = data.records || [];
+    const students = data.students || [];
     const scheduleById = new Map(schedules.map((schedule) => [String(schedule.id), schedule]));
+    const sessionsByScheduleDate = new Map(sessions.map((session) => [
+      `${String(session.schedule_period_id)}:${session.session_date}`,
+      session
+    ]));
+    const recordsBySessionStudent = new Map(records.map((record) => [
+      `${String(record.session_id)}:${String(record.student_id)}`,
+      record
+    ]));
     const scheduleLabel = (schedule) =>
       `${days[Number(schedule.day_of_week)] || "Day"} · ${this.formatAttendanceTime(schedule.starts_at)}–${this.formatAttendanceTime(schedule.ends_at)}`;
-    const today = new Date();
-    const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    const initialSessionDate = activeSchedules.length
-      ? this.getNextAttendanceDate(activeSchedules[0].day_of_week, today)
-      : todayValue;
+    const startDate = this.getAttendanceGridStartDate(classId, meetingBlocks);
+    const weekCount = [1, 2, 3, 4].includes(Number(this.attendanceGridWeeks))
+      ? Number(this.attendanceGridWeeks)
+      : 1;
+    this.attendanceGridWeeks = weekCount;
+    const gridMeetings = this.buildAttendanceGridMeetings(meetingBlocks, startDate, weekCount);
+    const cellStates = new Map();
+    const gridMeetingsWithKeys = gridMeetings.map((meeting) => ({
+      ...meeting,
+      key: `${meeting.schedule_period_id}:${meeting.session_date}`,
+      dateLabel: new Date(`${meeting.session_date}T12:00:00`).toLocaleDateString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric"
+      }),
+      timeLabel: `${this.formatAttendanceTime(meeting.starts_at)}–${this.formatAttendanceTime(meeting.ends_at)}`
+    }));
+    const getCellState = (student, meeting) => {
+      const periodEntries = meeting.periods.map((period) => {
+        const session = sessionsByScheduleDate.get(`${String(period.id)}:${meeting.session_date}`);
+        if (!session) return null;
+        const record = recordsBySessionStudent.get(`${String(session.id)}:${String(student.id)}`);
+        return record ? { ...record, session_id: session.id, schedule_period_id: String(period.id) } : null;
+      }).filter(Boolean);
+      const orderedRecords = [...periodEntries].sort((left, right) =>
+        new Date(left.updated_at || 0).getTime() - new Date(right.updated_at || 0).getTime()
+      );
+      const latestRecord = orderedRecords[orderedRecords.length - 1] || null;
+      const canonicalRecord = periodEntries.find((record) => record.schedule_period_id === meeting.schedule_period_id) || null;
+      const canonicalSession = sessionsByScheduleDate.get(`${meeting.schedule_period_id}:${meeting.session_date}`);
+      const statuses = new Set(periodEntries.map((record) => record.status).filter(Boolean));
+      const canonicalIsNewest = canonicalRecord
+        && new Date(canonicalRecord.updated_at || 0).getTime() >= new Date(latestRecord?.updated_at || 0).getTime();
+      const conflictingLegacyMarks = statuses.size > 1 && !canonicalIsNewest;
+      const selectedRecord = conflictingLegacyMarks ? null : canonicalIsNewest ? canonicalRecord : latestRecord;
+      const state = {
+        class_id: classId,
+        student_id: String(student.id),
+        session_date: meeting.session_date,
+        schedule_period_id: meeting.schedule_period_id,
+        session_id: conflictingLegacyMarks
+          ? canonicalSession?.id || null
+          : selectedRecord?.session_id || canonicalSession?.id || null,
+        status: conflictingLegacyMarks ? "" : selectedRecord?.status || "",
+        note: selectedRecord?.note || latestRecord?.note || "",
+        conflictingLegacyMarks
+      };
+      const key = `${state.student_id}:${meeting.key}`;
+      state.key = key;
+      cellStates.set(key, state);
+      return state;
+    };
+    const cellStatesByStudentMeeting = new Map();
+    students.forEach((student) => gridMeetingsWithKeys.forEach((meeting) => {
+      const state = getCellState(student, meeting);
+      cellStatesByStudentMeeting.set(`${String(student.id)}:${meeting.key}`, state);
+    }));
+    const initialMarkedCount = [...cellStates.values()].filter((state) => Boolean(state.status)).length;
     container.innerHTML = `
       <section class="class-attendance-section class-attendance-view" data-attendance-view="timetable"${selectedView === "timetable" ? "" : " hidden"}>
         <h4>Timetable periods</h4>
@@ -626,18 +859,59 @@ const Classes = {
         </div>
       </section>
       <section class="class-attendance-section class-attendance-view" data-attendance-view="take"${selectedView === "take" ? "" : " hidden"}>
-        <h4>Take attendance</h4>
-        ${activeSchedules.length ? `
-          <div class="class-attendance-open-controls">
-            <label><span>Scheduled period</span><select data-attendance-schedule-choice>${activeSchedules.map((schedule) =>
-              `<option value="${this.escapeHtml(schedule.id)}">${this.escapeHtml(scheduleLabel(schedule))}</option>`
-            ).join("")}</select></label>
-            <label><span>Class date</span><input type="date" data-attendance-session-date value="${initialSessionDate}"></label>
-            <button type="button" class="app-primary-button" data-attendance-create-session>${UI.actionIcon("plus")}Open attendance</button>
+        <div class="class-attendance-grid-heading">
+          <div><h4>Attendance grid</h4><p>Choose marks in the table; changes save automatically.</p></div>
+          <p class="class-attendance-grid-save-status" data-attendance-grid-save-status role="status" aria-live="polite">All changes saved</p>
+        </div>
+        <div class="class-attendance-grid-toolbar">
+          <label><span>Start date</span><input type="date" data-attendance-grid-start value="${this.escapeHtml(startDate)}"></label>
+          <div class="class-attendance-grid-week-control" role="group" aria-label="Attendance date range">
+            ${[1, 2, 3, 4].map((weeks) => `<button type="button" class="${weeks === weekCount ? "is-active" : ""}" data-attendance-grid-weeks="${weeks}" aria-pressed="${weeks === weekCount}">${weeks} ${weeks === 1 ? "week" : "weeks"}</button>`).join("")}
           </div>
-        ` : '<p class="class-detail-empty">A published timetable period is required before taking attendance.</p>'}
-        <p class="class-attendance-status" data-attendance-session-status role="status"></p>
-        <div data-attendance-session-editor></div>
+          <p data-attendance-grid-count>${initialMarkedCount} marked · ${cellStates.size - initialMarkedCount} not marked</p>
+        </div>
+        ${meetingBlocks.length && gridMeetingsWithKeys.length ? `
+          <div class="class-attendance-grid-layout">
+            <div class="class-attendance-grid-table-wrap">
+              <table class="class-grade-table class-attendance-grid-table">
+                <thead><tr><th scope="col">Student</th>${gridMeetingsWithKeys.map((meeting) => `
+                  <th scope="col"><span>${this.escapeHtml(meeting.dateLabel)}</span><small>${this.escapeHtml(meeting.timeLabel)}</small><small>${this.escapeHtml(meeting.periodLabel)}</small></th>
+                `).join("")}</tr></thead>
+                <tbody>${students.length ? students.map((student, studentIndex) => `
+                  <tr><th scope="row">${this.escapeHtml(student.name)}</th>${gridMeetingsWithKeys.map((meeting) => {
+                    const state = cellStatesByStudentMeeting.get(`${String(student.id)}:${meeting.key}`);
+                    const ariaLabel = `Attendance for ${student.name} on ${meeting.dateLabel}`;
+                    const title = state.conflictingLegacyMarks
+                      ? "Earlier per-period attendance marks differ. Choose a status to resolve them."
+                      : "Select a status. You can also press P, A, L, or E while this cell is focused.";
+                    return `<td><div class="class-attendance-grid-cell-wrap">
+                      <select class="class-attendance-grid-cell" data-grid-cell-key="${this.escapeHtml(state.key)}" data-meeting-key="${this.escapeHtml(meeting.key)}" data-row-index="${studentIndex}" data-value="${this.escapeHtml(state.status)}" aria-label="${this.escapeHtml(ariaLabel)}" title="${this.escapeHtml(title)}">
+                        <option value="" label=""${state.status ? "" : " selected"}></option>
+                        <option value="present" label="P"${state.status === "present" ? " selected" : ""}>Present</option>
+                        <option value="absent" label="A"${state.status === "absent" ? " selected" : ""}>Absent</option>
+                        <option value="late" label="L"${state.status === "late" ? " selected" : ""}>Late</option>
+                        <option value="excused" label="E"${state.status === "excused" ? " selected" : ""}>Excused</option>
+                      </select>
+                      <span class="class-attendance-grid-chevron" aria-hidden="true">⌄</span>
+                    </div></td>`;
+                  }).join("")}</tr>
+                `).join("") : `<tr><td colspan="${gridMeetingsWithKeys.length + 1}">No students are enrolled in this class.</td></tr>`}</tbody>
+              </table>
+            </div>
+            <aside class="class-attendance-grid-details" aria-label="Selected attendance details">
+              <span class="class-attendance-grid-details-label">Selected student</span>
+              <strong data-attendance-grid-detail-student>${this.escapeHtml(students[0]?.name || "Select a student")}</strong>
+              <span class="class-attendance-grid-details-label">Meeting</span>
+              <p data-attendance-grid-detail-meeting>${gridMeetingsWithKeys.length ? this.escapeHtml(`${gridMeetingsWithKeys[0].dateLabel} · ${gridMeetingsWithKeys[0].timeLabel} · ${gridMeetingsWithKeys[0].periodLabel}`) : "No meetings in this date range."}</p>
+              <label for="attendance-grid-note">Meeting note</label>
+              <textarea id="attendance-grid-note" data-attendance-grid-note maxlength="500" rows="4" ${students.length && gridMeetingsWithKeys.length ? "" : "disabled"}></textarea>
+              <small>Notes save automatically and are attached to the selected student and meeting.</small>
+            </aside>
+          </div>
+        ` : meetingBlocks.length
+          ? '<p class="class-detail-empty">No scheduled meetings fall within this date range.</p>'
+          : '<p class="class-detail-empty">A published timetable period is required before taking attendance.</p>'}
+        <p class="class-attendance-grid-unmarked" data-attendance-grid-unmarked></p>
       </section>
       <section class="class-attendance-section class-attendance-view" data-attendance-view="summary"${selectedView === "summary" ? "" : " hidden"}>
         <h4>Attendance summary</h4>
@@ -652,6 +926,7 @@ const Classes = {
       </section>
       <section class="class-attendance-section class-attendance-view" data-attendance-view="sessions"${selectedView === "sessions" ? "" : " hidden"}>
         <h4>Recorded sessions</h4>
+        <p class="class-attendance-status" data-attendance-session-status role="status"></p>
         <div class="class-table-wrap">
           <table class="class-grade-table">
             <thead><tr><th>Date</th><th>Scheduled period</th><th></th></tr></thead>
@@ -661,54 +936,157 @@ const Classes = {
             }).join("") : '<tr><td colspan="3">No attendance sessions have been recorded.</td></tr>'}</tbody>
           </table>
         </div>
+        <div data-attendance-session-editor></div>
       </section>
     `;
 
-    const scheduleChoice = container.querySelector("[data-attendance-schedule-choice]");
-    const sessionDateInput = container.querySelector("[data-attendance-session-date]");
-    scheduleChoice?.addEventListener("change", () => {
-      const selectedSchedule = scheduleById.get(String(scheduleChoice.value));
-      if (!selectedSchedule) return;
-      const selectedDate = new Date(`${sessionDateInput.value}T12:00:00`);
-      if (Number.isNaN(selectedDate.getTime()) || selectedDate.getDay() !== Number(selectedSchedule.day_of_week)) {
-        sessionDateInput.value = this.getNextAttendanceDate(selectedSchedule.day_of_week);
+    const saveStatus = container.querySelector("[data-attendance-grid-save-status]");
+    const gridTable = container.querySelector(".class-attendance-grid-table");
+    const noteInput = container.querySelector("[data-attendance-grid-note]");
+    const selectedStudent = container.querySelector("[data-attendance-grid-detail-student]");
+    const selectedMeeting = container.querySelector("[data-attendance-grid-detail-meeting]");
+    const gridCount = container.querySelector("[data-attendance-grid-count]");
+    const unmarkedCount = container.querySelector("[data-attendance-grid-unmarked]");
+    const cellsByMeetingRow = new Map();
+    let activeCellState = null;
+    const updateCounts = () => {
+      const marked = [...cellStates.values()].filter((state) => Boolean(state.status)).length;
+      const total = students.length * gridMeetingsWithKeys.length;
+      if (gridCount) gridCount.textContent = `${marked} marked · ${total - marked} not marked`;
+      if (unmarkedCount) unmarkedCount.textContent = `${total - marked} blank cells count as Not marked.`;
+    };
+    const updateCellDetails = (select) => {
+      const state = cellStates.get(select.dataset.gridCellKey);
+      if (!state) return;
+      activeCellState = state;
+      const student = students.find((item) => String(item.id) === state.student_id);
+      const meeting = gridMeetingsWithKeys.find((item) => item.key === select.dataset.meetingKey);
+      if (selectedStudent) selectedStudent.textContent = student?.name || "Selected student";
+      if (selectedMeeting) selectedMeeting.textContent = meeting
+        ? `${meeting.dateLabel} · ${meeting.timeLabel} · ${meeting.periodLabel}`
+        : "Selected meeting";
+      if (noteInput) noteInput.value = state.note;
+    };
+    const setCellStatus = (select, value) => {
+      const state = cellStates.get(select.dataset.gridCellKey);
+      if (!state) return;
+      select.value = value;
+      select.dataset.value = value;
+      state.status = value;
+      state.conflictingLegacyMarks = false;
+      select.title = "Select a status. You can also press P, A, L, or E while this cell is focused.";
+      this.scheduleAttendanceGridSave(classId, state, sessionsByScheduleDate, saveStatus);
+      updateCounts();
+    };
+    const clearFillRange = () => {
+      gridTable?.querySelectorAll(".is-fill-range").forEach((cell) => cell.classList.remove("is-fill-range"));
+    };
+    const selectGridCell = (select) => {
+      if (!gridTable) return;
+      gridTable.querySelectorAll(".is-grid-selected").forEach((cell) => {
+        cell.classList.remove("is-grid-selected");
+        cell.querySelector(".class-attendance-grid-fill-handle")?.remove();
+      });
+      clearFillRange();
+      const cell = select.closest("td");
+      if (!cell) return;
+      cell.classList.add("is-grid-selected");
+      const handle = document.createElement("button");
+      handle.type = "button";
+      handle.className = "class-attendance-grid-fill-handle";
+      handle.setAttribute("aria-label", "Drag to fill this attendance status up or down the meeting column.");
+      handle.title = "Drag to fill status";
+      cell.appendChild(handle);
+      updateCellDetails(select);
+      handle.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        const sourceRow = Number(select.dataset.rowIndex);
+        const meetingKey = select.dataset.meetingKey;
+        let targetRow = sourceRow;
+        const clearPreview = () => {
+          gridTable.querySelectorAll(".is-fill-range").forEach((item) => item.classList.remove("is-fill-range"));
+        };
+        const showPreview = (row) => {
+          targetRow = row;
+          clearPreview();
+          for (let index = Math.min(sourceRow, targetRow); index <= Math.max(sourceRow, targetRow); index += 1) {
+            const target = cellsByMeetingRow.get(`${meetingKey}:${index}`);
+            target?.closest("td")?.classList.add("is-fill-range");
+          }
+        };
+        const onPointerMove = (moveEvent) => {
+          const target = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)
+            ?.closest(".class-attendance-grid-cell");
+          if (target?.dataset.meetingKey === meetingKey) showPreview(Number(target.dataset.rowIndex));
+        };
+        const onPointerUp = () => {
+          document.removeEventListener("pointermove", onPointerMove);
+          document.removeEventListener("pointerup", onPointerUp);
+          document.removeEventListener("pointercancel", onPointerUp);
+          if (targetRow === sourceRow) {
+            clearPreview();
+            return;
+          }
+          for (let index = Math.min(sourceRow, targetRow); index <= Math.max(sourceRow, targetRow); index += 1) {
+            const target = cellsByMeetingRow.get(`${meetingKey}:${index}`);
+            if (target && target !== select) setCellStatus(target, select.value);
+          }
+        };
+        showPreview(sourceRow);
+        document.addEventListener("pointermove", onPointerMove);
+        document.addEventListener("pointerup", onPointerUp);
+        document.addEventListener("pointercancel", onPointerUp);
+      });
+    };
+
+    gridTable?.querySelectorAll(".class-attendance-grid-cell").forEach((select) => {
+      cellsByMeetingRow.set(`${select.dataset.meetingKey}:${select.dataset.rowIndex}`, select);
+      select.addEventListener("focus", () => selectGridCell(select));
+      select.addEventListener("change", () => setCellStatus(select, select.value));
+      select.addEventListener("keydown", (event) => {
+        const shortcuts = { p: "present", a: "absent", l: "late", e: "excused" };
+        const key = event.key.toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(shortcuts, key)) {
+          event.preventDefault();
+          setCellStatus(select, shortcuts[key]);
+        } else if (event.key === "Backspace" || event.key === "Delete") {
+          event.preventDefault();
+          setCellStatus(select, "");
+        }
+      });
+    });
+    const firstCell = gridTable?.querySelector(".class-attendance-grid-cell");
+    if (firstCell) selectGridCell(firstCell);
+    noteInput?.addEventListener("input", () => {
+      if (!activeCellState) return;
+      activeCellState.note = noteInput.value;
+      this.scheduleAttendanceGridSave(classId, activeCellState, sessionsByScheduleDate, saveStatus);
+    });
+    this.updateAttendanceGridSaveStatus(saveStatus, classId);
+    updateCounts();
+
+    container.querySelector("[data-attendance-grid-start]")?.addEventListener("change", async (event) => {
+      const nextDate = event.currentTarget.value;
+      if (!nextDate) return;
+      const saved = await this.flushAttendanceGridSaves(classId);
+      if (!saved) {
+        event.currentTarget.value = startDate;
+        return;
       }
+      localStorage.setItem(`attendance-grid-start:${classId}`, nextDate);
+      await this.loadClassAttendance(classId);
+    });
+    container.querySelectorAll("[data-attendance-grid-weeks]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const weeks = Number(button.dataset.attendanceGridWeeks);
+        if (![1, 2, 3, 4].includes(weeks) || weeks === this.attendanceGridWeeks) return;
+        const saved = await this.flushAttendanceGridSaves(classId);
+        if (!saved) return;
+        this.attendanceGridWeeks = weeks;
+        await this.loadClassAttendance(classId);
+      });
     });
 
-    container.querySelector("[data-attendance-create-session]")?.addEventListener("click", async () => {
-      const status = container.querySelector("[data-attendance-session-status]");
-      status.textContent = "";
-      const scheduleId = container.querySelector("[data-attendance-schedule-choice]").value;
-      const sessionDate = container.querySelector("[data-attendance-session-date]").value;
-      const selectedSchedule = scheduleById.get(String(scheduleId));
-      if (!sessionDate) {
-        status.textContent = "Choose a class date before opening attendance.";
-        return;
-      }
-      if (!selectedSchedule) {
-        status.textContent = "Choose a published timetable period.";
-        return;
-      }
-      const selectedDate = new Date(`${sessionDate}T12:00:00`);
-      const scheduleDay = Number(selectedSchedule.day_of_week);
-      if (Number.isNaN(selectedDate.getTime()) || selectedDate.getDay() !== scheduleDay) {
-        status.textContent = `Choose a ${days[scheduleDay] || "valid date"} for the selected period.`;
-        return;
-      }
-      try {
-        const result = await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/attendance/sessions`, {
-          method: "POST",
-          body: {
-            schedulePeriodId: scheduleId,
-            sessionDate
-          }
-        });
-        await this.openAttendanceSession(classId, result.session.id);
-        status.textContent = "Attendance session opened.";
-      } catch (error) {
-        status.textContent = error.message || "Could not open attendance.";
-      }
-    });
     container.querySelectorAll("[data-attendance-open-session]").forEach((button) => {
       button.addEventListener("click", async () => {
         const status = container.querySelector("[data-attendance-session-status]");

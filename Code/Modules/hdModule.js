@@ -94,14 +94,14 @@ const HD = {
               </button>
             </div>
             <nav class="class-workspace-nav hd-section-tabs" aria-label="Administration sections">
-              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-users" ? " active" : ""}" data-section="hd-users" data-short="L" aria-label="Live Accounts" title="Live Accounts"${this.activeSection === "hd-users" ? ' aria-current="page"' : ""}>
-                <span class="class-workspace-nav-label">Live Accounts</span><span>${users.length}</span>
+              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-users" ? " active" : ""}" data-section="hd-users" aria-label="Live Accounts" title="Live Accounts"${this.activeSection === "hd-users" ? ' aria-current="page"' : ""}>
+                ${UI.workspaceIcon("live-accounts")}<span class="class-workspace-nav-label">Live Accounts</span><span>${users.length}</span>
               </button>
-              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-unverified" ? " active" : ""}" data-section="hd-unverified" data-short="U" aria-label="Unverified Accounts" title="Unverified Accounts"${this.activeSection === "hd-unverified" ? ' aria-current="page"' : ""}>
-                <span class="class-workspace-nav-label">Unverified Accounts</span><span id="hd-unverified-count">—</span>
+              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-unverified" ? " active" : ""}" data-section="hd-unverified" aria-label="Unverified Accounts" title="Unverified Accounts"${this.activeSection === "hd-unverified" ? ' aria-current="page"' : ""}>
+                ${UI.workspaceIcon("unverified")}<span class="class-workspace-nav-label">Unverified Accounts</span><span id="hd-unverified-count">—</span>
               </button>
-              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-join-requests" ? " active" : ""}" data-section="hd-join-requests" data-short="J" aria-label="Join requests" title="Join requests"${this.activeSection === "hd-join-requests" ? ' aria-current="page"' : ""}>
-                <span class="class-workspace-nav-label">Join requests</span><span id="hd-request-count">—</span>
+              <button type="button" class="hd-section-tab class-tab-btn class-workspace-nav-button${this.activeSection === "hd-join-requests" ? " active" : ""}" data-section="hd-join-requests" aria-label="Join requests" title="Join requests"${this.activeSection === "hd-join-requests" ? ' aria-current="page"' : ""}>
+                ${UI.workspaceIcon("join-requests")}<span class="class-workspace-nav-label">Join requests</span><span id="hd-request-count">—</span>
               </button>
             </nav>
           </aside>

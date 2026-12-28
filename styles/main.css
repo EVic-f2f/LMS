@@ -2724,7 +2724,7 @@ body.lms-app .hd-section-tab.active {
   color: #111111;
 }
 
-body.lms-app .hd-section-tab span {
+body.lms-app .hd-section-tab > span:not(.class-workspace-nav-label):not(.class-workspace-nav-icon) {
   display: inline-grid;
   min-width: 20px;
   height: 20px;
@@ -3928,7 +3928,8 @@ body.lms-app .class-workspace-sidebar-toggle {
 }
 
 body.lms-app .class-workspace-sidebar-toggle:hover,
-body.lms-app .class-workspace-sidebar-toggle:focus-visible {
+body.lms-app .class-workspace-sidebar-toggle:focus-visible,
+body.lms-app .class-workspace-sidebar-toggle:active {
   background: transparent;
   color: var(--app-ink);
 }
@@ -3984,6 +3985,14 @@ body.lms-app .class-workspace-nav-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+body.lms-app .class-workspace-nav-icon {
+  display: none;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
 }
 
 body.lms-app .class-sidebar-attendance-group {
@@ -4078,16 +4087,11 @@ body.lms-app .class-workspace-sidebar.is-collapsed .class-sidebar-chevron {
 }
 
 body.lms-app .class-workspace-sidebar.is-collapsed .class-workspace-nav-button::before {
-  content: attr(data-short);
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border-radius: 7px;
-  background: #edf1f7;
-  color: #526174;
-  font-size: 0.72rem;
-  font-weight: 700;
+  display: none;
+}
+
+body.lms-app .class-workspace-sidebar.is-collapsed .class-workspace-nav-icon {
+  display: inline-grid;
 }
 
 body.lms-app.class-detail-sidebar-open .class-detail-hero {
@@ -4219,6 +4223,7 @@ body.lms-app.class-detail-sidebar-open .class-attendance-view[hidden] {
     font-size: 0.78rem;
   }
 
+  body.lms-app .class-workspace-sidebar.is-collapsed .class-workspace-nav-icon,
   body.lms-app .class-workspace-sidebar.is-collapsed .class-workspace-nav-button::before,
   body.lms-app .class-workspace-sidebar.is-collapsed .class-sidebar-chevron {
     display: none !important;
@@ -4263,6 +4268,362 @@ body.lms-app [data-class-attendance-content] {
 body.lms-app .class-attendance-section {
   display: grid;
   gap: 12px;
+}
+
+body.lms-app .class-attendance-grid-heading,
+body.lms-app .class-attendance-grid-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+body.lms-app .class-attendance-grid-heading h4,
+body.lms-app .class-attendance-grid-heading p {
+  margin: 0;
+}
+
+body.lms-app .class-attendance-grid-heading > div {
+  display: grid;
+  gap: 4px;
+}
+
+body.lms-app .class-attendance-grid-heading > div > p,
+body.lms-app .class-attendance-grid-save-status,
+body.lms-app .class-attendance-grid-toolbar > p {
+  color: var(--app-muted);
+  font-size: 0.72rem;
+}
+
+body.lms-app .class-attendance-grid-save-status {
+  min-height: 18px;
+  margin: 0;
+}
+
+body.lms-app .class-attendance-grid-save-status.is-error {
+  color: #b42318;
+}
+
+body.lms-app .class-attendance-grid-toolbar {
+  justify-content: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: #faf9f8;
+}
+
+body.lms-app .class-attendance-grid-toolbar > label {
+  display: grid;
+  gap: 4px;
+  color: var(--app-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+body.lms-app .class-attendance-grid-toolbar input[type="date"] {
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 0.74rem;
+}
+
+body.lms-app .class-attendance-grid-week-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+body.lms-app .class-attendance-grid-week-control button {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--app-line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--app-muted);
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+body.lms-app .class-attendance-grid-week-control button.is-active {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  font-weight: 750;
+}
+
+body.lms-app .class-attendance-grid-week-control button:focus-visible,
+body.lms-app .class-attendance-grid-toolbar input:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+body.lms-app .class-attendance-grid-toolbar > p {
+  margin: 0 0 0 auto;
+}
+
+body.lms-app .class-attendance-grid-layout {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 230px);
+  align-items: start;
+  gap: 14px;
+}
+
+body.lms-app .class-attendance-grid-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--app-line);
+  border-radius: 11px;
+  overscroll-behavior: contain;
+}
+
+body.lms-app .class-attendance-grid-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: fixed;
+}
+
+body.lms-app .class-attendance-grid-table th,
+body.lms-app .class-attendance-grid-table td {
+  min-width: 112px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--app-line);
+  vertical-align: middle;
+}
+
+body.lms-app .class-attendance-grid-table thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: 66px;
+  background: #faf9f8;
+  text-align: center;
+}
+
+body.lms-app .class-attendance-grid-table thead th > span,
+body.lms-app .class-attendance-grid-table thead th > small {
+  display: block;
+}
+
+body.lms-app .class-attendance-grid-table thead th > span {
+  color: var(--app-ink);
+  font-size: 0.73rem;
+}
+
+body.lms-app .class-attendance-grid-table thead th > small {
+  margin-top: 3px;
+  color: var(--app-muted);
+  font-size: 0.63rem;
+  font-weight: 500;
+}
+
+body.lms-app .class-attendance-grid-table th:first-child {
+  position: sticky;
+  z-index: 3;
+  left: 0;
+  width: 184px;
+  min-width: 184px;
+  max-width: 184px;
+  background: #fff;
+  text-align: left;
+}
+
+body.lms-app .class-attendance-grid-table thead th:first-child {
+  z-index: 4;
+  background: #faf9f8;
+}
+
+body.lms-app .class-attendance-grid-table tbody th:first-child {
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+body.lms-app .class-attendance-grid-table td {
+  height: 50px;
+}
+
+body.lms-app .class-attendance-grid-table tr:last-child > * {
+  border-bottom: 0;
+}
+
+body.lms-app .class-attendance-grid-cell-wrap {
+  position: relative;
+  min-width: 90px;
+  height: 36px;
+}
+
+body.lms-app .class-attendance-grid-cell {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 5px 25px 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  appearance: none;
+  background: transparent;
+  color: var(--app-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 750;
+  text-align: center;
+  cursor: pointer;
+}
+
+body.lms-app .class-attendance-grid-cell[data-value="present"] {
+  color: #176b37;
+}
+
+body.lms-app .class-attendance-grid-cell[data-value="absent"] {
+  color: #a12621;
+}
+
+body.lms-app .class-attendance-grid-cell[data-value="late"] {
+  color: #8a5700;
+}
+
+body.lms-app .class-attendance-grid-cell[data-value="excused"] {
+  color: #235d98;
+}
+
+body.lms-app .class-attendance-grid-cell:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+body.lms-app .class-attendance-grid-chevron {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  color: var(--app-muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-55%);
+}
+
+body.lms-app .class-attendance-grid-table td.is-grid-selected {
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+
+body.lms-app .class-attendance-grid-table td.is-fill-range {
+  outline: 1px dashed #2563eb;
+  outline-offset: -4px;
+}
+
+body.lms-app .class-attendance-grid-fill-handle {
+  position: absolute;
+  z-index: 2;
+  right: 1px;
+  bottom: 1px;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 1px solid #fff;
+  border-radius: 2px;
+  background: #2563eb;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+body.lms-app .class-attendance-grid-details {
+  display: grid;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid var(--app-line);
+  border-radius: 11px;
+  background: #faf9f8;
+}
+
+body.lms-app .class-attendance-grid-details-label {
+  color: var(--app-muted);
+  font-size: 0.64rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+body.lms-app .class-attendance-grid-details > strong {
+  color: var(--app-ink);
+  font-size: 0.8rem;
+}
+
+body.lms-app .class-attendance-grid-details > p {
+  margin: 0 0 4px;
+  color: var(--app-ink);
+  font-size: 0.73rem;
+}
+
+body.lms-app .class-attendance-grid-details > label {
+  color: var(--app-ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+body.lms-app .class-attendance-grid-details textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+body.lms-app .class-attendance-grid-details textarea:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+body.lms-app .class-attendance-grid-details > small,
+body.lms-app .class-attendance-grid-unmarked {
+  color: var(--app-muted);
+  font-size: 0.67rem;
+}
+
+body.lms-app .class-attendance-grid-unmarked {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  body.lms-app .class-attendance-grid-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.lms-app .class-attendance-grid-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  body.lms-app .class-attendance-grid-details > label,
+  body.lms-app .class-attendance-grid-details textarea,
+  body.lms-app .class-attendance-grid-details > small {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  body.lms-app .class-attendance-grid-toolbar {
+    align-items: flex-start;
+  }
+
+  body.lms-app .class-attendance-grid-toolbar > p {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  body.lms-app .class-attendance-grid-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 body.lms-app .class-attendance-section > h4,
@@ -9081,7 +9442,7 @@ body.lms-app.hd-context-sidebar-open .hd-section-tab.active {
   color: #194da6;
 }
 
-body.lms-app.hd-context-sidebar-open .hd-section-tab > span:not(.class-workspace-nav-label) {
+body.lms-app.hd-context-sidebar-open .hd-section-tab > span:not(.class-workspace-nav-label):not(.class-workspace-nav-icon) {
   display: inline-grid;
   min-width: 20px;
   height: 20px;
@@ -9098,7 +9459,7 @@ body.lms-app.hd-context-sidebar-open .hd-section-panel[hidden] {
   display: none !important;
 }
 
-body.lms-app.hd-context-sidebar-open .hd-context-sidebar.is-collapsed .hd-section-tab > span:not(.class-workspace-nav-label) {
+body.lms-app.hd-context-sidebar-open .hd-context-sidebar.is-collapsed .hd-section-tab > span:not(.class-workspace-nav-label):not(.class-workspace-nav-icon) {
   display: none;
 }
 
@@ -9166,7 +9527,7 @@ body.lms-app:not(.hd-context-sidebar-open) #hd-context-sidebar {
     display: block !important;
   }
 
-  body.lms-app.hd-context-sidebar-open .hd-context-sidebar.is-collapsed.is-open .hd-section-tab > span:not(.class-workspace-nav-label) {
+  body.lms-app.hd-context-sidebar-open .hd-context-sidebar.is-collapsed.is-open .hd-section-tab > span:not(.class-workspace-nav-label):not(.class-workspace-nav-icon) {
     display: inline-grid !important;
   }
 }
