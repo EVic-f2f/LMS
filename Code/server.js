@@ -1953,7 +1953,7 @@ function handleRequest(req, res) {
     const classApiMatch = pathname === "/api/classes"
         || /^\/api\/classes\/[^/]+(?:\/join-requests(?:\/[^/]+\/respond)?|\/grades)?$/.test(pathname)
         || /^\/api\/classes\/[^/]+\/quizzes(?:\/[^/]+(?:\/submit)?)?$/.test(pathname)
-        || /^\/api\/classes\/[^/]+\/attendance(?:\/sessions(?:\/[^/]+)?)?$/.test(pathname);
+        || /^\/api\/classes\/[^/]+\/attendance(?:\/sessions(?:\/[^/]+(?:\/records)?)?)?$/.test(pathname);
     if (classApiMatch) {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {

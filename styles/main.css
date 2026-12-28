@@ -4459,12 +4459,13 @@ body.lms-app .class-attendance-grid-cell-wrap {
 }
 
 body.lms-app .class-attendance-grid-cell {
-  display: block;
+  display: grid;
+  place-items: center;
   width: 100%;
   height: 100%;
-  padding: 5px 25px 5px 8px;
-  border: 1px solid transparent;
-  border-radius: 5px;
+  padding: 5px 25px;
+  border: 0;
+  border-radius: 0;
   appearance: none;
   background: transparent;
   color: var(--app-muted);
@@ -4473,6 +4474,7 @@ body.lms-app .class-attendance-grid-cell {
   font-weight: 750;
   text-align: center;
   cursor: pointer;
+  outline: none;
 }
 
 body.lms-app .class-attendance-grid-cell[data-value="present"] {
@@ -4492,25 +4494,93 @@ body.lms-app .class-attendance-grid-cell[data-value="excused"] {
 }
 
 body.lms-app .class-attendance-grid-cell:focus-visible {
-  position: relative;
-  z-index: 1;
-  outline: 2px solid #2563eb;
-  outline-offset: -2px;
+  outline: none;
 }
 
 body.lms-app .class-attendance-grid-chevron {
+  display: none;
   position: absolute;
   top: 50%;
-  right: 7px;
+  right: 2px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   color: var(--app-muted);
+  font: inherit;
   font-size: 0.8rem;
   line-height: 1;
-  pointer-events: none;
-  transform: translateY(-55%);
+  cursor: pointer;
+  transform: translateY(-50%);
 }
 
 body.lms-app .class-attendance-grid-table td.is-grid-selected {
+  position: relative;
+  z-index: 1;
   box-shadow: inset 0 0 0 2px #2563eb;
+}
+
+body.lms-app .class-attendance-grid-table td.is-grid-selected .class-attendance-grid-chevron {
+  display: grid;
+}
+
+body.lms-app .class-attendance-grid-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  width: 116px;
+  max-width: calc(100vw - 24px);
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgb(20 30 48 / 18%);
+}
+
+body.lms-app .class-attendance-grid-menu[hidden] {
+  display: none;
+}
+
+body.lms-app .class-attendance-grid-menu.opens-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+body.lms-app .class-attendance-grid-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 29px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 0.68rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+body.lms-app .class-attendance-grid-menu > button:hover,
+body.lms-app .class-attendance-grid-menu > button[aria-pressed="true"] {
+  background: #eaf1ff;
+  color: #1d4ed8;
+}
+
+body.lms-app .class-attendance-grid-menu-code {
+  width: 14px;
+  color: #1d4ed8;
+  font-weight: 800;
+  text-align: center;
 }
 
 body.lms-app .class-attendance-grid-table td.is-fill-range {
@@ -4523,14 +4593,31 @@ body.lms-app .class-attendance-grid-fill-handle {
   z-index: 2;
   right: 1px;
   bottom: 1px;
-  width: 9px;
-  height: 9px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
   padding: 0;
   border: 1px solid #fff;
   border-radius: 2px;
   background: #2563eb;
-  cursor: crosshair;
+  box-shadow: 0 0 0 1px #2563eb;
+  cursor: grab;
   touch-action: none;
+}
+
+body.lms-app .class-attendance-grid-fill-handle:active {
+  cursor: grabbing;
+}
+
+body.lms-app .class-attendance-grid-fill-handle::before {
+  display: block;
+  width: 4px;
+  height: 4px;
+  margin: auto;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
 }
 
 body.lms-app .class-attendance-grid-details {

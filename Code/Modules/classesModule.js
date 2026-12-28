@@ -784,6 +784,16 @@ const Classes = {
       : 1;
     this.attendanceGridWeeks = weekCount;
     const gridMeetings = this.buildAttendanceGridMeetings(meetingBlocks, startDate, weekCount);
+    const attendanceStatusOptions = [
+      { value: "", code: "—", label: "Not marked" },
+      { value: "present", code: "P", label: "Present" },
+      { value: "absent", code: "A", label: "Absent" },
+      { value: "late", code: "L", label: "Late" },
+      { value: "excused", code: "E", label: "Excused" }
+    ];
+    const attendanceStatusCodes = Object.fromEntries(
+      attendanceStatusOptions.filter((option) => option.value).map((option) => [option.value, option.code])
+    );
     const cellStates = new Map();
     const gridMeetingsWithKeys = gridMeetings.map((meeting) => ({
       ...meeting,
@@ -881,18 +891,20 @@ const Classes = {
                   <tr><th scope="row">${this.escapeHtml(student.name)}</th>${gridMeetingsWithKeys.map((meeting) => {
                     const state = cellStatesByStudentMeeting.get(`${String(student.id)}:${meeting.key}`);
                     const ariaLabel = `Attendance for ${student.name} on ${meeting.dateLabel}`;
+                    const selectedStatus = attendanceStatusOptions.find((option) => option.value === state.status);
                     const title = state.conflictingLegacyMarks
-                      ? "Earlier per-period attendance marks differ. Choose a status to resolve them."
-                      : "Select a status. You can also press P, A, L, or E while this cell is focused.";
+                      ? "Earlier per-period attendance marks differ. Select this cell, then use its arrow to resolve them."
+                      : "Click to select this cell. Use its arrow to choose a status, or press P, A, L, or E.";
                     return `<td><div class="class-attendance-grid-cell-wrap">
-                      <select class="class-attendance-grid-cell" data-grid-cell-key="${this.escapeHtml(state.key)}" data-meeting-key="${this.escapeHtml(meeting.key)}" data-row-index="${studentIndex}" data-value="${this.escapeHtml(state.status)}" aria-label="${this.escapeHtml(ariaLabel)}" title="${this.escapeHtml(title)}">
-                        <option value="" label=""${state.status ? "" : " selected"}></option>
-                        <option value="present" label="P"${state.status === "present" ? " selected" : ""}>Present</option>
-                        <option value="absent" label="A"${state.status === "absent" ? " selected" : ""}>Absent</option>
-                        <option value="late" label="L"${state.status === "late" ? " selected" : ""}>Late</option>
-                        <option value="excused" label="E"${state.status === "excused" ? " selected" : ""}>Excused</option>
-                      </select>
-                      <span class="class-attendance-grid-chevron" aria-hidden="true">⌄</span>
+                      <button type="button" class="class-attendance-grid-cell" data-grid-cell-key="${this.escapeHtml(state.key)}" data-meeting-key="${this.escapeHtml(meeting.key)}" data-row-index="${studentIndex}" data-value="${this.escapeHtml(state.status)}" data-cell-label="${this.escapeHtml(ariaLabel)}" aria-label="${this.escapeHtml(`${ariaLabel}, ${selectedStatus?.label || "Not marked"}`)}" title="${this.escapeHtml(title)}">${attendanceStatusCodes[state.status] || ""}</button>
+                      <button type="button" class="class-attendance-grid-chevron" aria-label="Change attendance for ${this.escapeHtml(student.name)} on ${this.escapeHtml(meeting.dateLabel)}" aria-expanded="false" title="Choose attendance status">⌄</button>
+                      <div class="class-attendance-grid-menu" role="group" aria-label="Attendance status choices" hidden>
+                        ${attendanceStatusOptions.map((option) => `
+                          <button type="button" data-attendance-status="${option.value}" aria-pressed="${state.status === option.value}">
+                            <span class="class-attendance-grid-menu-code">${option.code}</span><span>${option.label}</span>
+                          </button>
+                        `).join("")}
+                      </div>
                     </div></td>`;
                   }).join("")}</tr>
                 `).join("") : `<tr><td colspan="${gridMeetingsWithKeys.length + 1}">No students are enrolled in this class.</td></tr>`}</tbody>
@@ -970,19 +982,34 @@ const Classes = {
     const setCellStatus = (select, value) => {
       const state = cellStates.get(select.dataset.gridCellKey);
       if (!state) return;
-      select.value = value;
       select.dataset.value = value;
+      select.textContent = attendanceStatusCodes[value] || "";
+      const selectedStatus = attendanceStatusOptions.find((option) => option.value === value);
+      select.setAttribute("aria-label", `${select.dataset.cellLabel}, ${selectedStatus?.label || "Not marked"}`);
       state.status = value;
       state.conflictingLegacyMarks = false;
-      select.title = "Select a status. You can also press P, A, L, or E while this cell is focused.";
+      select.title = "Click to select this cell. Use its arrow to choose a status, or press P, A, L, or E.";
+      select.closest(".class-attendance-grid-cell-wrap")
+        ?.querySelectorAll("[data-attendance-status]")
+        .forEach((option) => option.setAttribute("aria-pressed", String(option.dataset.attendanceStatus === value)));
       this.scheduleAttendanceGridSave(classId, state, sessionsByScheduleDate, saveStatus);
       updateCounts();
+    };
+    const closeAttendanceMenus = () => {
+      gridTable?.querySelectorAll(".class-attendance-grid-menu:not([hidden])").forEach((menu) => {
+        menu.hidden = true;
+        menu.classList.remove("opens-up");
+        menu.closest(".class-attendance-grid-cell-wrap")
+          ?.querySelector(".class-attendance-grid-chevron")
+          ?.setAttribute("aria-expanded", "false");
+      });
     };
     const clearFillRange = () => {
       gridTable?.querySelectorAll(".is-fill-range").forEach((cell) => cell.classList.remove("is-fill-range"));
     };
     const selectGridCell = (select) => {
       if (!gridTable) return;
+      closeAttendanceMenus();
       gridTable.querySelectorAll(".is-grid-selected").forEach((cell) => {
         cell.classList.remove("is-grid-selected");
         cell.querySelector(".class-attendance-grid-fill-handle")?.remove();
@@ -1029,7 +1056,7 @@ const Classes = {
           }
           for (let index = Math.min(sourceRow, targetRow); index <= Math.max(sourceRow, targetRow); index += 1) {
             const target = cellsByMeetingRow.get(`${meetingKey}:${index}`);
-            if (target && target !== select) setCellStatus(target, select.value);
+            if (target && target !== select) setCellStatus(target, select.dataset.value);
           }
         };
         showPreview(sourceRow);
@@ -1042,7 +1069,7 @@ const Classes = {
     gridTable?.querySelectorAll(".class-attendance-grid-cell").forEach((select) => {
       cellsByMeetingRow.set(`${select.dataset.meetingKey}:${select.dataset.rowIndex}`, select);
       select.addEventListener("focus", () => selectGridCell(select));
-      select.addEventListener("change", () => setCellStatus(select, select.value));
+      select.addEventListener("click", () => selectGridCell(select));
       select.addEventListener("keydown", (event) => {
         const shortcuts = { p: "present", a: "absent", l: "late", e: "excused" };
         const key = event.key.toLowerCase();
@@ -1052,6 +1079,40 @@ const Classes = {
         } else if (event.key === "Backspace" || event.key === "Delete") {
           event.preventDefault();
           setCellStatus(select, "");
+        }
+      });
+      const wrapper = select.closest(".class-attendance-grid-cell-wrap");
+      const toggle = wrapper?.querySelector(".class-attendance-grid-chevron");
+      const menu = wrapper?.querySelector(".class-attendance-grid-menu");
+      toggle?.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const wasOpen = menu && !menu.hidden;
+        closeAttendanceMenus();
+        if (wasOpen || !menu) return;
+        selectGridCell(select);
+        menu.hidden = false;
+        const tableWrap = gridTable.closest(".class-attendance-grid-table-wrap");
+        const tableBounds = tableWrap?.getBoundingClientRect();
+        const toggleBounds = toggle.getBoundingClientRect();
+        const spaceBelow = tableBounds ? tableBounds.bottom - toggleBounds.bottom : Number.POSITIVE_INFINITY;
+        const spaceAbove = tableBounds ? toggleBounds.top - tableBounds.top : 0;
+        menu.classList.toggle("opens-up", menu.offsetHeight > spaceBelow && spaceAbove > spaceBelow);
+        toggle.setAttribute("aria-expanded", "true");
+        menu.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      menu?.addEventListener("click", (event) => {
+        const option = event.target.closest("[data-attendance-status]");
+        if (!option) return;
+        setCellStatus(select, option.dataset.attendanceStatus);
+        closeAttendanceMenus();
+        toggle?.focus();
+      });
+      menu?.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeAttendanceMenus();
+          toggle?.focus();
         }
       });
     });
