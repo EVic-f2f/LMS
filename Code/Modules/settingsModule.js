@@ -15,6 +15,7 @@ const Settings = {
   staleTimetableWarningId: "",
   selectedStaffTeacherId: "",
   staffLoadRequestId: 0,
+  gradeRuleOptions: { reportingPeriods: [], levels: [], subjects: [] },
 
   async load() {
     try {
@@ -173,14 +174,15 @@ const Settings = {
             <div data-csv-import-panel></div>
           </section>
           <section class="settings-panel ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-panel="gradeweights">
-            <div class="settings-panel-heading"><h3>Grade weights</h3><p>Configure the school-wide Coursework and Exam split.</p></div>
+            <div class="settings-panel-heading"><h3>Grade weights</h3><p>Set the school default and add scoped weight rules for reporting periods, forms, subjects, or form-and-subject combinations.</p></div>
             <div class="grade-weight-grid">
-              <label class="settings-field"><span>Coursework name</span><input class="settings-input" type="text" id="grade-coursework-name" value="Coursework"></label>
-              <label class="settings-field"><span>Coursework weight</span><input class="settings-input" type="number" min="0" max="100" id="grade-coursework-weight" value="40"></label>
-              <label class="settings-field"><span>Exam name</span><input class="settings-input" type="text" id="grade-exam-name" value="Exam"></label>
-              <label class="settings-field"><span>Exam weight</span><input class="settings-input" type="number" min="0" max="100" id="grade-exam-weight" value="60"></label>
               <label class="settings-field"><span>Rounding places</span><select class="settings-input" id="grade-rounding"><option value="0">Whole number</option><option value="1" selected>1 decimal place</option><option value="2">2 decimal places</option><option value="4">4 decimal places</option></select></label>
             </div>
+            <div class="grade-rules-heading">
+              <div><h4>Weight rules</h4><p>Each rule contains assessment buckets that total 100%. The school default is the fallback rule.</p></div>
+              <button type="button" class="app-secondary-button" data-grade-rule-add>Add rule</button>
+            </div>
+            <div class="grade-rule-list" data-grade-rule-list></div>
             <p class="grade-weight-status" id="grade-weight-status" role="status"></p>
             <button type="button" class="app-primary-button" id="save-grade-weights">Save grade weights</button>
           </section>
@@ -1196,40 +1198,244 @@ const Settings = {
     });
   },
 
+  defaultGradeWeightRule(config = {}) {
+    return {
+      name: "School default",
+      scope: "school",
+      isDefault: true,
+      reportingPeriodId: "",
+      levelId: "",
+      subjectId: "",
+      buckets: [
+        { name: config.courseworkName || "Coursework", type: "coursework", weight: Number(config.courseworkWeight ?? 40) },
+        { name: config.examName || "Exam", type: "exam", weight: Number(config.examWeight ?? 60) }
+      ]
+    };
+  },
+
+  renderGradeWeightRules(container, rules) {
+    const list = container.querySelector("[data-grade-rule-list]");
+    if (!list) return;
+    const scopes = [
+      ["school", "School-wide"],
+      ["reporting_period", "Reporting period"],
+      ["form", "Form"],
+      ["subject", "Subject"],
+      ["form_subject", "Form and subject"]
+    ];
+    const optionMarkup = (rows, selectedId, getLabel) => [
+      `<option value="">Choose one</option>`,
+      ...rows.map((row) => `<option value="${this.escapeHtml(row.id)}" ${String(row.id) === String(selectedId || "") ? "selected" : ""}>${this.escapeHtml(getLabel(row))}</option>`)
+    ].join("");
+
+    list.innerHTML = rules.map((rule, ruleIndex) => `
+      <article class="grade-rule-card" data-grade-rule-card data-rule-id="${this.escapeHtml(rule.id || "")}">
+        <div class="grade-rule-header">
+          <label class="settings-field"><span>Rule name</span><input class="settings-input" data-rule-name maxlength="100" value="${this.escapeHtml(rule.name || "")}"></label>
+          <label class="settings-field"><span>Applies to</span><select class="settings-input" data-rule-scope>${scopes.map(([value, label]) => `<option value="${value}" ${rule.scope === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+          <label class="grade-rule-default"><input type="checkbox" data-rule-default ${rule.isDefault ? "checked" : ""}><span>School default</span></label>
+          <button type="button" class="app-secondary-button" data-rule-remove aria-label="Remove ${this.escapeHtml(rule.name || `rule ${ruleIndex + 1}`)}">Remove rule</button>
+        </div>
+        <div class="grade-rule-targets">
+          <label class="settings-field" data-scope-field="reporting_period"><span>Reporting period</span><select class="settings-input" data-rule-period>${optionMarkup(this.gradeRuleOptions.reportingPeriods, rule.reportingPeriodId, (row) => row.name || row.id)}</select></label>
+          <label class="settings-field" data-scope-field="form"><span>Form</span><select class="settings-input" data-rule-level>${optionMarkup(this.gradeRuleOptions.levels, rule.levelId, (row) => row.name || row.id)}</select></label>
+          <label class="settings-field" data-scope-field="subject"><span>Subject</span><select class="settings-input" data-rule-subject>${optionMarkup(this.gradeRuleOptions.subjects, rule.subjectId, (row) => [row.code, row.name].filter(Boolean).join(" - ") || row.id)}</select></label>
+        </div>
+        <div class="grade-rule-bucket-heading"><strong>Assessment buckets</strong><button type="button" class="app-secondary-button" data-bucket-add>Add bucket</button></div>
+        <div class="grade-rule-buckets">
+          ${(Array.isArray(rule.buckets) ? rule.buckets : []).map((bucket) => `
+            <div class="grade-rule-bucket" data-grade-rule-bucket>
+              <label class="settings-field"><span>Bucket name</span><input class="settings-input" data-bucket-name maxlength="100" value="${this.escapeHtml(bucket.name || "")}"></label>
+              <label class="settings-field"><span>Category</span><select class="settings-input" data-bucket-type>${["coursework", "exam", "custom"].map((type) => `<option value="${type}" ${bucket.type === type ? "selected" : ""}>${type === "coursework" ? "Coursework" : type === "exam" ? "Exam" : "Custom"}</option>`).join("")}</select></label>
+              <label class="settings-field"><span>Weight (%)</span><input class="settings-input" type="number" min="0" max="100" step="0.01" data-bucket-weight value="${this.escapeHtml(bucket.weight ?? "")}"></label>
+              <button type="button" class="app-secondary-button" data-bucket-remove aria-label="Remove bucket">Remove</button>
+            </div>
+          `).join("")}
+        </div>
+      </article>
+    `).join("");
+    this.updateGradeRuleTargets(list);
+  },
+
+  collectGradeWeightRules(container) {
+    return [...container.querySelectorAll("[data-grade-rule-card]")].map((card) => {
+      const scope = card.querySelector("[data-rule-scope]").value;
+      return {
+        id: card.dataset.ruleId || "",
+        name: card.querySelector("[data-rule-name]").value.trim(),
+        scope,
+        isDefault: card.querySelector("[data-rule-default]").checked,
+        reportingPeriodId: scope.includes("reporting_period") ? card.querySelector("[data-rule-period]").value : "",
+        levelId: scope.includes("form") ? card.querySelector("[data-rule-level]").value : "",
+        subjectId: scope.includes("subject") ? card.querySelector("[data-rule-subject]").value : "",
+        buckets: [...card.querySelectorAll("[data-grade-rule-bucket]")].map((bucket) => ({
+          name: bucket.querySelector("[data-bucket-name]").value.trim(),
+          type: bucket.querySelector("[data-bucket-type]").value,
+          weight: Number(bucket.querySelector("[data-bucket-weight]").value)
+        }))
+      };
+    });
+  },
+
+  updateGradeRuleTargets(list) {
+    list.querySelectorAll("[data-grade-rule-card]").forEach((card) => {
+      const scope = card.querySelector("[data-rule-scope]").value;
+      card.querySelectorAll("[data-scope-field]").forEach((field) => {
+        field.hidden = !scope.includes(field.dataset.scopeField);
+      });
+    });
+  },
+
+  validateGradeWeightRules(rules) {
+    if (!rules.length) return "Add at least one weight rule.";
+    if (rules.filter((rule) => rule.isDefault).length !== 1
+      || rules.some((rule) => rule.isDefault && rule.scope !== "school")) {
+      return "Choose exactly one school-wide rule as the default.";
+    }
+    const ruleNames = new Set();
+    for (const rule of rules) {
+      const normalizedName = rule.name.toLowerCase();
+      if (!rule.name || rule.name.length > 100 || ruleNames.has(normalizedName)) {
+        return "Every rule needs a unique name of 100 characters or fewer.";
+      }
+      ruleNames.add(normalizedName);
+      if (rule.scope.includes("reporting_period") && !rule.reportingPeriodId) return `Choose a reporting period for "${rule.name}".`;
+      if (rule.scope.includes("form") && !rule.levelId) return `Choose a form for "${rule.name}".`;
+      if (rule.scope.includes("subject") && !rule.subjectId) return `Choose a subject for "${rule.name}".`;
+      if (!Array.isArray(rule.buckets) || rule.buckets.length < 2 || rule.buckets.length > 20) {
+        return `Rule "${rule.name}" needs between 2 and 20 buckets.`;
+      }
+      const bucketNames = new Set();
+      let total = 0;
+      for (const bucket of rule.buckets) {
+        const bucketName = bucket.name.toLowerCase();
+        if (!bucket.name || bucket.name.length > 100 || bucketNames.has(bucketName)) {
+          return `Bucket names in "${rule.name}" must be unique and 100 characters or fewer.`;
+        }
+        if (!["coursework", "exam", "custom"].includes(bucket.type)
+          || !Number.isFinite(bucket.weight) || bucket.weight < 0 || bucket.weight > 100) {
+          return `Enter a valid category and weight for every bucket in "${rule.name}".`;
+        }
+        bucketNames.add(bucketName);
+        total += bucket.weight;
+      }
+      if (Math.abs(total - 100) > 0.0001) return `The bucket weights in "${rule.name}" must add up to 100%.`;
+    }
+    return "";
+  },
+
   async attachGradeWeights(container) {
     const saveButton = container.querySelector("#save-grade-weights");
+    const addRuleButton = container.querySelector("[data-grade-rule-add]");
+    const ruleList = container.querySelector("[data-grade-rule-list]");
     const status = container.querySelector("#grade-weight-status");
     const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
     const token = localStorage.getItem(Auth.SESSION_KEY);
     try {
-      const response = await fetch(`/api/grade-settings?schoolId=${encodeURIComponent(schoolId || "")}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.success) throw new Error(result.error || "Could not load grade weights.");
+      const [gradeResponse, structureResponse] = await Promise.all([
+        fetch(`/api/grade-settings?schoolId=${encodeURIComponent(schoolId || "")}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        }),
+        fetch(`/api/schools/academic/structure?schoolId=${encodeURIComponent(schoolId || "")}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        })
+      ]);
+      const [result, structureResult] = await Promise.all([
+        gradeResponse.json().catch(() => ({})),
+        structureResponse.json().catch(() => ({}))
+      ]);
+      if (!gradeResponse.ok || !result.success) throw new Error(result.error || "Could not load grade weights.");
+      if (!structureResponse.ok || !structureResult.success) {
+        throw new Error(structureResult.error || "Could not load academic options for weight rules.");
+      }
+      this.gradeRuleOptions = {
+        reportingPeriods: structureResult.structure?.reportingPeriods || [],
+        levels: structureResult.structure?.levels || [],
+        subjects: structureResult.structure?.subjects || []
+      };
       const config = result.config || {};
-      container.querySelector("#grade-coursework-name").value = config.courseworkName || "Coursework";
-      container.querySelector("#grade-coursework-weight").value = String(config.courseworkWeight ?? 40);
-      container.querySelector("#grade-exam-name").value = config.examName || "Exam";
-      container.querySelector("#grade-exam-weight").value = String(config.examWeight ?? 60);
       container.querySelector("#grade-rounding").value = String(config.roundingPlaces ?? 1);
+      this.renderGradeWeightRules(container, Array.isArray(config.weightRules) && config.weightRules.length
+        ? config.weightRules
+        : [this.defaultGradeWeightRule(config)]);
     } catch (error) {
       if (status) status.textContent = error.message;
+      if (saveButton) saveButton.disabled = true;
+      return;
     }
+
+    addRuleButton?.addEventListener("click", () => {
+      const rules = this.collectGradeWeightRules(container);
+      const scopes = ["reporting_period", "form", "subject", "form_subject"];
+      const scope = scopes.find((candidate) => {
+        if (candidate.includes("reporting_period")) return this.gradeRuleOptions.reportingPeriods.length > 0;
+        if (candidate.includes("form") && this.gradeRuleOptions.levels.length === 0) return false;
+        if (candidate.includes("subject") && this.gradeRuleOptions.subjects.length === 0) return false;
+        return true;
+      }) || "school";
+      const buckets = rules[0]?.buckets.map((bucket) => ({ ...bucket })) || [
+        { name: "Coursework", type: "coursework", weight: 40 },
+        { name: "Exam", type: "exam", weight: 60 }
+      ];
+      rules.push({
+        name: `Weight rule ${rules.length + 1}`,
+        scope,
+        isDefault: false,
+        reportingPeriodId: "",
+        levelId: "",
+        subjectId: "",
+        buckets
+      });
+      this.renderGradeWeightRules(container, rules);
+    });
+
+    ruleList?.addEventListener("click", (event) => {
+      const removeRule = event.target.closest("[data-rule-remove]");
+      if (removeRule) {
+        const rules = this.collectGradeWeightRules(container);
+        const index = [...ruleList.querySelectorAll("[data-grade-rule-card]")].indexOf(removeRule.closest("[data-grade-rule-card]"));
+        rules.splice(index, 1);
+        this.renderGradeWeightRules(container, rules);
+        return;
+      }
+      const addBucket = event.target.closest("[data-bucket-add]");
+      if (addBucket) {
+        const rules = this.collectGradeWeightRules(container);
+        const index = [...ruleList.querySelectorAll("[data-grade-rule-card]")].indexOf(addBucket.closest("[data-grade-rule-card]"));
+        rules[index].buckets.push({ name: "", type: "custom", weight: 0 });
+        this.renderGradeWeightRules(container, rules);
+        return;
+      }
+      const removeBucket = event.target.closest("[data-bucket-remove]");
+      if (removeBucket) {
+        const rules = this.collectGradeWeightRules(container);
+        const ruleIndex = [...ruleList.querySelectorAll("[data-grade-rule-card]")].indexOf(removeBucket.closest("[data-grade-rule-card]"));
+        const bucketIndex = [...removeBucket.closest("[data-grade-rule-card]").querySelectorAll("[data-grade-rule-bucket]")].indexOf(removeBucket.closest("[data-grade-rule-bucket]"));
+        rules[ruleIndex].buckets.splice(bucketIndex, 1);
+        this.renderGradeWeightRules(container, rules);
+      }
+    });
+    ruleList?.addEventListener("change", (event) => {
+      if (event.target.matches("[data-rule-scope]")) {
+        this.renderGradeWeightRules(container, this.collectGradeWeightRules(container));
+      }
+    });
+
     saveButton?.addEventListener("click", async () => {
-      const courseworkName = container.querySelector("#grade-coursework-name").value.trim();
-      const courseworkWeight = Number(container.querySelector("#grade-coursework-weight").value);
-      const examName = container.querySelector("#grade-exam-name").value.trim();
-      const examWeight = Number(container.querySelector("#grade-exam-weight").value);
       const roundingPlaces = Number(container.querySelector("#grade-rounding").value);
-      if (!courseworkName || !examName) {
-        if (status) status.textContent = "Both bucket names are required.";
+      const weightRules = this.collectGradeWeightRules(container);
+      const ruleError = this.validateGradeWeightRules(weightRules);
+      if (ruleError) {
+        if (status) status.textContent = ruleError;
         return;
       }
-      if (courseworkWeight + examWeight !== 100) {
-        if (status) status.textContent = "Coursework and Exam weights must add up to 100%.";
-        return;
-      }
+      const defaultBuckets = weightRules.find((rule) => rule.isDefault).buckets;
+      const examBuckets = defaultBuckets.filter((bucket) => bucket.type === "exam");
+      const courseworkBuckets = defaultBuckets.filter((bucket) => bucket.type !== "exam");
+      const examWeight = examBuckets.reduce((total, bucket) => total + bucket.weight, 0);
+      const courseworkWeight = 100 - examWeight;
+      const courseworkName = courseworkBuckets.find((bucket) => bucket.type === "coursework")?.name || "Coursework";
+      const examName = examBuckets[0]?.name || "Exam";
       saveButton.disabled = true;
       if (status) status.textContent = "Saving grade weights...";
       try {
@@ -1246,12 +1452,14 @@ const Settings = {
             courseworkWeight,
             examName,
             examWeight,
-            roundingPlaces
+            roundingPlaces,
+            weightRules
           })
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok || !result.success) throw new Error(result.error || "Could not save grade weights.");
-        if (status) status.textContent = "Grade weights saved.";
+        if (Array.isArray(result.weightRules)) this.renderGradeWeightRules(container, result.weightRules);
+        if (status) status.textContent = "Grade weights and scoped rules saved.";
       } catch (error) {
         if (status) status.textContent = error.message;
       } finally {

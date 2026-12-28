@@ -279,14 +279,26 @@ body.auth-page.sign-in {
 /* Public VIC pages share the global VIC theme; the LMS shell keeps school theming. */
 body.public-vic,
 body.vic-home-page {
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
   background: var(--vic-background);
 }
 
 body.public-vic header.topbar,
 body.vic-home-page header.topbar {
   background: var(--vic-primary);
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
+}
+
+body.public-vic .topbar-action,
+body.vic-home-page .topbar-action {
+  color: var(--vic-on-primary, #ffffff);
+}
+
+body.public-vic .topbar-action:hover,
+body.public-vic .topbar-action:focus-visible,
+body.vic-home-page .topbar-action:hover,
+body.vic-home-page .topbar-action:focus-visible {
+  color: var(--vic-on-primary, #ffffff);
 }
 
 body.public-vic .auth-card {
@@ -304,7 +316,7 @@ body.public-vic.auth-page {
   min-height: 100vh;
   padding: calc(var(--topbar-height) + 36px) 24px 48px;
   background: var(--vic-background);
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
 }
 
 body.public-vic.auth-page::before {
@@ -318,7 +330,7 @@ body.public-vic.auth-page::before {
   align-items: center;
   padding: 0 28px;
   background: var(--vic-primary);
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.25em;
@@ -329,7 +341,7 @@ body.public-vic.auth-page::before {
 body.public-vic .auth-card h1,
 body.public-vic .auth-card label,
 body.public-vic .auth-card .helper {
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
 }
 
 body.public-vic .auth-card input[type=email],
@@ -344,6 +356,7 @@ body.public-vic .auth-card textarea {
 body.public-vic .auth-card button,
 body.public-vic .join-button {
   background: var(--vic-primary);
+  color: var(--vic-on-primary, #ffffff);
 }
 
 body.vic-home-page .main {
@@ -437,7 +450,7 @@ body.lms-app .lms-clock span {
 
 .vic-school-menu-title {
   padding: 8px 10px 10px;
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-ink, var(--vic-secondary));
   font-size: 0.85rem;
   font-weight: 700;
 }
@@ -469,7 +482,7 @@ body.lms-app .lms-clock span {
 .vic-school-menu .vic-school-menu-item:hover,
 .vic-school-menu .vic-school-menu-item:focus-visible {
   background: var(--vic-accent);
-  color: #ffffff;
+  color: var(--vic-on-accent, #ffffff);
 }
 
 .topbar-action {
@@ -576,8 +589,8 @@ body.lms-app .lms-clock span {
   min-height: 48px;
   padding: 8px 12px 8px 16px;
   border-radius: 28px;
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--vic-accent);
+  color: var(--vic-on-accent, #ffffff);
   box-shadow: 0 8px 22px rgba(0,0,0,0.22);
   text-decoration: none;
   transition: transform 160ms ease, box-shadow 160ms ease;
@@ -595,7 +608,7 @@ body.lms-app .lms-clock span {
   padding: 8px 12px 8px 16px;
   border-radius: 28px;
   background: var(--vic-secondary);
-  color: #ffffff;
+  color: var(--vic-on-secondary, #ffffff);
   box-shadow: 0 8px 22px rgba(0,0,0,0.22);
   text-decoration: none;
   transition: transform 160ms ease, box-shadow 160ms ease;
@@ -807,7 +820,7 @@ body.sidebar-expanded .sidebar button .btn-text,
 }
 
 .tabcontent h4 {
-  color: var(--secondary);
+  color: var(--secondary-ink, var(--secondary));
   margin-top: 20px;
   margin-bottom: 10px;
   font-size: 1.1em;
@@ -834,7 +847,7 @@ body.sidebar-expanded .sidebar button .btn-text,
 
 .class-tab-btn.active {
   border-bottom-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
 }
 
 .class-tab-content {
@@ -1046,7 +1059,7 @@ body.lms-app .topbar {
 
 .class-card strong,
 .teacher-card h5 {
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
 }
 
 .class-actions {
@@ -1058,7 +1071,7 @@ body.lms-app .topbar {
 .btn-primary {
   padding: 8px 12px;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary, #ffffff);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -1067,7 +1080,7 @@ body.lms-app .topbar {
 .btn-secondary {
   padding: 8px 12px;
   background: var(--success);
-  color: white;
+  color: var(--on-success, #ffffff);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -1095,8 +1108,8 @@ body.lms-app .topbar {
 }
 
 .student-table th {
-  background: linear-gradient(135deg, var(--primary) 0%, #2980b9 100%);
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary, #ffffff);
   padding: 15px;
   font-weight: 600;
   cursor: pointer;
@@ -1125,7 +1138,7 @@ body.lms-app .topbar {
 }
 
 .student-table tbody tr:hover td {
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
   font-weight: 500;
 }
 
@@ -1161,8 +1174,8 @@ body.lms-app .topbar {
 button[type="button"],
 button[type="submit"] {
   padding: 10px 18px;
-  background: linear-gradient(135deg, var(--primary) 0%, #2980b9 100%);
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary, #ffffff);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -1213,7 +1226,7 @@ button[type="submit"]:active {
 
 .context-menu li:hover {
   background-color: var(--primary);
-  color: white;
+  color: var(--on-primary, #ffffff);
 }
 
 /* Save status */
@@ -1407,13 +1420,13 @@ body.lms-app .topbar {
   padding: 0 24px;
   background: var(--secondary);
   border: 0;
-  color: #ffffff;
+  color: var(--on-secondary, #ffffff);
 }
 
 body.lms-app .topbar-brand {
   overflow: hidden;
   max-width: min(60vw, 520px);
-  color: #ffffff;
+  color: var(--on-secondary, #ffffff);
   font-size: 0.8rem;
   letter-spacing: 0.12em;
   text-overflow: ellipsis;
@@ -1421,7 +1434,7 @@ body.lms-app .topbar-brand {
 }
 
 body.lms-app .topbar-meta {
-  color: #bdbdbd;
+  color: var(--on-secondary, #ffffff);
   font-size: 0.72rem;
   letter-spacing: 0.08em;
 }
@@ -1460,14 +1473,14 @@ body.lms-app .sidebar-header-text {
 
 body.lms-app .sidebar-title {
   overflow: hidden;
-  color: #ffffff;
+  color: var(--on-primary, #ffffff);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 body.lms-app .sidebar-status {
   overflow: hidden;
-  color: #a6a6a6;
+  color: var(--on-primary, #ffffff);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1477,13 +1490,13 @@ body.lms-app .sidebar button {
   justify-content: center;
   padding: 9px;
   border-radius: 10px;
-  color: #bdbdbd;
+  color: var(--on-primary, #ffffff);
 }
 
 body.lms-app .sidebar button:hover,
 body.lms-app .sidebar button.active {
   background: var(--secondary);
-  color: #ffffff;
+  color: var(--on-secondary, #ffffff);
 }
 
 body.lms-app .sidebar button::after {
@@ -1510,7 +1523,7 @@ body.lms-app .sidebar button .btn-icon.icon-mask {
 }
 
 body.lms-app .sidebar button .btn-text {
-  color: #f4f4f4;
+  color: var(--on-primary, #ffffff);
   font-size: 0.82rem;
 }
 
@@ -1521,7 +1534,7 @@ body.lms-app .sidebar .docs-nav-link {
   width: 100%;
   min-height: 46px;
   padding: 11px 14px;
-  color: #f4f4f4;
+  color: var(--on-primary, #ffffff);
   text-decoration: none;
 }
 
@@ -1532,14 +1545,14 @@ body.lms-app .sidebar .docs-nav-link .nav-icon {
 }
 
 body.lms-app .sidebar .docs-nav-link .btn-text {
-  color: #f4f4f4;
+  color: var(--on-primary, #ffffff);
   font-size: 0.82rem;
 }
 
 body.lms-app .sidebar .docs-nav-link:hover,
 body.lms-app .sidebar .docs-nav-link.active {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary, #ffffff);
 }
 
 body.lms-app .sidebar .docs-nav-link .icon-info::before {
@@ -1556,14 +1569,14 @@ body.lms-app .sidebar a.tablinks {
   gap: 12px;
   padding: 9px;
   border-radius: 10px;
-  color: #bdbdbd;
+  color: var(--on-primary, #ffffff);
   text-decoration: none;
 }
 
 body.lms-app .sidebar a.tablinks:hover,
 body.lms-app .sidebar a.tablinks.active {
   background: var(--secondary);
-  color: #ffffff;
+  color: var(--on-secondary, #ffffff);
 }
 
 body.lms-app .sidebar a.tablinks::after {
@@ -1574,7 +1587,7 @@ body.lms-app .sidebar a.tablinks .btn-text {
   display: inline-block;
   max-width: 0;
   overflow: hidden;
-  color: #f4f4f4;
+  color: var(--on-primary, #ffffff);
   font-size: 0.82rem;
   opacity: 0;
   white-space: nowrap;
@@ -1596,7 +1609,7 @@ body.lms-app .monitor-nav-icon {
   height: 20px;
   flex: 0 0 auto;
   place-items: center;
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
   font-size: 0.68rem;
   font-weight: 800;
 }
@@ -1605,11 +1618,11 @@ body.lms-app .icon-mask {
   display: inline-grid;
   flex: 0 0 auto;
   place-items: center;
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
 }
 
 body.lms-app .sidebar .icon-mask {
-  color: var(--accent);
+  color: var(--on-primary, #ffffff);
 }
 
 body.lms-app .icon-mask::before {
@@ -1676,7 +1689,7 @@ body.lms-app .icon-students {
 body.lms-app #save-status .save-status-icon {
   margin-right: 6px;
   vertical-align: middle;
-  color: var(--success);
+  color: var(--success-ink, var(--success));
 }
 
 body.lms-app #save-status .save-status-icon::before {
@@ -1686,7 +1699,21 @@ body.lms-app #save-status .save-status-icon::before {
 
 body.lms-app .sidebar .tablinks.active .icon-mask,
 body.lms-app .sidebar .tablinks:hover .icon-mask {
-  color: #ffffff;
+  color: var(--on-secondary, #ffffff);
+}
+
+body.lms-app .sidebar button:hover .icon-mask,
+body.lms-app .sidebar button.active .icon-mask,
+body.lms-app .sidebar .docs-nav-link:hover .icon-mask,
+body.lms-app .sidebar .docs-nav-link.active .icon-mask {
+  color: var(--on-secondary, #ffffff);
+}
+
+body.lms-app .sidebar button:hover .btn-text,
+body.lms-app .sidebar button.active .btn-text,
+body.lms-app .sidebar a.tablinks:hover .btn-text,
+body.lms-app .sidebar a.tablinks.active .btn-text {
+  color: var(--on-secondary, #ffffff);
 }
 
 body.lms-app .sidebar button.bottom-tab {
@@ -2009,11 +2036,11 @@ body.lms-app .quick-link-arrow {
 }
 
 body.lms-app .quick-link-arrow.icon-mask {
-  color: var(--primary);
+  color: var(--primary-ink, var(--primary));
 }
 
 body.lms-app .quick-link:hover .quick-link-arrow.icon-mask {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 
 body.lms-app .loading-state,
@@ -3105,7 +3132,7 @@ body.lms-app .monitor-editor > .app-primary-button {
 
 body.lms-app.monitor-page .monitor-nav-icon,
 body.lms-app.monitor-page .sidebar .icon-mask {
-  color: var(--vic-accent);
+  color: var(--vic-accent-ink, var(--vic-accent));
 }
 
 body.lms-app.monitor-page .sidebar a.tablinks[hidden],
@@ -6400,6 +6427,110 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
   margin-bottom: 14px;
 }
 
+.grade-rules-heading,
+.grade-rule-bucket-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 20px 0 12px;
+}
+
+.grade-rules-heading h4,
+.grade-rule-assignment-panel h4 {
+  margin: 0 0 4px;
+}
+
+.grade-rules-heading p,
+.grade-rule-assignment-panel > p {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 0.82rem;
+}
+
+.grade-rule-list {
+  display: grid;
+  gap: 14px;
+}
+
+.grade-rule-card,
+.grade-rule-assignment-panel {
+  padding: 16px;
+  border: 1px solid var(--app-border, #d0d5dd);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+
+.grade-rule-header,
+.grade-rule-targets,
+.grade-rule-bucket {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(170px, 1fr) auto auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.grade-rule-targets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.grade-rule-default {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  white-space: nowrap;
+}
+
+.grade-rule-bucket-heading {
+  margin-top: 16px;
+}
+
+.grade-rule-buckets {
+  display: grid;
+  gap: 10px;
+}
+
+.grade-rule-bucket {
+  grid-template-columns: minmax(150px, 1fr) minmax(140px, 0.8fr) minmax(110px, 0.6fr) auto;
+  align-items: end;
+}
+
+.grade-rule-class-controls,
+.grade-rule-assignment-panel {
+  margin-bottom: 16px;
+}
+
+.grade-rule-class-controls {
+  max-width: 440px;
+}
+
+.grade-rule-assignment-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.grade-rule-assignment-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(180px, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.grade-rule-assignment-row > span {
+  overflow-wrap: anywhere;
+}
+
+.class-grade-table th small {
+  display: block;
+  margin-top: 3px;
+  color: var(--app-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
 .grade-weight-status {
   min-height: 20px;
   margin: 0 0 12px;
@@ -6409,6 +6540,13 @@ body.lms-app .timetable-table-wrap .class-grade-table .settings-input {
 
 @media (max-width: 899px) {
   .grade-weight-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .grade-rule-header,
+  .grade-rule-targets,
+  .grade-rule-bucket,
+  .grade-rule-assignment-row {
     grid-template-columns: 1fr;
   }
 }
@@ -6799,7 +6937,7 @@ body.vic-home-page header.topbar {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
   font-size: 1.2rem;
   font-weight: 850;
   letter-spacing: 0.12em;
@@ -6822,7 +6960,7 @@ body.vic-home-page header.topbar {
   min-height: 40px;
   padding: 8px 13px;
   border-radius: 999px;
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
   font-size: 0.84rem;
   transition: color 180ms ease, transform 180ms ease;
 }
@@ -6835,7 +6973,7 @@ body.vic-home-page header.topbar {
 
 .vic-home-page .topbar-action:hover,
 .vic-home-page .topbar-action:focus-visible {
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
   transform: translateY(-1px);
 }
 
@@ -6882,7 +7020,7 @@ body.vic-home-page header.topbar {
   align-items: center;
   gap: 10px;
   margin: 0 0 22px;
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.16em;
@@ -6901,23 +7039,27 @@ body.vic-home-page header.topbar {
 .vic-hero h1 {
   max-width: 700px;
   margin: 0;
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
   font-size: clamp(2.6rem, 5.2vw, 4.65rem);
   font-weight: 750;
   letter-spacing: -0.065em;
   line-height: 1.04;
 }
 
-.vic-home-page h1 em,
+.vic-home-page h1 em {
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
+  font-style: normal;
+}
+
 .vic-home-page h2 em {
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
   font-style: normal;
 }
 
 .vic-hero-description {
   max-width: 570px;
   margin: 24px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 78%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: clamp(1rem, 1.4vw, 1.13rem);
   line-height: 1.8;
 }
@@ -6956,7 +7098,7 @@ body.vic-home-page header.topbar {
 
 .vic-home-page .vic-button-primary {
   background: var(--vic-primary);
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
   box-shadow: 0 10px 24px color-mix(in srgb, var(--vic-primary) 22%, transparent);
 }
 
@@ -6980,7 +7122,7 @@ body.vic-home-page header.topbar {
 .vic-home-message {
   min-height: 1.4em;
   margin: 20px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 70%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 0.84rem;
 }
 
@@ -7038,7 +7180,7 @@ body.vic-home-page header.topbar {
 }
 
 .vic-visual-kicker {
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-ink, var(--vic-secondary));
   font-size: clamp(0.48rem, 0.8vw, 0.66rem);
   font-weight: 800;
   letter-spacing: 0.17em;
@@ -7083,7 +7225,7 @@ body.vic-home-page header.topbar {
 }
 
 .vic-visual-node span {
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
   font-size: 0.62rem;
   font-weight: 850;
   letter-spacing: 0.08em;
@@ -7109,7 +7251,7 @@ body.vic-home-page header.topbar {
   right: 4%;
   bottom: 4%;
   margin: 0;
-  color: color-mix(in srgb, var(--vic-text) 62%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 0.72rem;
   line-height: 1.55;
   text-align: right;
@@ -7122,14 +7264,14 @@ body.vic-home-page header.topbar {
   display: inline-flex;
   align-items: center;
   gap: 11px;
-  color: color-mix(in srgb, var(--vic-text) 58%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 0.72rem;
   text-decoration: none;
   transition: color 160ms ease;
 }
 
 .vic-scroll-cue:hover {
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
 }
 
 .vic-scroll-cue span {
@@ -7180,7 +7322,7 @@ body.vic-home-page header.topbar {
 .vic-approach-copy > p:not(.vic-eyebrow) {
   max-width: 640px;
   margin: 18px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 72%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 1rem;
   line-height: 1.75;
 }
@@ -7198,6 +7340,7 @@ body.vic-home-page header.topbar {
   border: 1px solid color-mix(in srgb, var(--vic-secondary) 14%, transparent);
   border-radius: 10px;
   background: var(--vic-surface);
+  color: var(--vic-text);
   transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
@@ -7208,7 +7351,7 @@ body.vic-home-page header.topbar {
 }
 
 .vic-feature-number {
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-ink, var(--vic-secondary));
   font-size: 0.66rem;
   font-weight: 850;
   letter-spacing: 0.13em;
@@ -7222,23 +7365,35 @@ body.vic-home-page header.topbar {
   place-items: center;
   border-radius: 9px;
   background: color-mix(in srgb, var(--vic-primary) 9%, var(--vic-surface));
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
   font-size: 1.1rem;
   font-weight: 700;
 }
 
-.vic-feature-card h3,
-.vic-approach-steps h3 {
+.vic-feature-card h3 {
   margin: 0;
   color: var(--vic-text);
   font-size: 1.08rem;
   letter-spacing: -0.02em;
 }
 
-.vic-feature-card p,
+.vic-approach-steps h3 {
+  margin: 0;
+  color: var(--vic-text-on-background, var(--vic-text));
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+}
+
+.vic-feature-card p {
+  margin: 10px 0 0;
+  color: var(--vic-text);
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+
 .vic-approach-steps p {
   margin: 10px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 68%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 0.9rem;
   line-height: 1.7;
 }
@@ -7259,7 +7414,7 @@ body.vic-home-page header.topbar {
   align-items: center;
   gap: 12px;
   margin-top: 24px;
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
   font-size: 0.9rem;
   font-weight: 750;
   text-decoration: none;
@@ -7287,7 +7442,7 @@ body.vic-home-page header.topbar {
 
 .vic-approach-steps article > span {
   padding-top: 2px;
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
   font-size: 0.74rem;
   font-weight: 850;
   letter-spacing: 0.08em;
@@ -7306,12 +7461,12 @@ body.vic-home-page header.topbar {
   padding: clamp(32px, 6vw, 68px);
   border-radius: 12px;
   background: var(--vic-primary);
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
 }
 
 .vic-contact-section .vic-eyebrow {
   margin-bottom: 12px;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--vic-on-primary, #ffffff);
 }
 
 .vic-contact-section h2 {
@@ -7323,14 +7478,14 @@ body.vic-home-page header.topbar {
 
 .vic-contact-section > div > p:last-child {
   margin: 12px 0 0;
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--vic-on-primary, #ffffff);
   line-height: 1.6;
 }
 
 .vic-home-page .vic-button-light {
   flex: 0 0 auto;
   background: var(--vic-surface);
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
 }
 
 .vic-home-page .vic-button-light:hover,
@@ -7347,26 +7502,26 @@ body.vic-home-page header.topbar {
   padding-top: 22px;
   padding-bottom: 22px;
   border-top: 1px solid color-mix(in srgb, var(--vic-secondary) 18%, transparent);
-  color: color-mix(in srgb, var(--vic-text) 66%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 0.78rem;
 }
 
 .vic-footer .vic-brand {
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
   font-size: 1rem;
 }
 
 .vic-footer .vic-brand sub {
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
 }
 
 .vic-footer > a:last-child {
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
   text-decoration: none;
 }
 
 .vic-footer > a:last-child:hover {
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
   text-decoration: underline;
 }
 
@@ -7600,7 +7755,7 @@ body.public-vic.auth-page {
   background:
     radial-gradient(ellipse at 12% 48%, color-mix(in srgb, var(--vic-accent) 15%, transparent), transparent 38%),
     var(--vic-background);
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
   font-family: Inter, "Segoe UI", sans-serif;
 }
 
@@ -7629,7 +7784,7 @@ body.public-vic.auth-page::before {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
   font-size: 1.15rem;
   font-weight: 850;
   letter-spacing: 0.12em;
@@ -7639,7 +7794,7 @@ body.public-vic.auth-page::before {
 .auth-brand sub {
   position: relative;
   bottom: -0.02em;
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
   font-size: 0.58rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -7649,7 +7804,7 @@ body.public-vic.auth-page::before {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
   font-size: 0.82rem;
   font-weight: 700;
   text-decoration: none;
@@ -7658,7 +7813,7 @@ body.public-vic.auth-page::before {
 
 .auth-home-link:hover,
 .auth-home-link:focus-visible {
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
 }
 
 .auth-layout {
@@ -7679,7 +7834,7 @@ body.public-vic.auth-page::before {
 .auth-eyebrow,
 .auth-card-eyebrow {
   margin: 0 0 18px;
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
   font-size: 0.68rem;
   font-weight: 850;
   letter-spacing: 0.16em;
@@ -7702,7 +7857,7 @@ body.public-vic.auth-page::before {
 
 .auth-intro h1 {
   margin: 0;
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
   font-size: clamp(2.8rem, 5.2vw, 4.65rem);
   font-weight: 760;
   letter-spacing: -0.065em;
@@ -7712,7 +7867,7 @@ body.public-vic.auth-page::before {
 .auth-intro-copy {
   max-width: 430px;
   margin: 22px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 74%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 1rem;
   line-height: 1.8;
 }
@@ -7734,14 +7889,14 @@ body.public-vic.auth-page::before {
 }
 
 .auth-principles span {
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
   font-size: 0.65rem;
   font-weight: 850;
   letter-spacing: 0.08em;
 }
 
 .auth-principles strong {
-  color: var(--vic-text);
+  color: var(--vic-text-on-background, var(--vic-text));
   font-size: 0.82rem;
   font-weight: 700;
 }
@@ -7760,7 +7915,7 @@ body.public-vic.auth-page::before {
 
 .auth-card-eyebrow {
   margin-bottom: 10px;
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
 }
 
 .public-vic.auth-page .auth-card h2 {
@@ -7774,7 +7929,7 @@ body.public-vic.auth-page::before {
 
 .auth-card-copy {
   margin: 10px 0 26px;
-  color: color-mix(in srgb, var(--vic-text) 66%, transparent);
+  color: var(--vic-text);
   font-size: 0.88rem;
   line-height: 1.6;
 }
@@ -7836,7 +7991,7 @@ body.public-vic.auth-page::before {
   align-items: center;
   gap: 10px;
   margin: 0;
-  color: color-mix(in srgb, var(--vic-text) 78%, transparent);
+  color: var(--vic-text);
   font-size: 0.78rem;
   font-weight: 550;
   line-height: 1.45;
@@ -7867,7 +8022,7 @@ body.public-vic.auth-page::before {
   border: 0;
   border-radius: 7px;
   background: var(--vic-primary);
-  color: #ffffff;
+  color: var(--vic-on-primary, #ffffff);
   font: inherit;
   font-size: 0.88rem;
   font-weight: 800;
@@ -7901,7 +8056,7 @@ body.public-vic.auth-page::before {
 .auth-message {
   min-height: 1.25em;
   margin: 12px 0 0;
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
   font-size: 0.84rem;
   line-height: 1.5;
 }
@@ -7909,7 +8064,7 @@ body.public-vic.auth-page::before {
 .auth-switch,
 .auth-note {
   margin: 17px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 72%, transparent);
+  color: var(--vic-text);
   font-size: 0.8rem;
   line-height: 1.6;
 }
@@ -7922,7 +8077,7 @@ body.public-vic.auth-page::before {
 }
 
 .auth-switch a {
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
   font-weight: 800;
   text-decoration: none;
 }
@@ -7939,17 +8094,17 @@ body.public-vic.auth-page::before {
   justify-content: space-between;
   gap: 16px;
   border-top: 1px solid color-mix(in srgb, var(--vic-secondary) 16%, transparent);
-  color: color-mix(in srgb, var(--vic-text) 64%, transparent);
+  color: var(--vic-muted-text, var(--vic-text));
   font-size: 0.72rem;
 }
 
 .auth-footer a {
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-on-background, var(--vic-secondary-ink, var(--vic-secondary)));
   text-decoration: none;
 }
 
 .auth-footer a:hover {
-  color: var(--vic-primary);
+  color: var(--vic-primary-on-background, var(--vic-primary-ink, var(--vic-primary)));
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -8111,7 +8266,7 @@ body.public-vic.auth-page::before {
   border: 1px solid color-mix(in srgb, var(--vic-secondary) 24%, transparent);
   border-radius: 7px;
   background: var(--vic-surface);
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-ink, var(--vic-secondary));
   font: inherit;
   font-size: 0.8rem;
   font-weight: 750;
@@ -8123,7 +8278,7 @@ body.public-vic.auth-page::before {
 .public-vic.auth-page .auth-card .school-refresh-button:focus-visible {
   border-color: var(--vic-secondary);
   background: color-mix(in srgb, var(--vic-secondary) 7%, var(--vic-surface));
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-ink, var(--vic-secondary));
 }
 
 .school-list {
@@ -8181,7 +8336,7 @@ body.public-vic.auth-page::before {
 }
 
 .school-option-details small {
-  color: color-mix(in srgb, var(--vic-text) 62%, transparent);
+  color: var(--vic-text);
   font-size: 0.72rem;
 }
 
@@ -8190,7 +8345,7 @@ body.public-vic.auth-page::before {
   padding: 18px 14px;
   border: 1px dashed color-mix(in srgb, var(--vic-secondary) 25%, transparent);
   border-radius: 8px;
-  color: color-mix(in srgb, var(--vic-text) 66%, transparent);
+  color: var(--vic-text);
   font-size: 0.84rem;
   text-align: center;
 }
@@ -8212,7 +8367,7 @@ body.public-vic.auth-page::before {
 }
 
 .join-message.is-success {
-  color: var(--vic-secondary);
+  color: var(--vic-secondary-ink, var(--vic-secondary));
 }
 
 .school-form-grid {
@@ -8227,7 +8382,7 @@ body.public-vic.auth-page::before {
 }
 
 .school-field-optional {
-  color: color-mix(in srgb, var(--vic-text) 58%, transparent);
+  color: var(--vic-text);
   font-size: 0.68rem;
   font-weight: 500;
 }
@@ -8255,13 +8410,13 @@ body.public-vic.auth-page::before {
 
 .school-sign-in-note {
   margin: 14px 0 0;
-  color: color-mix(in srgb, var(--vic-text) 66%, transparent);
+  color: var(--vic-text);
   font-size: 0.76rem;
   line-height: 1.5;
 }
 
 .school-sign-in-note a {
-  color: var(--vic-primary);
+  color: var(--vic-primary-ink, var(--vic-primary));
   font-weight: 750;
   text-decoration: none;
 }

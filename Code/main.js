@@ -93,6 +93,7 @@ const App = {
   applyTheme() {
     const theme = this.config.theme || {};
     const root = document.body;
+    const colorUtils = typeof ColorUtils !== "undefined" ? ColorUtils : null;
     const properties = {
       primary: "--primary",
       secondary: "--secondary",
@@ -107,6 +108,25 @@ const App = {
       const value = typeof theme[key] === "string" ? theme[key].trim() : "";
       if (value) root.style.setProperty(property, value);
       else root.style.removeProperty(property);
+    });
+
+    if (!colorUtils) return;
+    const computed = getComputedStyle(root);
+    const color = (property, fallback) => computed.getPropertyValue(property).trim() || fallback;
+    const background = color("--background", "#f3f2f1");
+    const surface = color("--card-bg", "#ffffff");
+    const preferredText = typeof theme.text === "string" && theme.text.trim()
+      ? theme.text.trim()
+      : color("--text", "#171717");
+    root.style.setProperty("--text", colorUtils.getReadableTextColor(preferredText, [surface]));
+    root.style.setProperty("--app-ink", colorUtils.getReadableTextColor(preferredText, [background]));
+
+    ["primary", "secondary", "accent", "success", "warning"].forEach((key) => {
+      const value = color(`--${key}`, "#111111");
+      const onColorSurfaces = key === "primary" ? [value, "#2980b9"] : [value];
+      const inkSurfaces = key === "primary" ? [surface, "#e3f2fd"] : [surface];
+      root.style.setProperty(`--on-${key}`, colorUtils.getReadableTextColor("#ffffff", onColorSurfaces));
+      root.style.setProperty(`--${key}-ink`, colorUtils.getReadableTextColor(value, inkSurfaces));
     });
   },
 

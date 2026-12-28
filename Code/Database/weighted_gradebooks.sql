@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS public.school_grade_settings (
     exam_weight numeric(7,4) NOT NULL DEFAULT 60 CHECK (exam_weight >= 0),
     rounding_places integer NOT NULL DEFAULT 1 CHECK (rounding_places BETWEEN 0 AND 4),
     numeric_scale numeric(7,4) NOT NULL DEFAULT 100 CHECK (numeric_scale > 0),
+    weight_rules jsonb NOT NULL DEFAULT '[]'::jsonb,
     report_fields jsonb NOT NULL DEFAULT '["subject_total","coursework_average","exam_result","term_average","overall_average","letter_grade","rank","teacher_comment","printable_report"]'::jsonb,
     letter_scale jsonb NOT NULL DEFAULT '[{"grade":"A","minimum":80},{"grade":"B","minimum":65},{"grade":"C","minimum":50},{"grade":"D","minimum":40},{"grade":"F","minimum":0}]'::jsonb,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -15,9 +16,13 @@ CREATE TABLE IF NOT EXISTS public.school_grade_settings (
     CHECK (coursework_weight + exam_weight = 100)
 );
 
+ALTER TABLE public.school_grade_settings
+    ADD COLUMN IF NOT EXISTS weight_rules jsonb NOT NULL DEFAULT '[]'::jsonb;
+
 CREATE TABLE IF NOT EXISTS public.class_grade_settings (
     class_id uuid PRIMARY KEY REFERENCES public.classes(id) ON DELETE CASCADE,
     school_id uuid NOT NULL REFERENCES public.schools(id) ON DELETE CASCADE,
+    weight_rule_id text,
     coursework_name text,
     coursework_weight numeric(7,4),
     exam_name text,
@@ -30,6 +35,9 @@ CREATE TABLE IF NOT EXISTS public.class_grade_settings (
         OR coursework_weight + exam_weight = 100
     )
 );
+
+ALTER TABLE public.class_grade_settings
+    ADD COLUMN IF NOT EXISTS weight_rule_id text;
 
 CREATE TABLE IF NOT EXISTS public.grade_assessment_buckets (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -46,6 +54,9 @@ CREATE TABLE IF NOT EXISTS public.grade_assessment_buckets (
 CREATE UNIQUE INDEX IF NOT EXISTS grade_assessment_buckets_unique_name
     ON public.grade_assessment_buckets(school_id, class_id, lower(name))
     WHERE class_id IS NOT NULL;
+
+ALTER TABLE public.classwork
+    ADD COLUMN IF NOT EXISTS grade_bucket_name text;
 
 CREATE TABLE IF NOT EXISTS public.report_card_snapshots (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -233,9 +233,11 @@
         <section id="grades" data-doc-section>
           <h2>Grades and Grade Fields</h2>
           <p>Grade fields define assessment categories for the gradebook. Typical categories include Test, Project, Homework, and Exam.</p>
-          <h3>Grade bucket rules</h3>
-          <p>When implemented, buckets can be assigned to school, reporting period, form, subject, or form-plus-subject weight rules. Two-bucket Coursework and Exam-style structures should total 100 percent.</p>
-          <p class="docs-keywords">Keywords: grade fields, gradebook, grade bucket, coursework, exam, weights</p>
+          <h3>Grade weight rules</h3>
+          <p>School Administrators configure weight rules in Settings under Grade Weights. Keep one school-wide rule as the default. Additional rules can target a reporting period, form, subject, or form-and-subject combination. Every rule has two or more named buckets whose weights total 100 percent.</p>
+          <p>In a class's Reports tab, a School Administrator chooses the weight rule for that class. The class teacher or School Administrator assigns each grade field or assessment to one of the selected rule's buckets. Reports average scores within each assigned bucket, apply the bucket weights, and show totals, letter grades, and class ranks. Buckets without grades are excluded from the available-weight calculation until scores are entered.</p>
+          <p>Apply <code>Code/Database/weighted_gradebooks.sql</code> before using these controls. It adds the saved weight-rule configuration, class rule selection, and assessment bucket assignment fields.</p>
+          <p class="docs-keywords">Keywords: grade fields, gradebook, grade bucket, coursework, exam, weights, class report, assessment assignment</p>
         </section>
 
         <section id="quizzes" data-doc-section>

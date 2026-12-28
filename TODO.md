@@ -15,7 +15,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Add subject catalog editing.
 - [x] Add subject pool editing.
 - [x] Add grade bucket editing.
-- [ ] Add complete grade-weight rule editing.
+- [x] Add complete grade-weight rule editing.
 - [ ] Run the academic structure SQL migration in Supabase.
 - [x] Prioritize dropdown controls for academic statuses and linked IDs.
 - [x] Merge School Info and School Theme into Edit School.
@@ -56,6 +56,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - Weight rules are School Administrator-controlled.
 - The School Administrator can explicitly choose the weight set applied to a class or subject.
 - Coursework and Exam-style buckets must use weights totaling exactly 100% when used as a two-bucket grade structure.
+- Class reports use the selected rule and each class assessment's assigned bucket; ungraded buckets are excluded until scores exist.
 
 **Acceptance:** Belmont Academy administrators can configure forms, subjects, terms, reporting periods, and subject pools without editing code or JSON.
 

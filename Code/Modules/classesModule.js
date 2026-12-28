@@ -246,6 +246,7 @@ const Classes = {
     }
 
     const classInfo = await this.apiRequest(`/api/classes/${encodeURIComponent(this.selectedClassId)}`);
+    this.selectedClass = classInfo;
     this.canManageSelectedClass = Boolean(classInfo.canManage);
     this.quizGradeFields = new Set(classInfo.quizGradeFields || []);
     const teacher = classInfo.teacher || { name: 'Unknown' };
@@ -269,7 +270,7 @@ const Classes = {
     const tabBar = `
       <div class="class-workspace-tabs" role="tablist" aria-label="Class workspace">
         <button type="button" onclick="Classes.switchClassTab('grades')" class="class-tab-btn active" data-tab="grades" role="tab" aria-selected="true">Grades</button>
-        <button type="button" onclick="Classes.switchClassTab('reports')" class="class-tab-btn" data-tab="reports" role="tab" aria-selected="false">Reports</button>
+        ${classInfo.canManage ? '<button type="button" onclick="Classes.switchClassTab(\'reports\')" class="class-tab-btn" data-tab="reports" role="tab" aria-selected="false">Reports</button>' : ''}
         <button type="button" onclick="Classes.switchClassTab('attendance')" class="class-tab-btn" data-tab="attendance" role="tab" aria-selected="false">Attendance</button>
         <button type="button" onclick="Classes.switchClassTab('classwork')" class="class-tab-btn" data-tab="classwork" role="tab" aria-selected="false">Files &amp; resources</button>
       </div>
@@ -1440,12 +1441,85 @@ const Classes = {
         (this.selectedClass?.students || []).map((student) => [student.id, student])
       );
       const rows = result.rows || [];
+      const activeRule = result.config?.activeWeightRule;
+      const buckets = activeRule?.buckets || [];
+      const ruleWarning = result.config?.weightRuleWarning
+        ? `<p class="grade-weight-status" role="status">${this.escapeHtml(result.config.weightRuleWarning)}</p>`
+        : '';
+      const ruleControls = result.canAssignRule
+        ? `<div class="grade-rule-class-controls">
+             <label class="settings-field"><span>Weight rule for this class</span>
+               <select class="settings-input" data-class-grade-rule>${(result.config.weightRules || []).map((rule) =>
+                 `<option value="${this.escapeHtml(rule.id)}" ${rule.id === result.config.selectedWeightRuleId ? 'selected' : ''}>${this.escapeHtml(rule.name)}${rule.isDefault ? ' (school default)' : ''}</option>`
+               ).join('')}</select>
+             </label>
+           </div>`
+        : '';
+      const bucketAssignments = result.canAssignBuckets
+        ? `<div class="grade-rule-assignment-panel">
+             <h4>Assessment bucket assignments</h4>
+             <p>Match each grade field or assessment to a bucket in the active rule. Unassigned assessments are excluded from weighted totals.</p>
+             <div class="grade-rule-assignment-list">${(result.classwork || []).map((work) => `
+               <label class="grade-rule-assignment-row">
+                 <span>${this.escapeHtml(work.title)}</span>
+                 <select class="settings-input" data-classwork-bucket="${this.escapeHtml(work.id)}">
+                   <option value="">Unassigned</option>
+                   ${buckets.map((bucket) => `<option value="${this.escapeHtml(bucket.name)}" ${bucket.name === work.grade_bucket_name ? 'selected' : ''}>${this.escapeHtml(bucket.name)} (${Number(bucket.weight)}%)</option>`).join('')}
+                 </select>
+               </label>
+             `).join('') || '<p class="class-detail-empty">There are no grade fields or assessments to assign.</p>'}</div>
+             ${(result.classwork || []).length ? '<button type="button" class="app-primary-button" data-save-grade-bucket-assignments>Save assignments</button>' : ''}
+             <p class="grade-weight-status" data-class-grade-assignment-status role="status"></p>
+           </div>`
+        : '';
+      const bucketHeaders = buckets.map((bucket) =>
+        `<th>${this.escapeHtml(bucket.name)}<small>${Number(bucket.weight)}%</small></th>`
+      ).join('');
       tableWrap.innerHTML = rows.length
-        ? `<table class="class-grade-table"><thead><tr><th>Student</th><th>Coursework</th><th>Exam</th><th>Subject total</th><th>Letter grade</th><th>Class rank</th></tr></thead><tbody>${rows.map((row) => {
+        ? `${ruleWarning}${ruleControls}${bucketAssignments}<table class="class-grade-table"><thead><tr><th>Student</th>${bucketHeaders}<th>Subject total</th><th>Letter grade</th><th>Class rank</th></tr></thead><tbody>${rows.map((row) => {
             const student = studentsById.get(row.studentId);
-            return `<tr><td>${this.escapeHtml(student?.name || row.studentId)}</td><td>${row.courseworkAverage ?? '—'}</td><td>${row.examResult ?? '—'}</td><td>${row.subjectTotal ?? '—'}</td><td>${this.escapeHtml(row.letterGrade || '—')}</td><td>${row.classRank ?? '—'}</td></tr>`;
+            const valuesByName = new Map((row.bucketResults || []).map((bucket) => [bucket.name, bucket.average]));
+            return `<tr><td>${this.escapeHtml(student?.name || row.studentId)}</td>${buckets.map((bucket) => `<td>${valuesByName.get(bucket.name) ?? '—'}</td>`).join('')}<td>${row.subjectTotal ?? '—'}</td><td>${this.escapeHtml(row.letterGrade || '—')}</td><td>${row.classRank ?? '—'}</td></tr>`;
           }).join("")}</tbody></table>`
-        : '<p class="class-detail-empty">No report totals are available yet.</p>';
+        : `${ruleWarning}${ruleControls}${bucketAssignments}<p class="class-detail-empty">No report totals are available yet.</p>`;
+      const ruleSelect = tableWrap.querySelector('[data-class-grade-rule]');
+      ruleSelect?.addEventListener('change', async () => {
+        ruleSelect.disabled = true;
+        try {
+          await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/grade-rule`, {
+            method: 'PUT',
+            body: { weightRuleId: ruleSelect.value }
+          });
+          await this.loadClassReports(classId);
+        } catch (error) {
+          ruleSelect.disabled = false;
+          await AppDialogs.alert(error.message || 'Could not apply the weight rule.', {
+            title: 'Could not apply weight rule',
+            danger: true
+          });
+        }
+      });
+      tableWrap.querySelector('[data-save-grade-bucket-assignments]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const assignmentStatus = tableWrap.querySelector('[data-class-grade-assignment-status]');
+        const assignments = [...tableWrap.querySelectorAll('[data-classwork-bucket]')].map((select) => ({
+          classworkId: select.dataset.classworkBucket,
+          bucketName: select.value
+        }));
+        button.disabled = true;
+        if (assignmentStatus) assignmentStatus.textContent = 'Saving assessment assignments...';
+        try {
+          await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/grade-buckets`, {
+            method: 'PUT',
+            body: { assignments }
+          });
+          if (assignmentStatus) assignmentStatus.textContent = 'Assessment bucket assignments saved.';
+          await this.loadClassReports(classId);
+        } catch (error) {
+          button.disabled = false;
+          if (assignmentStatus) assignmentStatus.textContent = error.message || 'Could not save assessment assignments.';
+        }
+      });
       status.hidden = true;
       tableWrap.hidden = false;
     } catch (error) {

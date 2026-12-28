@@ -779,6 +779,25 @@ async function getWeightedGradeConfiguration(schoolId, classId = null) {
         ],
         report_fields: ["subject_total", "coursework_average", "exam_result", "term_average", "overall_average", "letter_grade", "rank", "teacher_comment", "printable_report"]
     };
+    const weightRules = Array.isArray(schoolConfig.weight_rules) && schoolConfig.weight_rules.length
+        ? schoolConfig.weight_rules
+        : [{
+            id: "",
+            name: "School default",
+            scope: "school",
+            isDefault: true,
+            reportingPeriodId: "",
+            levelId: "",
+            subjectId: "",
+            buckets: [
+                { name: schoolConfig.coursework_name || "Coursework", type: "coursework", weight: Number(schoolConfig.coursework_weight ?? 40) },
+                { name: schoolConfig.exam_name || "Exam", type: "exam", weight: Number(schoolConfig.exam_weight ?? 60) }
+            ]
+        }];
+    const selectedWeightRuleId = classSettings?.weight_rule_id || "";
+    const selectedWeightRule = weightRules.find((rule) => rule.id === selectedWeightRuleId);
+    const activeWeightRule = selectedWeightRule || weightRules.find((rule) => rule.isDefault) || weightRules[0];
+    if (!activeWeightRule) throw httpError("No grade weight rule is available for this school.", 409);
     return {
         courseworkName: classSettings?.coursework_name || schoolConfig.coursework_name,
         courseworkWeight: classSettings?.coursework_weight === null || classSettings?.coursework_weight === undefined
@@ -791,13 +810,132 @@ async function getWeightedGradeConfiguration(schoolId, classId = null) {
         roundingPlaces: Number(schoolConfig.rounding_places),
         numericScale: Number(schoolConfig.numeric_scale),
         letterScale: Array.isArray(schoolConfig.letter_scale) ? schoolConfig.letter_scale : [],
-        reportFields: Array.isArray(schoolConfig.report_fields) ? schoolConfig.report_fields : []
+        reportFields: Array.isArray(schoolConfig.report_fields) ? schoolConfig.report_fields : [],
+        weightRules,
+        selectedWeightRuleId: activeWeightRule.id || "",
+        activeWeightRule,
+        weightRuleWarning: selectedWeightRuleId && !selectedWeightRule
+            ? "The previously selected class rule was removed. The school default is being used; choose a current rule."
+            : ""
     };
 }
 
 function validateWeightTotal(courseworkWeight, examWeight) {
     const total = Number(courseworkWeight) + Number(examWeight);
-    if (total !== 100) throw httpError("Coursework and Exam weights must add up to 100%.", 400);
+    if (!Number.isFinite(total) || Math.abs(total - 100) > 0.0001) {
+        throw httpError("Coursework and Exam weights must add up to 100%.", 400);
+    }
+}
+
+async function validateGradeWeightRuleTargets(schoolId, rules) {
+    const periodIds = [...new Set(rules.map((rule) => rule.reportingPeriodId).filter(Boolean))];
+    const levelIds = [...new Set(rules.map((rule) => rule.levelId).filter(Boolean))];
+    const subjectIds = [...new Set(rules.map((rule) => rule.subjectId).filter(Boolean))];
+    const db = requireSupabase();
+    const [yearResult, levelResult, subjectResult] = await Promise.all([
+        periodIds.length
+            ? db.from("academic_years").select("id").eq("school_id", schoolId)
+            : Promise.resolve({ data: [], error: null }),
+        levelIds.length
+            ? db.from("school_levels").select("id").eq("school_id", schoolId).in("id", levelIds)
+            : Promise.resolve({ data: [], error: null }),
+        subjectIds.length
+            ? db.from("school_subjects").select("id").eq("school_id", schoolId).in("id", subjectIds)
+            : Promise.resolve({ data: [], error: null })
+    ]);
+    if (yearResult.error) throw yearResult.error;
+    if (levelResult.error) throw levelResult.error;
+    if (subjectResult.error) throw subjectResult.error;
+    const yearIds = (yearResult.data || []).map((row) => row.id);
+    const periodResult = periodIds.length && yearIds.length
+        ? await db.from("reporting_periods").select("id").in("academic_year_id", yearIds).in("id", periodIds)
+        : { data: [], error: null };
+    if (periodResult.error) throw periodResult.error;
+    if ((periodResult.data || []).length !== periodIds.length) {
+        throw httpError("Each reporting period must belong to this school.", 400);
+    }
+    if ((levelResult.data || []).length !== levelIds.length) {
+        throw httpError("Each form must belong to this school.", 400);
+    }
+    if ((subjectResult.data || []).length !== subjectIds.length) {
+        throw httpError("Each subject must belong to this school.", 400);
+    }
+}
+
+function normalizeGradeWeightRules(rawRules) {
+    if (!Array.isArray(rawRules) || rawRules.length < 1 || rawRules.length > 100) {
+        throw httpError("Add between 1 and 100 grade weight rules.", 400);
+    }
+    const scopes = new Set(["school", "reporting_period", "form", "subject", "form_subject"]);
+    const ruleIds = new Set();
+    const ruleNames = new Set();
+    let defaultCount = 0;
+    const rules = rawRules.map((rawRule) => {
+        const rule = rawRule && typeof rawRule === "object" && !Array.isArray(rawRule) ? rawRule : {};
+        const id = String(rule.id || crypto.randomUUID()).trim();
+        const name = String(rule.name || "").trim();
+        const scope = String(rule.scope || "");
+        const isDefault = rule.isDefault === true;
+        if (!isUuid(id) || ruleIds.has(id)) throw httpError("Each weight rule needs a unique valid ID.", 400);
+        if (!name || name.length > 100 || ruleNames.has(name.toLowerCase())) {
+            throw httpError("Weight rule names must be unique and 1 to 100 characters.", 400);
+        }
+        if (!scopes.has(scope)) throw httpError(`Choose a valid scope for "${name}".`, 400);
+        ruleIds.add(id);
+        ruleNames.add(name.toLowerCase());
+        if (isDefault) defaultCount += 1;
+        const reportingPeriodId = String(rule.reportingPeriodId || "").trim();
+        const levelId = String(rule.levelId || "").trim();
+        const subjectId = String(rule.subjectId || "").trim();
+        if (scope.includes("reporting_period") && !isUuid(reportingPeriodId)) {
+            throw httpError(`Choose a valid reporting period for "${name}".`, 400);
+        }
+        if (scope.includes("form") && !isUuid(levelId)) throw httpError(`Choose a valid form for "${name}".`, 400);
+        if (scope.includes("subject") && !isUuid(subjectId)) throw httpError(`Choose a valid subject for "${name}".`, 400);
+        if (!scope.includes("reporting_period") && reportingPeriodId) {
+            throw httpError(`Remove the reporting period target from "${name}".`, 400);
+        }
+        if (!scope.includes("form") && levelId) throw httpError(`Remove the form target from "${name}".`, 400);
+        if (!scope.includes("subject") && subjectId) throw httpError(`Remove the subject target from "${name}".`, 400);
+        if (!Array.isArray(rule.buckets) || rule.buckets.length < 2 || rule.buckets.length > 20) {
+            throw httpError(`Rule "${name}" needs between 2 and 20 buckets.`, 400);
+        }
+        const bucketNames = new Set();
+        let weightTotal = 0;
+        const buckets = rule.buckets.map((rawBucket) => {
+            const bucket = rawBucket && typeof rawBucket === "object" && !Array.isArray(rawBucket) ? rawBucket : {};
+            const bucketName = String(bucket.name || "").trim();
+            const type = String(bucket.type || "");
+            const weight = Number(bucket.weight);
+            if (!bucketName || bucketName.length > 100 || bucketNames.has(bucketName.toLowerCase())) {
+                throw httpError(`Bucket names in "${name}" must be unique and 1 to 100 characters.`, 400);
+            }
+            if (!["coursework", "exam", "custom"].includes(type)
+                || !Number.isFinite(weight) || weight < 0 || weight > 100) {
+                throw httpError(`Every bucket in "${name}" needs a valid category and weight from 0 to 100.`, 400);
+            }
+            bucketNames.add(bucketName.toLowerCase());
+            weightTotal += weight;
+            return { name: bucketName, type, weight };
+        });
+        if (Math.abs(weightTotal - 100) > 0.0001) {
+            throw httpError(`The bucket weights in "${name}" must add up to 100%.`, 400);
+        }
+        return {
+            id,
+            name,
+            scope,
+            isDefault,
+            reportingPeriodId,
+            levelId,
+            subjectId,
+            buckets
+        };
+    });
+    if (defaultCount !== 1 || rules.some((rule) => rule.isDefault && rule.scope !== "school")) {
+        throw httpError("Choose exactly one school-wide rule as the default.", 400);
+    }
+    return rules;
 }
 
 function roundGrade(value, places = 1) {
@@ -812,6 +950,68 @@ function getLetterGrade(score, letterScale) {
         if (Number(score) >= Number(entry.minimum)) return String(entry.grade);
     }
     return "";
+}
+
+function calculateWeightedReportRows(studentIds, gradeRows, workRows, weightRule, roundingPlaces, letterScale) {
+    const workById = new Map((workRows || []).map((work) => [work.id, work]));
+    const gradesByStudentAndBucket = new Map();
+    for (const grade of gradeRows || []) {
+        if (!studentIds.includes(grade.student_id)) continue;
+        const work = workById.get(grade.classwork_id);
+        if (!work?.grade_bucket_name) continue;
+        const score = Number(grade.score);
+        if (!Number.isFinite(score)) continue;
+        const key = `${grade.student_id}:${work.grade_bucket_name.toLowerCase()}`;
+        const values = gradesByStudentAndBucket.get(key) || [];
+        values.push(score);
+        gradesByStudentAndBucket.set(key, values);
+    }
+
+    const buckets = weightRule?.buckets || [];
+    const rows = studentIds.map((studentId) => {
+        let weightedTotal = 0;
+        let gradedWeight = 0;
+        const bucketResults = buckets.map((bucket) => {
+            const values = gradesByStudentAndBucket.get(`${studentId}:${String(bucket.name).toLowerCase()}`) || [];
+            const average = values.length
+                ? roundGrade(values.reduce((sum, value) => sum + value, 0) / values.length, roundingPlaces)
+                : null;
+            if (average !== null) {
+                weightedTotal += average * Number(bucket.weight);
+                gradedWeight += Number(bucket.weight);
+            }
+            return { name: bucket.name, type: bucket.type, weight: Number(bucket.weight), average };
+        });
+        const categoryAverage = (type) => {
+            const matching = bucketResults.filter((bucket) => bucket.type === type && bucket.average !== null);
+            const categoryWeight = matching.reduce((sum, bucket) => sum + bucket.weight, 0);
+            return categoryWeight
+                ? roundGrade(matching.reduce((sum, bucket) => sum + bucket.average * bucket.weight, 0) / categoryWeight, roundingPlaces)
+                : null;
+        };
+        const subjectTotal = gradedWeight
+            ? roundGrade(weightedTotal / gradedWeight, roundingPlaces)
+            : null;
+        return {
+            studentId,
+            bucketResults,
+            courseworkAverage: categoryAverage("coursework"),
+            examResult: categoryAverage("exam"),
+            subjectTotal,
+            letterGrade: subjectTotal === null ? "" : getLetterGrade(subjectTotal, letterScale),
+            classRank: null
+        };
+    });
+    rows.sort((a, b) => (b.subjectTotal ?? -1) - (a.subjectTotal ?? -1));
+    let rank = 0;
+    let previousScore = null;
+    rows.forEach((row, index) => {
+        if (row.subjectTotal === null) return;
+        if (previousScore !== row.subjectTotal) rank = index + 1;
+        row.classRank = rank;
+        previousScore = row.subjectTotal;
+    });
+    return rows;
 }
 
 async function getClassWeightedGradeData(classRow, studentGrades, quizTotals) {
@@ -2743,51 +2943,58 @@ function handleRequest(req, res) {
             if (!isUuid(classId)) throw httpError("A valid class is required.", 400);
             const { data: classRow, error: classError } = await supabase
                 .from("classes")
-                .select("id, school_id, name, subject")
+                .select("id, school_id, name, subject, created_by")
                 .eq("id", classId)
                 .maybeSingle();
             if (classError) throw classError;
             if (!classRow) throw httpError("Class not found.", 404);
             await getAuthorizedSchoolId(req, user, classRow.school_id);
 
-            const [{ data: members, error: memberError }, { data: workRows, error: workError }, gradeResult] = await Promise.all([
+            const [{ data: members, error: memberError }, { data: workRows, error: workError }] = await Promise.all([
                 supabase.from("class_members").select("user_id, role").eq("class_id", classId),
-                supabase.from("classwork").select("id, title").eq("class_id", classId),
-                supabase.from("grades").select("classwork_id, student_id, score")
+                supabase.from("classwork").select("id, title, grade_bucket_name").eq("class_id", classId)
             ]);
             if (memberError) throw memberError;
             if (workError) throw workError;
-            if (gradeResult.error) throw gradeResult.error;
-            const gradeRows = gradeResult.data;
-
+            const isReportAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
+            const isClassTeacher = (members || []).some((member) =>
+                String(member.user_id) === String(user.id) && String(member.role).toLowerCase() === "teacher"
+            );
+            if (!isReportAdministrator && !isClassTeacher && String(classRow.created_by) !== String(user.id)) {
+                throw httpError("Only the class teacher or a School Administrator can view class reports.", 403);
+            }
+            const workIds = (workRows || []).map((work) => work.id);
+            const gradeRows = workIds.length
+                ? await getPagedRows(
+                    () => supabase.from("grades")
+                        .select("classwork_id, student_id, score")
+                        .in("classwork_id", workIds),
+                    ["classwork_id", "student_id"]
+                )
+                : [];
             const studentIds = (members || []).filter((member) => member.role === "student").map((member) => member.user_id);
-            const workById = new Map((workRows || []).map((work) => [work.id, work]));
-            const studentGrades = {};
-            for (const grade of gradeRows || []) {
-                if (!studentIds.includes(grade.student_id)) continue;
-                const work = workById.get(grade.classwork_id);
-                if (!work) continue;
-                if (!studentGrades[grade.student_id]) studentGrades[grade.student_id] = [];
-                studentGrades[grade.student_id].push(Number(grade.score));
-            }
             const config = await getWeightedGradeConfiguration(classRow.school_id, classId);
-            const rows = [];
-            for (const studentId of studentIds) {
-                const values = studentGrades[studentId] || [];
-                const average = values.length
-                    ? roundGrade(values.reduce((sum, value) => sum + value, 0) / values.length, config.roundingPlaces)
-                    : 0;
-                rows.push({
-                    studentId,
-                    courseworkAverage: average,
-                    examResult: null,
-                    subjectTotal: roundGrade(average, config.roundingPlaces),
-                    letterGrade: getLetterGrade(average, config.letterScale)
-                });
-            }
-            rows.sort((a, b) => b.subjectTotal - a.subjectTotal);
-            rows.forEach((row, index) => { row.classRank = index + 1; });
-            sendJson(res, 200, { success: true, config, reportFields: config.reportFields, rows });
+            const canAssignRule = await hasSchoolAdministratorAccess(user, classRow.school_id);
+            const canAssignBuckets = canAssignRule
+                || String(classRow.created_by) === String(user.id)
+                || await isAssignedClassTeacher(user, classId);
+            const rows = calculateWeightedReportRows(
+                studentIds,
+                gradeRows,
+                workRows || [],
+                config.activeWeightRule,
+                config.roundingPlaces,
+                config.letterScale
+            );
+            sendJson(res, 200, {
+                success: true,
+                config,
+                reportFields: config.reportFields,
+                canAssignRule,
+                canAssignBuckets,
+                classwork: workRows || [],
+                rows
+            });
         })().catch((error) => sendJson(res, error.statusCode || 500, {
             success: false,
             error: error.message
@@ -4699,6 +4906,138 @@ function handleRequest(req, res) {
         return;
     }
 
+    const classGradeRuleMatch = url.pathname.match(/^\/api\/classes\/([^/]+)\/grade-rule$/);
+    if (classGradeRuleMatch) {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "PUT") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const classId = String(classGradeRuleMatch[1] || "");
+            if (!isUuid(classId)) throw httpError("A valid class is required.", 400);
+            const body = await readJsonBody(req);
+            const weightRuleId = String(body.weightRuleId || "").trim();
+            if (weightRuleId && !isUuid(weightRuleId)) throw httpError("Choose a valid weight rule.", 400);
+            const { data: classRow, error: classError } = await supabase
+                .from("classes")
+                .select("id, school_id, created_by")
+                .eq("id", classId)
+                .maybeSingle();
+            if (classError) throw classError;
+            if (!classRow) throw httpError("Class not found.", 404);
+            await requireSchoolAdministratorMembership(user, classRow.school_id);
+            const { data: schoolSettings, error: settingsError } = await supabase
+                .from("school_grade_settings")
+                .select("weight_rules")
+                .eq("school_id", classRow.school_id)
+                .maybeSingle();
+            if (settingsError) throw settingsError;
+            const rules = Array.isArray(schoolSettings?.weight_rules) ? schoolSettings.weight_rules : [];
+            if (weightRuleId && !rules.some((rule) => rule.id === weightRuleId)) {
+                throw httpError("That weight rule is not configured for this school.", 400);
+            }
+            const { error } = await supabase
+                .from("class_grade_settings")
+                .upsert({
+                    class_id: classId,
+                    school_id: classRow.school_id,
+                    weight_rule_id: weightRuleId || null,
+                    updated_at: new Date().toISOString()
+                }, { onConflict: "class_id" });
+            if (error) throw error;
+            sendJson(res, 200, { success: true });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
+    const classGradeBucketsMatch = url.pathname.match(/^\/api\/classes\/([^/]+)\/grade-buckets$/);
+    if (classGradeBucketsMatch) {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "PUT") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const classId = String(classGradeBucketsMatch[1] || "");
+            if (!isUuid(classId)) throw httpError("A valid class is required.", 400);
+            const body = await readJsonBody(req);
+            if (!Array.isArray(body.assignments) || body.assignments.length > 500) {
+                throw httpError("Assessment bucket assignments must be a list of up to 500 items.", 400);
+            }
+            if (body.assignments.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
+                throw httpError("Each assessment assignment must contain an assessment and bucket.", 400);
+            }
+            const { data: classRow, error: classError } = await supabase
+                .from("classes")
+                .select("id, school_id, created_by")
+                .eq("id", classId)
+                .maybeSingle();
+            if (classError) throw classError;
+            if (!classRow) throw httpError("Class not found.", 404);
+            const schoolId = await getAuthorizedSchoolId(req, user, classRow.school_id);
+            const [isAdministrator, isAssignedTeacher] = await Promise.all([
+                hasSchoolAdministratorAccess(user, schoolId),
+                isAssignedClassTeacher(user, classId)
+            ]);
+            const isClassOwner = String(classRow.created_by) === String(user.id);
+            if (!isAdministrator && !isAssignedTeacher && !isClassOwner) {
+                throw httpError("Only the class teacher or a School Administrator can assign grade buckets.", 403);
+            }
+            const config = await getWeightedGradeConfiguration(schoolId, classId);
+            const validBucketNames = new Set((config.activeWeightRule?.buckets || []).map((bucket) => bucket.name));
+            const workIds = [...new Set(body.assignments.map((item) => String(item?.classworkId || "").trim()))];
+            if (workIds.some((id) => !isUuid(id))) throw httpError("Choose valid class assessments.", 400);
+            const { data: workRows, error: workError } = workIds.length
+                ? await supabase.from("classwork").select("id").eq("class_id", classId).in("id", workIds)
+                : { data: [], error: null };
+            if (workError) throw workError;
+            if ((workRows || []).length !== workIds.length) {
+                throw httpError("An assessment does not belong to this class.", 400);
+            }
+            const assignments = body.assignments.map((item) => ({
+                classworkId: String(item.classworkId).trim(),
+                bucketName: String(item.bucketName || "").trim()
+            }));
+            if (new Set(assignments.map((item) => item.classworkId)).size !== assignments.length) {
+                throw httpError("Each assessment can be assigned only once per request.", 400);
+            }
+            if (assignments.some((item) => item.bucketName && !validBucketNames.has(item.bucketName))) {
+                throw httpError("Choose a bucket from the class's active weight rule.", 400);
+            }
+            for (const assignment of assignments) {
+                const { error } = await supabase
+                    .from("classwork")
+                    .update({ grade_bucket_name: assignment.bucketName || null })
+                    .eq("id", assignment.classworkId)
+                    .eq("class_id", classId);
+                if (error) throw error;
+            }
+            sendJson(res, 200, { success: true });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     if (url.pathname === "/api/grade-settings") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -4736,7 +5075,17 @@ function handleRequest(req, res) {
             if (payload.scope === "school" || !classId) {
                 const courseworkWeight = Number(payload.courseworkWeight);
                 const examWeight = Number(payload.examWeight);
+                const roundingPlaces = Number(payload.roundingPlaces ?? 1);
+                const numericScale = Number(payload.numericScale ?? 100);
                 validateWeightTotal(courseworkWeight, examWeight);
+                if (!Number.isInteger(roundingPlaces) || roundingPlaces < 0 || roundingPlaces > 4) {
+                    throw httpError("Rounding places must be a whole number from 0 to 4.", 400);
+                }
+                if (!Number.isFinite(numericScale) || numericScale <= 0) {
+                    throw httpError("Numeric scale must be greater than zero.", 400);
+                }
+                const weightRules = normalizeGradeWeightRules(payload.weightRules);
+                await validateGradeWeightRuleTargets(schoolId, weightRules);
                 const { error } = await supabase
                     .from("school_grade_settings")
                     .upsert({
@@ -4745,13 +5094,16 @@ function handleRequest(req, res) {
                         coursework_weight: courseworkWeight,
                         exam_name: String(payload.examName || "Exam").trim(),
                         exam_weight: examWeight,
-                        rounding_places: Number(payload.roundingPlaces ?? 1),
-                        numeric_scale: Number(payload.numericScale ?? 100),
+                        rounding_places: roundingPlaces,
+                        numeric_scale: numericScale,
+                        weight_rules: weightRules,
                         report_fields: Array.isArray(payload.reportFields) ? payload.reportFields : [],
                         letter_scale: Array.isArray(payload.letterScale) ? payload.letterScale : [],
                         updated_at: new Date().toISOString()
                     }, { onConflict: "school_id" });
                 if (error) throw error;
+                sendJson(res, 200, { success: true, weightRules });
+                return;
             } else {
                 if (!isUuid(classId)) throw httpError("A valid class is required.", 400);
                 const courseworkWeight = Number(payload.courseworkWeight);
