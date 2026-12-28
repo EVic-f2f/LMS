@@ -4908,13 +4908,13 @@ function handleRequest(req, res) {
                     rows = rows.map((row) => {
                         const sanitized = { ...row };
                         delete sanitized.school_id;
-                        if (!sanitized.id) delete sanitized.id;
+                        if (!sanitized.id) sanitized.id = crypto.randomUUID();
                         return sanitized;
                     });
                 } else {
                     rows = rows.map((row) => {
                         const sanitized = { ...row, school_id: schoolId };
-                        if (!sanitized.id) delete sanitized.id;
+                        if (!sanitized.id) sanitized.id = crypto.randomUUID();
                         return sanitized;
                     });
                 }
