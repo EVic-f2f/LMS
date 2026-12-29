@@ -2290,7 +2290,10 @@ function handleRequest(req, res) {
             return;
         }
         getAdminUserData(req)
-            .then((users) => sendJson(res, 200, users.map(sanitizeUserForClient)))
+            .then((users) => sendJson(res, 200, users.map((user) => ({
+                ...sanitizeUserForClient(user),
+                id: String(user.id || "")
+            }))))
             .catch((error) => sendJson(res, error.statusCode || 500, { success: false, error: error.message }));
         return;
     }
