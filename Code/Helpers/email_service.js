@@ -253,23 +253,30 @@ async function sendRosterInvitationEmail(email, invitation) {
     const schoolName = String(invitation.schoolName || "your school");
     const roleLabel = invitation.accountRole === "teacher" ? "teacher" : "student";
     const claimCode = String(invitation.claimCode || "");
-    const joinUrl = String(invitation.joinUrl || "");
+    const inviteUrl = String(invitation.inviteUrl || "");
+    const accountExists = invitation.accountExists === true;
+    const actionLabel = accountExists ? "Sign in and accept invitation" : "Create your account and accept invitation";
+    const accountInstructions = accountExists
+        ? "Sign in with the invited email address to continue."
+        : "Create an account from the link below. Your name and email address will be filled in for you.";
     const text = [
         `Hello ${fullName},`,
         "",
         `${schoolName} invited you to join VIC systems as a ${roleLabel}.`,
-        "Create or sign in to your VIC systems account, then open the school-join page and enter this one-time claim code:",
+        accountInstructions,
+        `Invitation link: ${inviteUrl}`,
+        "",
+        "If needed, enter this one-time claim code after signing in:",
         "",
         claimCode,
         "",
-        `Join school: ${joinUrl}`,
         "The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email."
     ].join("\n");
     await sendEmail({
         to: email,
         subject: `${schoolName} invited you to VIC systems`,
         text,
-        html: `<p>Hello ${escapeHtml(fullName)},</p><p>${escapeHtml(schoolName)} invited you to join VIC systems as a ${roleLabel}.</p><p>Create or sign in to your VIC systems account, then open the school-join page and enter this one-time claim code:</p><p><strong>${escapeHtml(claimCode)}</strong></p><p><a href="${escapeHtml(joinUrl)}">Join school</a></p><p>The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email.</p>`
+        html: `<p>Hello ${escapeHtml(fullName)},</p><p>${escapeHtml(schoolName)} invited you to join VIC systems as a ${roleLabel}.</p><p>${escapeHtml(accountInstructions)}</p><p><a href="${escapeHtml(inviteUrl)}">${escapeHtml(actionLabel)}</a></p><p>If needed, enter this one-time claim code after signing in:</p><p><strong>${escapeHtml(claimCode)}</strong></p><p>The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email.</p>`
     });
 }
 

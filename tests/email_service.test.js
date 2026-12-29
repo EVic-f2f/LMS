@@ -154,7 +154,8 @@ test("roster and announcement email templates escape user-provided content", asy
             schoolName: "Example & School",
             accountRole: "teacher",
             claimCode: "CODE<1>",
-            joinUrl: "https://myvic.me/join-school.html"
+            accountExists: false,
+            inviteUrl: "https://myvic.me/sign-up.html#invite=claim-code"
         });
         await EmailService.sendSchoolAnnouncementEmail("test@example.com", {
             schoolName: "Example & School",
@@ -163,12 +164,24 @@ test("roster and announcement email templates escape user-provided content", asy
             content: "Line one\n<script>",
             updateUrl: "https://myvic.me/main.html"
         });
+        await EmailService.sendRosterInvitationEmail("test@example.com", {
+            fullName: "Existing Teacher",
+            schoolName: "Example School",
+            accountRole: "teacher",
+            claimCode: "CODE123",
+            accountExists: true,
+            inviteUrl: "https://myvic.me/sign-in.html#invite=CODE123"
+        });
 
-        assert.equal(sentMessages.length, 2);
+        assert.equal(sentMessages.length, 3);
         assert.match(sentMessages[0].content, /&lt;Student&gt;/);
         assert.match(sentMessages[0].content, /CODE&lt;1&gt;/);
+        assert.match(sentMessages[0].content, /Create your account and accept invitation/);
+        assert.match(sentMessages[0].content, /sign-up\.html#invite=claim-code/);
         assert.match(sentMessages[1].content, /&lt;Urgent&gt;/);
         assert.match(sentMessages[1].content, /Line one<br>&lt;script&gt;/);
+        assert.match(sentMessages[2].content, /Sign in and accept invitation/);
+        assert.match(sentMessages[2].content, /sign-in\.html#invite=CODE123/);
     } finally {
         global.fetch = previousFetch;
         for (const name of envNames) {

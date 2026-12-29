@@ -19,6 +19,7 @@ Every push is a versioned update. Before pushing, bump `version.json`, `package.
 Bump `major` when existing files, links, tokens, database shapes, or admin habits stop working unless something else changes with them. For example, moving from `Vic_0.5.3` to `Vic_1.0.0` (or `Vic_1.4.2` to `Vic_2.0.0`) resets both `heavy` and `patch` to `0`.
 
 - **What qualifies:** Renaming or removing required columns in the teacher/student CSV template, changing claim-code formats so previously emailed activation links stop validating, removing an API endpoint or environment variable the app still requires, or rolling out a password-hashing change that forces active sessions to re-authenticate.
+- **UI examples:** Removing buttons or screens administrators rely on, or changing a multi-step flow (such as teacher account claiming or CSV upload) enough to break existing guides or muscle memory, is `major`.
 - **What does not qualify:** A feature that simply feels big or took weeks to write. If yesterday's CSV upload, claim links, and admin screens still work without edits, it is `heavy`, not `major`.
 - **Rollout rule:** Pair every `major` bump with a migration step (database script, updated CSV template, or session notice) and test it on staging first.
 
@@ -27,6 +28,7 @@ Bump `major` when existing files, links, tokens, database shapes, or admin habit
 Bump `heavy` when you add meaningful new capability or replace internal plumbing while keeping existing contracts intact. Moving from `Vic_0.5.3` to `Vic_0.6.0` resets `patch` to `0`.
 
 - **What qualifies:** Adding the HTTPS email outbox worker, introducing bulk teacher/student offboarding alongside onboarding, adding a new optional CSV column (with a sensible default when omitted), or adding password-reset email delivery behind `ENABLE_PASSWORD_RESET_MAIL`.
+- **UI examples:** Adding a brand-new screen (such as an outbox delivery status view), adding new filters or controls beside existing ones, or restyling the app shell while preserving existing workflows is `heavy`.
 - **Handling small non-breaking additions:** If it adds a new user-facing capability, database table, background worker, or optional input field, bump `heavy` even if the diff is small.
 - **Rollout rule:** Verify the new workflow on staging (such as running sink/plus-addressed bulk CSV batches) before flipping it on for live staff and students.
 
@@ -35,6 +37,7 @@ Bump `heavy` when you add meaningful new capability or replace internal plumbing
 Bump `patch` when the app does the same job with the same inputs and outputs, just more reliably or accurately. Moving from `Vic_0.6.0` to `Vic_0.6.1` leaves `major` and `heavy` alone.
 
 - **What qualifies:** Adjusting `429` retry backoff timing in the outbox worker, fixing case-insensitive email deduplication (`Jane.Doe` vs. `jane.doe`), fixing typos or layout issues in activation email HTML, tightening `EMAIL_ALLOWED_RECIPIENTS` normalization, or adding unit tests in `email_service.test.js` and `email_outbox_worker.test.js`.
+- **Visual polish:** Tweaking colors, fonts, spacing, icons, mobile alignment, dark-mode contrast, or button wordingâ€”and polishing activation email templates without moving flows aroundâ€”is `patch`.
 - **When a "fix" is actually higher:** If fixing a bug requires admins to re-export CSVs with new headers or invalidates already-sent claim codes, treat it as `major` despite being a bug fix.
 - **Rollout rule:** Safe to deploy right after tests pass, with no migration steps required.
 
@@ -157,7 +160,7 @@ When a single release mixes levels, always bump only the highest level presentâ€
 - [x] Keep passwords and password hashes out of the student directory; defer reset actions until email delivery is configured.
 - [x] Configure secure email delivery and implement one-time password reset links.
 - [x] Add durable queued delivery with retries for roster invitations and explicitly opted-in school announcement emails.
-- [ ] Apply `Code/Database/email_outbox.sql` after `roster_imports.sql` and `school_announcements.sql` before deploying roster and announcement email delivery.
+- [x] Apply `Code/Database/email_outbox.sql` after `roster_imports.sql` and `school_announcements.sql` before deploying roster and announcement email delivery.
 - [ ] Verify roster invitation delivery and per-save announcement email opt-in in staging.
 - [x] Process roster rows and claim codes in batches with progress and per-row failure reports.
 - [x] Apply `roster_batch_assignments.sql` after `roster_imports.sql` and `teacher_claim_import.sql`.
@@ -291,7 +294,7 @@ When a single release mixes levels, always bump only the highest level presentâ€
 - [ ] Configure Cloudflare WAF and DDoS protection.
 - [ ] Move the app to always-on Render hosting.
 - [ ] Configure the managed production database.
-- [ ] Before production email, revoke and replace the Zoho OAuth refresh token exposed in the staging screenshot; update the Render secret and verify the replacement.
+- [x] Before production email, revoke and replace the Zoho OAuth refresh token exposed in the staging screenshot; update the Render secret and verify the replacement.
 - [ ] Configure verified transactional email.
 - [ ] Add account verification.
 - [ ] Add password reset.

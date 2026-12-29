@@ -7,6 +7,7 @@ const { legacyIdToUuid } = require("./Helpers/normalized_data_utils");
 const EmailService = require("./Helpers/email_service");
 const EmailOutboxWorker = require("./Helpers/email_outbox_worker");
 const PasswordHash = require("./Helpers/password_hash");
+const RosterImportUtils = require("./Helpers/roster_import_utils");
 
 
 const { createClient } = require("@supabase/supabase-js");
@@ -3781,33 +3782,25 @@ function handleRequest(req, res) {
                 const columnMap = payload.columnMap && typeof payload.columnMap === "object"
                     ? payload.columnMap
                     : {};
-                const [existingUsersResult, classesResult, activeTeacherMembershipsResult] = await Promise.all([
+                const [existingUsersResult, classesResult, schoolMembershipsResult] = await Promise.all([
                     supabase.from("users").select("id, email, name").limit(10000),
                     importType === "student"
                         ? getPagedRows(() => supabase.from("classes")
                             .select("id, name, subject")
                             .eq("school_id", schoolId), ["id"]).then((data) => ({ data, error: null }))
                         : Promise.resolve({ data: [], error: null }),
-                    importType === "teacher"
-                        ? supabase.from("school_memberships")
-                            .select("user_id")
-                            .eq("school_id", schoolId)
-                            .eq("role", "teacher")
-                            .eq("status", "active")
-                        : Promise.resolve({ data: [], error: null })
+                    getPagedRows(() => supabase.from("school_memberships")
+                        .select("user_id, role, status")
+                        .eq("school_id", schoolId), ["user_id"]).then((data) => ({ data, error: null }))
                 ]);
                 if (existingUsersResult.error) throw existingUsersResult.error;
                 if (classesResult.error) throw classesResult.error;
-                if (activeTeacherMembershipsResult.error) throw activeTeacherMembershipsResult.error;
-
-                const existingEmails = new Map(
-                    (existingUsersResult.data || []).map((account) => [
-                        String(account.email || "").trim().toLowerCase(),
-                        account
-                    ])
-                );
-                const activeTeacherIds = new Set((activeTeacherMembershipsResult.data || [])
-                    .map((membership) => String(membership.user_id)));
+                if (schoolMembershipsResult.error) throw schoolMembershipsResult.error;
+                const { existingAccountsByEmail, activeTeacherEmails } =
+                    RosterImportUtils.getSchoolRosterAccountIndex(
+                        existingUsersResult.data || [],
+                        schoolMembershipsResult.data || []
+                    );
                 const classes = (classesResult.data || []).map((classRow) => ({
                     id: String(classRow.id),
                     name: String(classRow.name || ""),
@@ -3847,10 +3840,11 @@ function handleRequest(req, res) {
                     }
                     normalized.class_id = matchedClass?.id || null;
 
-                    const existing = normalized.email ? existingEmails.get(normalized.email) : null;
+                    const existing = normalized.email
+                        ? existingAccountsByEmail.get(normalized.email) || null
+                        : null;
                     const alreadyActiveTeacher = importType === "teacher"
-                        && existing
-                        && activeTeacherIds.has(String(existing.id));
+                        && activeTeacherEmails.has(normalized.email);
                     return {
                         rowNumber: record.__rowNumber,
                         raw: record,
@@ -3919,8 +3913,6 @@ function handleRequest(req, res) {
                 throw httpError("Each roster row must have a unique valid CSV row number.", 400);
             }
 
-            const existingEmails = new Set();
-            const activeTeacherEmails = new Set();
             const sourceEmails = [...new Set(sourceRows.map((row) =>
                     String(row?.normalized?.email || "").trim().toLowerCase()
                 ).filter(Boolean))];
@@ -3931,30 +3923,20 @@ function handleRequest(req, res) {
                     .in("email", sourceEmails.slice(index, index + 100));
                 if (error) throw error;
                 existingAccounts.push(...(data || []));
-                for (const account of data || []) {
-                    existingEmails.add(String(account.email || "").trim().toLowerCase());
-                }
             }
-            if (importType === "teacher") {
-                const existingTeacherIds = existingAccounts.map((account) => account.id);
-                const activeMemberships = [];
-                for (let index = 0; index < existingTeacherIds.length; index += 100) {
-                    const { data, error } = await supabase.from("school_memberships")
-                        .select("user_id")
-                        .eq("school_id", schoolId)
-                        .eq("role", "teacher")
-                        .eq("status", "active")
-                        .in("user_id", existingTeacherIds.slice(index, index + 100));
-                    if (error) throw error;
-                    activeMemberships.push(...(data || []));
-                }
-                const activeTeacherIds = new Set(activeMemberships.map((membership) => String(membership.user_id)));
-                for (const account of existingAccounts) {
-                    if (activeTeacherIds.has(String(account.id))) {
-                        activeTeacherEmails.add(String(account.email || "").trim().toLowerCase());
-                    }
-                }
+            const existingUserIds = existingAccounts.map((account) => account.id);
+            const schoolMemberships = [];
+            for (let index = 0; index < existingUserIds.length; index += 100) {
+                const userIds = existingUserIds.slice(index, index + 100);
+                const { data, error } = await supabase.from("school_memberships")
+                    .select("user_id, role, status")
+                    .eq("school_id", schoolId)
+                    .in("user_id", userIds);
+                if (error) throw error;
+                schoolMemberships.push(...(data || []));
             }
+            const { existingAccountsByEmail, activeTeacherEmails } =
+                RosterImportUtils.getSchoolRosterAccountIndex(existingAccounts, schoolMemberships);
 
             const requestedClassIds = [...new Set(sourceRows.map((source) =>
                 String(source.normalized?.class_id || "").trim()
@@ -3999,7 +3981,7 @@ function handleRequest(req, res) {
                     if (classId && !validClassIds.has(classId)) {
                         errors.push("The selected class does not belong to this school.");
                     }
-                    const isDuplicate = source.status === "duplicate" || existingEmails.has(email);
+                    const isDuplicate = source.status === "duplicate" || existingAccountsByEmail.has(email);
                     const duplicateDecision = isDuplicate
                         ? String(source.duplicateDecision || "skip")
                         : null;
@@ -6799,13 +6781,20 @@ function handleRequest(req, res) {
             const payload = await readJsonBody(req);
             const user = await getAuthenticatedUser(req);
             const email = String(user.email || "").trim().toLowerCase();
-            const { data: claims, error } = await supabase
+            let claimQuery = supabase
                 .from("roster_claim_codes")
                 .select("school_id, account_role")
                 .eq("email", email)
                 .is("used_at", null)
-                .gt("expires_at", new Date().toISOString())
-                .limit(1);
+                .gt("expires_at", new Date().toISOString());
+            const claimCode = normalizeClaimCode(payload.claimCode);
+            if (claimCode) {
+                const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
+                claimQuery = claimQuery.eq("code_hash", codeHash);
+            } else {
+                claimQuery = claimQuery.limit(1);
+            }
+            const { data: claims, error } = await claimQuery;
             if (error) throw error;
             const match = (claims || [])[0];
             if (!match) {

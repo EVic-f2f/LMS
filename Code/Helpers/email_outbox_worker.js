@@ -66,13 +66,26 @@ async function sendJob(job, dependencies) {
             return "cancelled";
         }
         if (!claim.encrypted_code) throw new Error("The encrypted roster claim code is unavailable.");
+        const { data: existingAccount, error: accountError } = await supabase.from("users")
+            .select("id")
+            .ilike("email", job.recipient_email)
+            .maybeSingle();
+        if (accountError) throw accountError;
+        const claimCode = decryptClaimCode(claim.encrypted_code);
+        const inviteParams = new URLSearchParams({
+            invite: claimCode,
+            email: job.recipient_email
+        });
+        const invitePath = existingAccount ? "sign-in.html" : "sign-up.html";
+        if (!existingAccount) inviteParams.set("name", claim.full_name);
         const payload = job.payload && typeof job.payload === "object" ? job.payload : {};
         await emailService.sendRosterInvitationEmail(job.recipient_email, {
             fullName: claim.full_name,
             schoolName: payload.schoolName,
             accountRole: claim.account_role,
-            claimCode: decryptClaimCode(claim.encrypted_code),
-            joinUrl: `${baseUrl}/join-school.html`
+            claimCode,
+            accountExists: Boolean(existingAccount),
+            inviteUrl: `${baseUrl}/${invitePath}#${inviteParams.toString()}`
         });
     } else if (job.email_type === "announcement") {
         const payload = job.payload && typeof job.payload === "object" ? job.payload : {};

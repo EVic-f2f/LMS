@@ -88,6 +88,7 @@
         localStorage.setItem('lmsCurrentUser', JSON.stringify(user));
       }
       const sessionToken = localStorage.getItem('lmsSessionToken');
+      const invitationCode = String(new URLSearchParams(window.location.hash.slice(1)).get('invite') || '').trim();
       const list = document.getElementById('school-list');
       const search = document.getElementById('school-search');
       const message = document.getElementById('join-message');
@@ -115,7 +116,9 @@
       if (user?.email) {
         if (!sessionToken) {
           localStorage.removeItem('lmsCurrentUser');
-          window.location.replace('sign-in.html');
+          window.location.replace(invitationCode
+            ? `sign-in.html#${new URLSearchParams({ invite: invitationCode, email: user.email }).toString()}`
+            : 'sign-in.html');
           return;
         }
         signInLink.hidden = true;
@@ -184,10 +187,16 @@
               'Content-Type': 'application/json',
               Authorization: `Bearer ${sessionToken}`
             },
-            body: JSON.stringify({})
+            body: JSON.stringify(invitationCode ? { claimCode: invitationCode } : {})
           });
           const result = await response.json().catch(() => ({}));
-          if (!response.ok || !result.success || !result.matched) return;
+          if (!response.ok || !result.success) throw new Error(result.error || 'Could not load the school invitation.');
+          if (!result.matched) {
+            if (invitationCode) {
+              setMessage('This invitation is invalid, expired, or for a different email address. Sign in with the invited email.', true);
+            }
+            return;
+          }
           importedSchoolMatch = result;
           rosterQuestion.textContent = `Is this your school: ${result.schoolName}?`;
           const isTeacherInvitation = result.accountRole === 'teacher';
@@ -195,9 +204,12 @@
           rosterCopy.textContent = isTeacherInvitation
             ? 'We found a teacher invitation for your email. Your account will not be assigned to classes until the invitation is claimed.'
             : 'We found an imported student record for your email.';
-          rosterCodeWrap.hidden = true;
-          rosterDialogMessage.textContent = '';
-          rosterYes.textContent = 'Yes';
+          rosterCodeInput.value = invitationCode;
+          rosterCodeWrap.hidden = !invitationCode;
+          rosterDialogMessage.textContent = invitationCode
+            ? 'Your invitation link is ready. Verify the code to join this school.'
+            : '';
+          rosterYes.textContent = invitationCode ? 'Verify and Join' : 'Yes';
           rosterNo.textContent = 'No';
           rosterDialog.showModal();
         } catch (error) {
@@ -254,6 +266,7 @@
             user.school_id = result.school_id || user.school_id;
             localStorage.setItem('lmsCurrentUser', JSON.stringify(user));
           }
+          if (invitationCode) window.history.replaceState(null, '', window.location.pathname + window.location.search);
           setMessage(result.claimed
             ? (result.accountRole === 'teacher'
               ? 'Teacher invitation verified. Your account is active and can now be assigned to classes.'

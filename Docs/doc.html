@@ -179,7 +179,7 @@
           <h3>Normal join request</h3>
           <p>A signed-in user can choose a school and send a membership request. A School Administrator or approved process may accept or decline it.</p>
           <h3>Imported roster claim</h3>
-          <p>If the signed-in email matches an unused student or teacher invitation, Join School asks whether the displayed school is correct. After confirmation, enter the claim code. Claim verification uses email and code only; account display name is not part of the check.</p>
+          <p>Invitation links open account creation with the imported name and email prefilled when the recipient does not have a VIC account. Existing account holders are sent to sign in. After account creation or sign-in, the invitation opens Join School with its one-time claim code ready to verify. Claim verification uses email and code only; account display name is not part of the check.</p>
           <h3>Auto-join</h3>
           <p>A valid student code creates an active student membership. A valid teacher invitation activates the teacher account and creates an active teacher membership. Both are one-time claims and do not need an administrator approval request.</p>
           <p class="docs-keywords">Keywords: join school, claim code, roster, imported student, teacher invitation, membership, verification</p>
@@ -217,6 +217,7 @@
           <p>Teacher imports require <code>full_name</code> and <code>email</code>. They create a one-time invitation only; the teacher is not assigned to a class until they claim it, activate their account, and a School Administrator assigns them.</p>
           <h3>Claim codes</h3>
           <p>Accepted invitations receive unique one-time codes and expire after seven days. Teacher codes contain 160 bits of entropy. Verification stores a hash, while authorized administrators can reveal or download the encrypted code for distribution.</p>
+          <p>An account that belongs to a different school is not a duplicate for this school's import. Duplicate review applies when the account already has a membership in the selected school.</p>
           <p class="docs-keywords">Keywords: CSV, import, wizard, claim code, duplicate, preview, student roster, teacher invitation</p>
         </section>
 

@@ -5,6 +5,7 @@ node_modules/
 
 Storage/database/
 Storage/Image_assets/_Section__*.png
+/Storage/email-test-imports/
 
 Code/Helpers/Coms.txt
 Code/Helpers/open_local_browser.js

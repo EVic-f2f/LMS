@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const EmailOutboxWorker = require("../Code/Helpers/email_outbox_worker");
 
-function createSupabaseMock(jobs, claim) {
+function createSupabaseMock(jobs, claim, account = null) {
     const updates = [];
     return {
         updates,
@@ -15,6 +15,13 @@ function createSupabaseMock(jobs, claim) {
                     select() { return this; },
                     eq() { return this; },
                     async maybeSingle() { return { data: claim, error: null }; }
+                };
+            }
+            if (table === "users") {
+                return {
+                    select() { return this; },
+                    ilike() { return this; },
+                    async maybeSingle() { return { data: account, error: null }; }
                 };
             }
             if (table === "email_outbox") {
@@ -70,8 +77,51 @@ test("outbox worker sends a roster invitation and marks it sent", async () => {
     assert.equal(summary.sent, 1);
     assert.equal(sentInvitations[0].email, "student@example.com");
     assert.equal(sentInvitations[0].invitation.claimCode, "claim-code");
-    assert.equal(sentInvitations[0].invitation.joinUrl, "https://myvic.me/join-school.html");
+    assert.equal(sentInvitations[0].invitation.accountExists, false);
+    assert.equal(sentInvitations[0].invitation.inviteUrl.split("#")[0], "https://myvic.me/sign-up.html");
+    const signupParams = new URLSearchParams(sentInvitations[0].invitation.inviteUrl.split("#")[1]);
+    assert.equal(signupParams.get("invite"), "claim-code");
+    assert.equal(signupParams.get("email"), "student@example.com");
+    assert.equal(signupParams.get("name"), "Student Name");
     assert.equal(supabase.updates[0].status, "sent");
+});
+
+test("outbox worker sends existing accounts to sign-in with their invitation", async () => {
+    const supabase = createSupabaseMock([{
+        id: "job-existing-account",
+        email_type: "roster_invitation",
+        recipient_email: "teacher@example.com",
+        claim_id: "claim-existing-account",
+        payload: { schoolName: "Example School" },
+        attempt_count: 1
+    }], {
+        full_name: "Teacher Name",
+        account_role: "teacher",
+        encrypted_code: "encrypted",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        used_at: null
+    }, { id: "user-1" });
+    const sentInvitations = [];
+    const summary = await EmailOutboxWorker.processEmailOutboxBatch({
+        supabase,
+        emailService: {
+            getEmailMode: () => "production",
+            isRecipientAllowed: () => true,
+            async sendRosterInvitationEmail(email, invitation) {
+                sentInvitations.push({ email, invitation });
+            }
+        },
+        decryptClaimCode: () => "teacher-claim",
+        getAppBaseUrl: () => "https://myvic.me"
+    });
+
+    assert.equal(summary.sent, 1);
+    assert.equal(sentInvitations[0].invitation.accountExists, true);
+    assert.equal(sentInvitations[0].invitation.inviteUrl.split("#")[0], "https://myvic.me/sign-in.html");
+    const signInParams = new URLSearchParams(sentInvitations[0].invitation.inviteUrl.split("#")[1]);
+    assert.equal(signInParams.get("invite"), "teacher-claim");
+    assert.equal(signInParams.get("email"), "teacher@example.com");
+    assert.equal(signInParams.has("name"), false);
 });
 
 test("outbox worker sends an announcement using its queued snapshot", async () => {
