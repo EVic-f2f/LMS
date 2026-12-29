@@ -26,6 +26,7 @@ const App = {
       window.location.replace("sign-in.html");
       return;
     }
+    this.currentAccount.school_role = null;
 
     // Load configuration from Supabase (per user school), with fallback to local Code/config.json
     try {
@@ -42,6 +43,8 @@ const App = {
         if (response.ok && json?.config_json) {
           this.config = json.config_json;
           this.currentSchoolId = json.school?.id || requestedSchoolId || null;
+          this.currentAccount.school_role = json.school?.role || null;
+          Auth.saveCurrentUser(this.currentAccount);
           this.updateBrandingFromSchool(json.school);
         } else {
           throw new Error("No school config from Supabase");
@@ -367,7 +370,14 @@ const App = {
 
     const topbarMeta = document.querySelector('.topbar-meta');
     if (topbarMeta) {
-      topbarMeta.textContent = this.currentAccount ? this.currentAccount.status : '';
+      const schoolRole = String(this.currentAccount?.school_role || '').toLowerCase();
+      const roleLabel = {
+        student: 'Student',
+        teacher: 'Teacher',
+        school_admin: 'School Administrator',
+        administrator: 'Global Administrator'
+      }[schoolRole] || this.currentAccount?.status || '';
+      topbarMeta.textContent = roleLabel;
     }
     const headingUser = document.getElementById('page-heading-user');
     if (headingUser && this.currentAccount) {
@@ -386,7 +396,14 @@ const App = {
     const welcome = document.getElementById('home-welcome');
     const intro = document.getElementById('home-intro');
     if (welcome) welcome.textContent = `${greeting}, ${firstName}`;
-    if (intro) intro.textContent = `${this.currentSchoolName || this.config.schoolName || 'Your school'} · ${currentUser.status || 'Member'} workspace`;
+    const schoolRole = String(currentUser.school_role || '').toLowerCase();
+    const roleLabel = {
+      student: 'Student',
+      teacher: 'Teacher',
+      school_admin: 'School Administrator',
+      administrator: 'Global Administrator'
+    }[schoolRole] || currentUser.status || 'Member';
+    if (intro) intro.textContent = `${this.currentSchoolName || this.config.schoolName || 'Your school'} · ${roleLabel} workspace`;
 
     const keptExisting = UI.beginAsyncUpdate(
       classesContainer,
@@ -395,7 +412,7 @@ const App = {
     );
     try {
       const classes = await Classes.apiRequest('/api/classes');
-      const myClasses = currentUser.status === "Student"
+      const myClasses = schoolRole === "student"
         ? classes.filter((item) => item.isEnrolled)
         : classes;
       const studentCount = myClasses.reduce((total, item) => total + Number(item.studentCount || 0), 0);
@@ -404,11 +421,11 @@ const App = {
       const studentCountEl = document.getElementById('home-student-count');
       const requestCount = document.getElementById('home-request-count');
       const requestLabel = document.getElementById('home-request-label');
-      const canReviewRequests = ["Teacher", "School Administrator", "Administrator"].includes(currentUser.status);
+      const canReviewRequests = Auth.isTeacherOrHigher(currentUser);
       if (classCount) classCount.textContent = String(myClasses.length);
       if (studentCountEl) studentCountEl.textContent = String(studentCount);
       if (requestLabel) requestLabel.textContent = canReviewRequests ? "PENDING REQUESTS" : "ACCOUNT ROLE";
-      if (requestCount) requestCount.textContent = canReviewRequests ? String(pendingRequestCount) : currentUser.status;
+      if (requestCount) requestCount.textContent = canReviewRequests ? String(pendingRequestCount) : roleLabel;
 
       if (!myClasses.length) {
         classesContainer.innerHTML = `

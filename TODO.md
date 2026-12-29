@@ -6,17 +6,31 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 
 ## 1. Academic School Structure
 
+- [x] Add an independent, reusable school-wide stream catalog and level/stream homeroom links while retaining legacy stream rows.
+- [x] Generate offered subject class names from configured level, subject, and stream codes, with offerings scoped to an academic year.
+- [x] Add configurable per-year, per-homeroom curricula with required subjects, arbitrary choice groups, selection ranges, and optional total-subject bounds.
+- [x] Add structured student homeroom placement per academic year in Student Settings and use it to determine subject-choice eligibility.
+- [x] Add student subject-choice submission and School Administrator review with automatic or explicitly selected class enrollment.
+- [x] Make subject-choice approval and enrollment atomic through a database function.
+- [x] Allow each academic-year homeroom curriculum to use fixed required subjects with no student choice form and auto-enroll as placement and class offerings become available.
+- [ ] Decide whether changing fixed curricula should reconcile or remove existing automatically enrolled class memberships; current behavior preserves memberships.
+- [x] Enforce school-wide and per-class student join-request settings server-side, with explicit per-class override behavior and student-facing state.
+- [x] Replace raw curriculum UUID/JSON editing with subject pickers and configurable choice-group controls.
+- [x] Verify offerings, student choices, and administrator class selection against the intended year/level/stream/subject model in code.
+- [x] Apply `Code/Database/academic_stream_curricula.sql` in Supabase (completed per operator confirmation).
+- [ ] Verify the new academic tables and class metadata against the production Supabase schema after migration.
 - [x] Create the normalized academic database migration.
 - [x] Add the School Settings academic structure API.
 - [x] Add vertical academic structure navigation.
 - [x] Add editable academic years.
 - [x] Add editable reporting periods.
 - [x] Add editable forms and streams.
+- [x] Expose shared stream editing and separate level/stream homeroom links in School Settings.
 - [x] Add subject catalog editing.
 - [x] Add subject pool editing.
 - [x] Add grade bucket editing.
 - [x] Add complete grade-weight rule editing.
-- [ ] Run the academic structure SQL migration in Supabase.
+- [ ] Run the baseline academic-structure SQL migration in Supabase where not already applied.
 - [x] Prioritize dropdown controls for academic statuses and linked IDs.
 - [x] Merge School Info and School Theme into Edit School.
 - [x] Move Grade Fields into Academic Structure.
@@ -27,11 +41,11 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Replace the nested Academic Structure navigation with an expandable left-navigation accordion.
 - [x] Remove reporting_periods.school_id assumptions; resolve periods through academic years.
 
-- [ ] Add configurable academic years.
-- [ ] Add reporting periods and term dates.
-- [ ] Add Jamaican form streams, including 1B–2C.
-- [ ] Add subject pools for 3rd–6th Form(configerable).
-- [ ] Add an official school subject catalog.
+- [x] Add configurable academic years.
+- [x] Add reporting periods and term dates.
+- [x] Validate configurable levels and streams using school-provided names and codes.
+- [x] Validate arbitrary subject pools and choice-group selection ranges.
+- [x] Add an official school subject catalog.
 - [ ] Separate school configuration from legacy `config_json` defaults.
 - [ ] Define the effective grade structure used by reports.
 
@@ -101,6 +115,9 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Activate teacher role and school membership only after a teacher claims the invitation.
 - [x] Resolve class assignments in the preview, and enroll students when they claim.
 - [x] Save claimed student form, stream, subject-code, and student-ID assignments.
+- [x] Add a school-admin-only Student Settings directory with account, placement, class, last-seen, latest saved report, and 30-day attendance summaries.
+- [x] Keep passwords and password hashes out of the student directory; defer reset actions until email delivery is configured.
+- [ ] Configure secure email delivery and implement one-time password reset links.
 - [x] Process roster rows and claim codes in batches with progress and per-row failure reports.
 - [x] Apply `roster_batch_assignments.sql` after `roster_imports.sql` and `teacher_claim_import.sql`.
 - [x] Apply `teacher_claim_import.sql` in Supabase.

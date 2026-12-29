@@ -131,7 +131,9 @@ const Classes = {
         </div>
         ${enrolled
           ? `<button type="button" class="app-primary-button" onclick="Classes.openClassDetail('${this.escapeHtml(classInfo.id)}')">Open class</button>`
-          : `<button type="button" class="app-secondary-button" onclick="Classes.requestJoinClass('${this.escapeHtml(classInfo.id)}')" ${classInfo.hasPendingRequest ? 'disabled' : ''}>${classInfo.hasPendingRequest ? 'Request pending' : `${UI.actionIcon("plus")}Request to join`}</button>`}
+          : classInfo.canRequestJoin === false
+            ? '<p class="classes-join-disabled">Class join requests are turned off. Contact a School Administrator for enrollment.</p>'
+            : `<button type="button" class="app-secondary-button" onclick="Classes.requestJoinClass('${this.escapeHtml(classInfo.id)}')" ${classInfo.hasPendingRequest ? 'disabled' : ''}>${classInfo.hasPendingRequest ? 'Request pending' : `${UI.actionIcon("plus")}Request to join`}</button>`}
       </article>
     `;
 
@@ -171,13 +173,103 @@ const Classes = {
               : '<p class="classes-empty">There are no other classes available right now.</p>'}
           </div>
         </section>
+        <section class="classes-section">
+          <div class="classes-section-heading">
+              <div><div class="section-eyebrow">ACADEMIC PLAN</div><h3>Subject plan</h3></div>
+          </div>
+          <div data-student-subject-choices><p class="classes-empty">Loading available curricula...</p></div>
+        </section>
       </div>
     `;
+    this.loadStudentSubjectChoices(content);
+  },
+
+  async loadStudentSubjectChoices(content) {
+    const panel = content.querySelector("[data-student-subject-choices]");
+    if (!panel) return;
+    try {
+      const result = await this.apiRequest("/api/schools/academic/subject-choices");
+      const existingByCurriculum = new Map([...(result.existingChoices || [])].reverse().map((choice) => [
+        String(choice.curriculum_id),
+        choice
+      ]));
+      const curricula = result.curricula || [];
+      if (!curricula.length) {
+        panel.innerHTML = `<p class="classes-empty">${this.escapeHtml(result.automaticEnrollmentMessage || result.placementMessage || "There are no active curricula configured for your school yet.")}</p>`;
+        return;
+      }
+      panel.innerHTML = `${result.automaticEnrollmentMessage ? `<p class="subject-choice-status">${this.escapeHtml(result.automaticEnrollmentMessage)}</p>` : ""}${curricula.map((curriculum) => {
+        const existing = existingByCurriculum.get(String(curriculum.id));
+        const disabled = existing?.status === "pending" || existing?.status === "approved";
+        const required = new Set((curriculum.required_subject_ids || []).map(String));
+        const subjectById = new Map((curriculum.subjects || []).map((subject) => [String(subject.id), subject]));
+        const renderSubject = (subjectId, groupIndex = "") => {
+          const subject = subjectById.get(String(subjectId));
+          if (!subject) return "";
+          const isRequired = required.has(String(subjectId));
+          return `<label class="subject-choice-option">
+              <input type="checkbox" data-choice-subject="${this.escapeHtml(subjectId)}" ${groupIndex !== "" ? `data-choice-group="${groupIndex}"` : ""} ${isRequired ? "checked disabled" : ""} ${disabled ? "disabled" : ""}>
+              <span>${this.escapeHtml(subject.name || subject.code || "Subject")}${subject.code ? ` <small>${this.escapeHtml(subject.code)}</small>` : ""}${isRequired ? " · Required" : ""}</span>
+          </label>`;
+        };
+        const groupsMarkup = (curriculum.choice_groups || []).map((group, index) => `
+          <fieldset class="subject-choice-group" data-choice-group-rule="${index}" data-choice-min="${Number(group.minimum_selections) || 0}" data-choice-max="${Number(group.maximum_selections) || 0}">
+              <legend>${this.escapeHtml(group.name || "Choose subjects")} — choose ${Number(group.minimum_selections) || 0} to ${Number(group.maximum_selections) || 0}</legend>
+              ${(group.subject_ids || []).map((subjectId) => renderSubject(subjectId, index)).join("")}
+          </fieldset>
+        `).join("");
+        const statusText = existing
+          ? existing.status === "pending" ? "Your choices are waiting for School Administrator review."
+              : existing.status === "approved" ? "Your subject choices were approved."
+                : "Your previous choices were rejected; you may submit updated choices."
+          : "";
+        return `<article class="subject-choice-card" data-student-curriculum="${this.escapeHtml(curriculum.id)}" data-total-min="${this.escapeHtml(curriculum.minimum_total_subjects ?? "")}" data-total-max="${this.escapeHtml(curriculum.maximum_total_subjects ?? "")}">
+          <h4>${this.escapeHtml(curriculum.academic_year_name)} · ${this.escapeHtml(curriculum.level_name)} · ${this.escapeHtml(curriculum.stream_name)}</h4>
+          <p>Required: ${(curriculum.required_subject_ids || []).length}. Select within each group and configured total range.</p>
+          <div class="subject-choice-options">${(curriculum.required_subject_ids || []).map((id) => renderSubject(id)).join("")}</div>
+          ${groupsMarkup}
+          <p class="subject-choice-status" data-student-choice-status>${this.escapeHtml(statusText)}</p>
+          <button type="button" class="app-primary-button" data-student-choice-submit ${disabled ? "disabled" : ""}>${UI.actionIcon("save")}Submit for approval</button>
+        </article>`;
+      }).join("")}`;
+      panel.onclick = async (event) => {
+        const button = event.target.closest("[data-student-choice-submit]");
+        if (!button || !panel.contains(button)) return;
+        const card = button.closest("[data-student-curriculum]");
+        const status = card.querySelector("[data-student-choice-status]");
+        const selected = [...card.querySelectorAll("[data-choice-subject]:checked")].map((input) => input.dataset.choiceSubject);
+        const invalidGroup = [...card.querySelectorAll("[data-choice-group-rule]")].find((group) => {
+          const count = group.querySelectorAll("[data-choice-subject]:checked").length;
+          return count < Number(group.dataset.choiceMin) || count > Number(group.dataset.choiceMax);
+        });
+        const minimum = card.dataset.totalMin === "" ? null : Number(card.dataset.totalMin);
+        const maximum = card.dataset.totalMax === "" ? null : Number(card.dataset.totalMax);
+        if (invalidGroup || (minimum !== null && selected.length < minimum) || (maximum !== null && selected.length > maximum)) {
+          status.textContent = "Your selections do not meet the configured group or total-subject limits.";
+          return;
+        }
+        button.disabled = true;
+        status.textContent = "Submitting choices...";
+        try {
+          await this.apiRequest("/api/schools/academic/subject-choices", {
+              method: "POST",
+              body: { curriculumId: card.dataset.studentCurriculum, subjectIds: selected }
+          });
+          await this.loadStudentSubjectChoices(content);
+        } catch (error) {
+          status.textContent = error.message || "Could not submit choices.";
+          button.disabled = false;
+        }
+      };
+    } catch (error) {
+      panel.innerHTML = `<p class="classes-empty">${this.escapeHtml(error.message || "Curricula are not available. Contact a School Administrator.")}</p>`;
+    }
   },
 
   async renderTeacherView(content, currentUser, classes) {
     const studentCount = classes.reduce((total, classInfo) => total + (Number(classInfo.studentCount) || 0), 0);
     const pendingCount = classes.reduce((total, classInfo) => total + (classInfo.pendingRequests?.length || 0), 0);
+    const canManageJoinRequests = Auth.isSchoolAdministrator(currentUser);
     const classCards = classes.map((classInfo) => `
       <article class="classes-card">
         <div class="classes-card-heading">
@@ -191,6 +283,13 @@ const Classes = {
           <span class="classes-id">ID ${this.escapeHtml(classInfo.id)}</span>
         </div>
         <button type="button" class="app-primary-button" onclick="Classes.openClassDetail('${this.escapeHtml(classInfo.id)}')">Manage class</button>
+        ${canManageJoinRequests ? `<label class="class-join-request-control">Student class requests
+          <select aria-label="Student class requests for ${this.escapeHtml(classInfo.name)}" onchange="Classes.updateJoinRequestsSetting('${this.escapeHtml(classInfo.id)}', this.value)">
+            <option value="" ${classInfo.allowStudentJoinRequests == null ? "selected" : ""}>Use school setting</option>
+            <option value="true" ${classInfo.allowStudentJoinRequests === true ? "selected" : ""}>Allow</option>
+            <option value="false" ${classInfo.allowStudentJoinRequests === false ? "selected" : ""}>Turn off</option>
+          </select>
+        </label>` : ""}
         ${classInfo.pendingRequests?.length ? `
           <details class="classes-requests">
             <summary>${classInfo.pendingRequests.length} pending request${classInfo.pendingRequests.length === 1 ? '' : 's'}</summary>
@@ -2519,6 +2618,23 @@ const Classes = {
         title: 'Could not create class',
         danger: true
       });
+    }
+  },
+
+  async updateJoinRequestsSetting(classId, value) {
+    const allowStudentJoinRequests = value === "" ? null : value === "true";
+    try {
+      await this.apiRequest(`/api/classes/${encodeURIComponent(classId)}/join-settings`, {
+        method: "PUT",
+        body: { allowStudentJoinRequests }
+      });
+      await this.render();
+    } catch (error) {
+      await AppDialogs.alert(error.message || "Could not update class request settings.", {
+        title: "Class request settings",
+        danger: true
+      });
+      await this.render();
     }
   }
 };

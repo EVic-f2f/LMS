@@ -6,19 +6,20 @@
   <title>Web Administrator</title>
   <style>html, body { background: #f3f2f1 !important; }</style>
   <link rel="stylesheet" href="/styles/main.css">
+  <link rel="stylesheet" href="/styles/webAdmin.css">
   <script src="/Code/Modules/vicThemeModule.js"></script>
   <script src="/Code/Modules/introVideoModule.js"></script>
 </head>
 <body class="lms-app monitor-page">
   <header class="topbar">
-    <div class="topbar-brand">WEB ADMINISTRATOR</div>
+    <div class="topbar-brand"><span class="monitor-brand-mark monitor-nav-icon icon-mask icon-admin" aria-hidden="true"></span> WEB ADMINISTRATION</div>
     <div class="topbar-meta" id="admin-identity">Checking access…</div>
   </header>
   <nav class="sidebar" aria-label="Web Administrator navigation">
     <div class="sidebar-header">
       <div class="sidebar-logo"><img src="/Storage/Image_assets/logo.jpg" alt="VIC"></div>
       <div class="sidebar-header-text">
-        <div class="sidebar-title">Web Administrator</div>
+        <div class="sidebar-title">Web Administration</div>
         <div class="sidebar-status">Platform management</div>
       </div>
     </div>
@@ -34,8 +35,8 @@
     <a class="tablinks" href="#vic-theme" data-admin-tab="vic-theme" title="VIC theme">
       <span class="monitor-nav-icon icon-mask icon-news" aria-hidden="true"></span><span class="btn-text">VIC theme</span>
     </a>
-    <a class="tablinks" href="#users" data-admin-tab="users" title="Users">
-      <span class="monitor-nav-icon icon-mask icon-account" aria-hidden="true"></span><span class="btn-text">Users</span>
+    <a class="tablinks" href="#users" data-admin-tab="users" title="People & roles">
+      <span class="monitor-nav-icon icon-mask icon-account" aria-hidden="true"></span><span class="btn-text">People & roles</span>
     </a>
     <div class="sidebar-footer">
       <a class="tablinks bottom-tab" href="main.html" title="School workspace">
@@ -55,7 +56,7 @@
 
     <section class="admin-panel" data-admin-panel="overview">
       <div class="monitor-welcome">
-        <div><div class="section-eyebrow">GLOBAL OVERVIEW</div><h2>Platform administration</h2><p>Manage schools, school settings, users, and the VIC Home theme from one workspace.</p></div>
+        <div><div class="section-eyebrow">GLOBAL OVERVIEW</div><h2>Platform administration</h2><p>Manage VIC-wide account roles separately from each school's membership access, alongside schools and VIC branding.</p></div>
         <span class="monitor-access-badge">Global administrator</span>
       </div>
       <div class="monitor-stats" aria-label="Platform overview">
@@ -65,7 +66,7 @@
       </div>
       <div class="monitor-quick-links" aria-label="Administration sections">
         <button class="monitor-quick-link" type="button" data-go-tab="schools"><span class="section-eyebrow">WORKSPACES</span><strong>Manage schools</strong><span>Review school details and open settings.</span></button>
-        <button class="monitor-quick-link" type="button" data-go-tab="users"><span class="section-eyebrow">ACCOUNTS</span><strong>Manage users</strong><span>Update platform roles or remove accounts.</span></button>
+        <button class="monitor-quick-link" type="button" data-go-tab="users"><span class="section-eyebrow">PEOPLE & ACCESS</span><strong>Manage school roles</strong><span>Set each account's role independently for every school.</span></button>
         <button class="monitor-quick-link" type="button" data-go-tab="vic-theme"><span class="section-eyebrow">BRANDING</span><strong>VIC Home theme</strong><span>Update public VIC colors.</span></button>
       </div>
     </section>
@@ -129,14 +130,36 @@
     <section class="admin-panel" data-admin-panel="users" hidden>
       <section class="monitor-card">
         <div class="monitor-card-heading">
-          <div><div class="section-eyebrow">ACCOUNTS</div><h2>User accounts</h2><p>Global administrators can update roles and remove accounts.</p></div>
+          <div><div class="section-eyebrow">PEOPLE & ACCESS</div><h2>Accounts and school roles</h2><p>Set an account's VIC-wide role separately from its role in each school. An account can be a VIC Guest and a School Administrator in one school.</p></div>
+        </div>
+        <div class="monitor-toolbar">
+          <label class="monitor-search"><span class="sr-only">Search accounts and school memberships</span><input id="user-search" type="search" placeholder="Search name, email, school, or role"></label>
+          <button class="app-primary-button" id="user-search-button" type="button">Search accounts</button>
         </div>
         <div class="monitor-table-wrap">
           <table class="monitor-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>School</th><th>Action</th></tr></thead>
-            <tbody id="user-results"><tr><td colspan="5">Loading users…</td></tr></tbody>
+            <thead><tr><th>Account</th><th>VIC role</th><th>School access</th><th>Actions</th></tr></thead>
+            <tbody id="user-results"><tr><td colspan="4">Loading accounts…</td></tr></tbody>
           </table>
         </div>
+        <section class="monitor-user-editor" id="user-access-editor" aria-labelledby="user-access-title" hidden>
+          <div class="monitor-user-editor-heading">
+            <div><div class="section-eyebrow">MEMBERSHIP ACCESS</div><h3 id="user-access-title">School roles</h3><p id="user-access-description"></p></div>
+            <button class="app-secondary-button" id="close-user-access" type="button">Close</button>
+          </div>
+          <div class="monitor-membership-list" id="user-membership-list"></div>
+          <form class="monitor-add-membership" id="add-membership-form">
+            <label class="monitor-field"><span>Add to school</span><select id="membership-school" required></select></label>
+            <label class="monitor-field"><span>Role in this school</span>
+              <select id="membership-role" required>
+                <option value="student">Student</option>
+                <option value="teacher">Teacher</option>
+                <option value="school_admin">School Administrator</option>
+              </select>
+            </label>
+            <button class="app-primary-button" id="add-membership-button" type="submit">Add school access</button>
+          </form>
+        </section>
       </section>
     </section>
   </main>

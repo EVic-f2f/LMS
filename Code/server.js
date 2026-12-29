@@ -224,19 +224,20 @@ async function getAllRows(table, columns, orderColumns) {
 async function getAdminUserData(req) {
     const user = await getAuthenticatedUser(req);
     const columns = "id, email, name, status, school_id, createdAt, lastSignedIn";
-    if (String(user.status) === "Administrator") {
+    const isGlobalAdministrator = isGlobalAdministratorUser(user);
+    let schoolId = String(req.headers["x-school-id"] || "").trim();
+    if (!isGlobalAdministrator) {
+        schoolId = await getAuthorizedSchoolId(req, user, schoolId);
+        await requireSchoolAdministratorMembership(user, schoolId);
+    }
+    if (!schoolId && isGlobalAdministrator) {
         const users = await getAllRows("users", columns, ["id"]);
         return users.map((account) => ({ ...account, status: normalizeUserStatus(account.status) }));
     }
-    if (String(user.status) !== "School Administrator") {
-        throw httpError("Administrator access required.", 403);
-    }
 
-    const schoolId = await getAuthorizedSchoolId(req, user, req.headers["x-school-id"]);
-    await requireSchoolAdministratorMembership(user, schoolId);
     const memberships = await getPagedRows(
         () => requireSupabase().from("school_memberships")
-            .select("user_id")
+            .select("user_id, role")
             .eq("school_id", schoolId)
             .eq("status", "active"),
         ["user_id"]
@@ -244,11 +245,19 @@ async function getAdminUserData(req) {
     const userIds = [...new Set(memberships.map((membership) => String(membership.user_id)))];
     if (!userIds.length) return [];
 
+    const schoolRoles = new Map(memberships.map((membership) => [
+        String(membership.user_id),
+        String(membership.role || "").toLowerCase()
+    ]));
     const users = await getPagedRows(
         () => requireSupabase().from("users").select(columns).in("id", userIds),
         ["id"]
     );
-    return users.map((account) => ({ ...account, status: normalizeUserStatus(account.status) }));
+    return users.map((account) => ({
+        ...account,
+        status: normalizeUserStatus(account.status),
+        school_role: schoolRoles.get(String(account.id)) || null
+    }));
 }
 
 function httpError(message, statusCode) {
@@ -259,6 +268,100 @@ function httpError(message, statusCode) {
 
 function isUuid(value) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
+}
+
+function normalizeSubjectIdList(values, label = "Subject IDs") {
+    if (!Array.isArray(values)) throw httpError(`${label} must be a list.`, 400);
+    const ids = [...new Set(values.map((value) => String(value || "").trim()))];
+    if (ids.some((id) => !isUuid(id))) throw httpError(`${label} must contain valid subject identifiers.`, 400);
+    return ids;
+}
+
+function validateCurriculumShape(curriculum) {
+    const requiredSubjectIds = normalizeSubjectIdList(curriculum.required_subject_ids || [], "Required subjects");
+    const studentChoicesEnabled = curriculum.student_choices_enabled !== false;
+    const choiceGroups = curriculum.choice_groups || [];
+    if (!Array.isArray(choiceGroups)) throw httpError("Choice groups must be a list.", 400);
+    const usedIds = new Set(requiredSubjectIds);
+    const normalizedGroups = choiceGroups.map((group) => {
+        if (!group || typeof group !== "object" || Array.isArray(group)) {
+            throw httpError("Each choice group must be an object.", 400);
+        }
+        const subjectIds = normalizeSubjectIdList(group.subject_ids || [], "Choice group subjects");
+        const minimum = Number(group.minimum_selections ?? 0);
+        const maximum = Number(group.maximum_selections ?? subjectIds.length);
+        if (!subjectIds.length || !Number.isInteger(minimum) || !Number.isInteger(maximum)
+            || minimum < 0 || maximum < minimum || maximum > subjectIds.length) {
+            throw httpError("Each choice group needs valid subjects and selection minimum/maximum values.", 400);
+        }
+        subjectIds.forEach((id) => {
+            if (usedIds.has(id)) throw httpError("A subject can only appear once in a curriculum.", 400);
+            usedIds.add(id);
+        });
+        return {
+            name: String(group.name || "").trim().slice(0, 120),
+            subject_ids: subjectIds,
+            minimum_selections: minimum,
+            maximum_selections: maximum
+        };
+    });
+    if (!studentChoicesEnabled && (!requiredSubjectIds.length || normalizedGroups.length)) {
+        throw httpError("A fixed-subject curriculum needs one or more required subjects and cannot have student choice groups.", 400);
+    }
+    if (studentChoicesEnabled && !requiredSubjectIds.length && normalizedGroups.every((group) => !group.subject_ids.length)) {
+        throw httpError("Add at least one required or choice-group subject to a curriculum.", 400);
+    }
+    const totalMinimum = curriculum.minimum_total_subjects === "" || curriculum.minimum_total_subjects == null
+        ? null : Number(curriculum.minimum_total_subjects);
+    const totalMaximum = curriculum.maximum_total_subjects === "" || curriculum.maximum_total_subjects == null
+        ? null : Number(curriculum.maximum_total_subjects);
+    if ((totalMinimum !== null && (!Number.isInteger(totalMinimum) || totalMinimum < 0))
+        || (totalMaximum !== null && (!Number.isInteger(totalMaximum) || totalMaximum < 0))
+        || (totalMinimum !== null && totalMaximum !== null && totalMinimum > totalMaximum)) {
+        throw httpError("The total-subject minimum and maximum must be valid and in order.", 400);
+    }
+    const requiredSelections = requiredSubjectIds.length
+        + normalizedGroups.reduce((total, group) => total + group.minimum_selections, 0);
+    const maximumSelections = requiredSubjectIds.length
+        + normalizedGroups.reduce((total, group) => total + group.maximum_selections, 0);
+    if ((totalMinimum !== null && totalMinimum > maximumSelections)
+        || (totalMaximum !== null && totalMaximum < requiredSelections)) {
+        throw httpError("The configured total-subject range cannot be satisfied by the required subjects and choice groups.", 400);
+    }
+    return {
+        required_subject_ids: requiredSubjectIds,
+        choice_groups: normalizedGroups,
+        student_choices_enabled: studentChoicesEnabled,
+        minimum_total_subjects: studentChoicesEnabled ? totalMinimum : null,
+        maximum_total_subjects: studentChoicesEnabled ? totalMaximum : null
+    };
+}
+
+function isMissingSchemaColumn(error) {
+    return error?.code === "42703"
+        || error?.code === "PGRST204"
+        || error?.code === "PGRST205"
+        || /column .* does not exist|could not find the .* column/i.test(String(error?.message || ""));
+}
+
+function isMissingSchemaTable(error) {
+    return error?.code === "42P01"
+        || error?.code === "PGRST205"
+        || /relation .* does not exist|could not find the table/i.test(String(error?.message || ""));
+}
+
+function getAcademicMigrationError(error) {
+    if (isMissingSchemaTable(error) || isMissingSchemaColumn(error)
+        || error?.code === "PGRST202"
+        || /function .* does not exist|could not find the function/i.test(String(error?.message || ""))) {
+        return httpError("Apply Code/Database/academic_stream_curricula.sql before using this academic feature.", 503);
+    }
+    return error;
+}
+
+function getAcademicEnrollmentError(error) {
+    if (error?.code === "P0001") return httpError(error.message, 409);
+    return error;
 }
 
 async function getAuthenticatedUser(req) {
@@ -299,7 +402,6 @@ async function getActiveSchoolMembership(userId, schoolId) {
 
 async function hasSchoolAdministratorAccess(user, schoolId) {
     if (isGlobalAdministratorUser(user)) return true;
-    if (String(user.status) !== "School Administrator") return false;
     const membership = await getActiveSchoolMembership(user.id, schoolId);
     return String(membership?.role || "") === "school_admin";
 }
@@ -474,9 +576,20 @@ function decryptClaimCode(encryptedCode) {
 }
 
 async function listClassesForUser(user, schoolId) {
-    const isStudent = String(user.status) === "Student";
-    const isTeacher = normalizeUserStatus(user.status) === "Teacher";
+    const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
+    const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+    const isStudent = schoolRole === "student";
+    const isTeacher = schoolRole === "teacher";
     const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
+    let schoolJoinRequestsAllowed = true;
+    if (isStudent) {
+        const settingsResult = await requireSupabase().from("school_academic_settings")
+            .select("allow_student_class_join_requests")
+            .eq("school_id", schoolId)
+            .maybeSingle();
+        if (settingsResult.error && !isMissingSchemaColumn(settingsResult.error)) throw settingsResult.error;
+        schoolJoinRequestsAllowed = settingsResult.data?.allow_student_class_join_requests !== false;
+    }
     let visibleClassIds = null;
     if (!isStudent && !isAdministrator) {
         const [createdClasses, teacherMemberships] = await Promise.all([
@@ -497,14 +610,28 @@ async function listClassesForUser(user, schoolId) {
         ])];
         if (!visibleClassIds.length) return [];
     }
-    const classRows = await getPagedRows(() => {
+    let classRows;
+    try {
+        classRows = await getPagedRows(() => {
+            let query = requireSupabase()
+                .from("classes")
+                .select("id, school_id, name, subject, created_by, created_at, allow_student_join_requests")
+                .eq("school_id", schoolId);
+            if (visibleClassIds) query = query.in("id", visibleClassIds);
+            return query;
+        }, ["id"]);
+    } catch (error) {
+        if (!isMissingSchemaColumn(error)) throw error;
+        classRows = await getPagedRows(() => {
         let query = requireSupabase()
             .from("classes")
             .select("id, school_id, name, subject, created_by, created_at")
             .eq("school_id", schoolId);
         if (visibleClassIds) query = query.in("id", visibleClassIds);
         return query;
-    }, ["id"]);
+        }, ["id"]);
+        classRows.forEach((classRow) => { classRow.allow_student_join_requests = null; });
+    }
     const classIds = classRows.map((classRow) => classRow.id);
     if (!classIds.length) return [];
 
@@ -559,6 +686,10 @@ async function listClassesForUser(user, schoolId) {
             school_id: classRow.school_id,
             name: classRow.name,
             subject: classRow.subject || "",
+            allowStudentJoinRequests: classRow.allow_student_join_requests,
+            canRequestJoin: classRow.allow_student_join_requests == null
+                ? schoolJoinRequestsAllowed
+                : classRow.allow_student_join_requests === true,
             createdAt: classRow.created_at,
             teacher: teacher ? { email: teacher.email, name: teacher.name } : null,
             studentCount: classMembers.filter((member) => String(member.role).toLowerCase() === "student").length,
@@ -584,15 +715,21 @@ async function listClassesForUser(user, schoolId) {
 }
 
 async function isAssignedClassTeacher(user, classId) {
-    if (normalizeUserStatus(user.status) !== "Teacher") return false;
-    const { data: membership, error } = await requireSupabase()
+    const [{ data: classRow, error: classError }, { data: classMembership, error: classMembershipError }] = await Promise.all([
+        requireSupabase().from("classes").select("school_id").eq("id", classId).maybeSingle(),
+        requireSupabase()
         .from("class_members")
         .select("role")
         .eq("class_id", classId)
         .eq("user_id", user.id)
-        .maybeSingle();
-    if (error) throw error;
-    return String(membership?.role || "").toLowerCase() === "teacher";
+        .maybeSingle()
+    ]);
+    if (classError) throw classError;
+    if (classMembershipError) throw classMembershipError;
+    if (!classRow) return false;
+    const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+    return String(schoolMembership?.role || "").toLowerCase() === "teacher"
+        && String(classMembership?.role || "").toLowerCase() === "teacher";
 }
 
 async function getClassDetails(classRow, viewer) {
@@ -616,10 +753,15 @@ async function getClassDetails(classRow, viewer) {
     const isOwner = String(classRow.created_by) === String(viewer.id);
     const isAdministrator = await hasSchoolAdministratorAccess(viewer, classRow.school_id);
     const viewerMembership = members.find((member) => String(member.user_id) === String(viewer.id));
-    const membershipRole = String(viewerMembership?.role || "").toLowerCase();
-    const isAssignedTeacher = normalizeUserStatus(viewer.status) === "Teacher" && membershipRole === "teacher";
-    const isEnrolledStudent = normalizeUserStatus(viewer.status) === "Student" && membershipRole === "student";
-    const canManage = isOwner || isAdministrator || isAssignedTeacher;
+    const [membershipRole, schoolMembership] = [
+        String(viewerMembership?.role || "").toLowerCase(),
+        await getActiveSchoolMembership(viewer.id, classRow.school_id)
+    ];
+    const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+    const isAssignedTeacher = schoolRole === "teacher" && membershipRole === "teacher";
+    const isEnrolledStudent = schoolRole === "student" && membershipRole === "student";
+    const authorizedOwner = isOwner && schoolRole === "teacher";
+    const canManage = authorizedOwner || isAdministrator || isAssignedTeacher;
     if (!canManage && !isEnrolledStudent) throw httpError("You do not have access to this class.", 403);
 
     const requestQuery = () => {
@@ -745,11 +887,14 @@ async function getQuizAccess(user, classRow) {
         .eq("user_id", user.id)
         .maybeSingle();
     if (error) throw error;
-    const isAssignedTeacher = normalizeUserStatus(user.status) === "Teacher"
+    const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+    const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+    const isAssignedTeacher = schoolRole === "teacher"
         && String(membership?.role || "").toLowerCase() === "teacher";
-    const canManage = isOwner || isAssignedTeacher || await hasSchoolAdministratorAccess(user, classRow.school_id);
+    const authorizedOwner = isOwner && schoolRole === "teacher";
+    const canManage = authorizedOwner || isAssignedTeacher || await hasSchoolAdministratorAccess(user, classRow.school_id);
     const isStudent = String(membership?.role || "").toLowerCase() === "student"
-        && normalizeUserStatus(user.status) === "Student";
+        && schoolRole === "student";
     if (!canManage && !isStudent) throw httpError("You do not have access to this class's quizzes.", 403);
     return { canManage, isStudent };
 }
@@ -1124,9 +1269,12 @@ async function getClassAttendanceAccess(user, classRow) {
     if (error) throw error;
 
     const memberRole = String(membership?.role || "").toLowerCase();
-    const isTeacher = normalizeUserStatus(user.status) === "Teacher" && memberRole === "teacher";
-    const isStudent = normalizeUserStatus(user.status) === "Student" && memberRole === "student";
-    const canManage = String(classRow.created_by) === String(user.id)
+    const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+    const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+    const isTeacher = schoolRole === "teacher" && memberRole === "teacher";
+    const isStudent = schoolRole === "student" && memberRole === "student";
+    const authorizedOwner = String(classRow.created_by) === String(user.id) && schoolRole === "teacher";
+    const canManage = authorizedOwner
         || await hasSchoolAdministratorAccess(user, classRow.school_id)
         || isTeacher;
     if (!canManage && !isStudent) throw httpError("You do not have access to attendance for this class.", 403);
@@ -1374,9 +1522,12 @@ async function getStorageScope(req) {
 
     const ownsClass = String(classRow.created_by) === String(user.id);
     const memberRole = String(membership?.role || "").toLowerCase();
-    const isAssignedTeacher = normalizeUserStatus(user.status) === "Teacher" && memberRole === "teacher";
-    const isStudentMember = normalizeUserStatus(user.status) === "Student" && memberRole === "student";
-    const canManage = ownsClass || isAdministrator || isAssignedTeacher;
+    const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
+    const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+    const isAssignedTeacher = schoolRole === "teacher" && memberRole === "teacher";
+    const isStudentMember = schoolRole === "student" && memberRole === "student";
+    const authorizedOwner = ownsClass && schoolRole === "teacher";
+    const canManage = authorizedOwner || isAdministrator || isAssignedTeacher;
     if (!canManage && !isStudentMember) {
         const error = new Error("You do not have access to this class.");
         error.statusCode = 403;
@@ -1433,20 +1584,7 @@ function hasValidSchoolUpdateImageSignature(buffer, contentType) {
 }
 
 async function requireSchoolUpdateAdministrator(user, schoolId) {
-    if (String(user.status) !== "School Administrator") {
-        throw httpError("Only school administrators can manage school updates.", 403);
-    }
-    const { data: membership, error } = await supabase
-        .from("school_memberships")
-        .select("role")
-        .eq("user_id", user.id)
-        .eq("school_id", schoolId)
-        .eq("status", "active")
-        .maybeSingle();
-    if (error) throw error;
-    if (String(membership?.role || "") !== "school_admin") {
-        throw httpError("School administrator membership is required to manage updates.", 403);
-    }
+    await requireSchoolAdministratorMembership(user, schoolId);
 }
 
 function readRequestBuffer(req, maxBytes) {
@@ -1495,6 +1633,9 @@ function sanitizeUserForClient(user) {
         createdAt: String(user.createdAt || ""),
         lastSignedIn: String(user.lastSignedIn || "")
     };
+    if (Object.prototype.hasOwnProperty.call(user, "school_role")) {
+        sanitized.school_role = String(user.school_role || "").toLowerCase() || null;
+    }
     return sanitized;
 }
 
@@ -1823,7 +1964,8 @@ function handleRequest(req, res) {
             const user = await getAuthenticatedUser(req);
             const schoolId = await getAuthorizedSchoolId(req, user, url.searchParams.get("schoolId"));
             const isAdministrator = await hasSchoolAdministratorAccess(user, schoolId);
-            if (!isAdministrator && normalizeUserStatus(user.status) !== "Teacher") {
+            const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
+            if (!isAdministrator && String(schoolMembership?.role || "").toLowerCase() !== "teacher") {
                 throw httpError("Teacher or School Administrator access is required for attendance reports.", 403);
             }
 
@@ -1951,7 +2093,7 @@ function handleRequest(req, res) {
     }
 
     const classApiMatch = pathname === "/api/classes"
-        || /^\/api\/classes\/[^/]+(?:\/join-requests(?:\/[^/]+\/respond)?|\/grades)?$/.test(pathname)
+        || /^\/api\/classes\/[^/]+(?:\/join-requests(?:\/[^/]+\/respond)?|\/join-settings|\/grades)?$/.test(pathname)
         || /^\/api\/classes\/[^/]+\/quizzes(?:\/[^/]+(?:\/submit)?)?$/.test(pathname)
         || /^\/api\/classes\/[^/]+\/attendance(?:\/sessions(?:\/[^/]+(?:\/records)?)?)?$/.test(pathname);
     if (classApiMatch) {
@@ -1982,7 +2124,7 @@ function handleRequest(req, res) {
                 const membership = await getActiveSchoolMembership(user.id, schoolId);
                 const canCreateClass = isGlobalAdministratorUser(user)
                     || await hasSchoolAdministratorAccess(user, schoolId)
-                    || (String(user.status) === "Teacher" && String(membership?.role || "") === "teacher");
+                    || String(membership?.role || "").toLowerCase() === "teacher";
                 if (!canCreateClass) {
                     throw httpError("Only a teacher or school administrator for this school can create classes.", 403);
                 }
@@ -2014,14 +2156,40 @@ function handleRequest(req, res) {
             if (!isUuid(classId)) throw httpError("Invalid class identifier.", 400);
             const supabaseClient = requireSupabase();
             const user = await getAuthenticatedUser(req);
-            const { data: classRow, error: classError } = await supabaseClient
+            let classResult = await supabaseClient
                 .from("classes")
-                .select("id, school_id, name, subject, created_by, created_at")
+                .select("id, school_id, name, subject, created_by, created_at, allow_student_join_requests")
                 .eq("id", classId)
                 .maybeSingle();
+            if (isMissingSchemaColumn(classResult.error)) {
+                classResult = await supabaseClient.from("classes")
+                    .select("id, school_id, name, subject, created_by, created_at")
+                    .eq("id", classId)
+                    .maybeSingle();
+                if (classResult.data) classResult.data.allow_student_join_requests = null;
+            }
+            const classRow = classResult.data;
+            const classError = classResult.error;
             if (classError) throw classError;
             if (!classRow) throw httpError("Class not found.", 404);
             await getAuthorizedSchoolId(req, user, classRow.school_id);
+
+            if (segments.length === 4 && segments[3] === "join-settings" && req.method === "PUT") {
+                if (!await hasSchoolAdministratorAccess(user, classRow.school_id)) {
+                    throw httpError("Only a School Administrator can change class join-request settings.", 403);
+                }
+                const body = await readJsonBody(req);
+                if (typeof body.allowStudentJoinRequests !== "boolean" && body.allowStudentJoinRequests !== null) {
+                    throw httpError("Choose whether student class requests are on, off, or inherited.", 400);
+                }
+                const { error } = await supabaseClient.from("classes")
+                    .update({ allow_student_join_requests: body.allowStudentJoinRequests })
+                    .eq("id", classRow.id)
+                    .eq("school_id", classRow.school_id);
+                if (error) throw error;
+                sendJson(res, 200, { success: true });
+                return;
+            }
 
             if (segments[3] === "attendance") {
                 const access = await getClassAttendanceAccess(user, classRow);
@@ -2540,7 +2708,25 @@ function handleRequest(req, res) {
             }
 
             if (req.method === "POST" && segments.length === 4 && segments[3] === "join-requests") {
-                if (String(user.status) !== "Student") throw httpError("Only students can request to join a class.", 403);
+                const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+                if (String(schoolMembership?.role || "").toLowerCase() !== "student") {
+                    throw httpError("Only students in this school can request to join a class.", 403);
+                }
+                let settingsResult = await supabaseClient
+                    .from("school_academic_settings")
+                    .select("allow_student_class_join_requests")
+                    .eq("school_id", classRow.school_id)
+                    .maybeSingle();
+                if (isMissingSchemaColumn(settingsResult.error)) settingsResult = { data: null, error: null };
+                const academicSettings = settingsResult.data;
+                const settingsError = settingsResult.error;
+                if (settingsError) throw settingsError;
+                const joinRequestsAllowed = classRow.allow_student_join_requests == null
+                    ? academicSettings?.allow_student_class_join_requests !== false
+                    : classRow.allow_student_join_requests === true;
+                if (!joinRequestsAllowed) {
+                    throw httpError("Student class requests are turned off for this school or class. Contact a School Administrator for enrollment.", 403);
+                }
                 const { data: existingMember, error: memberCheckError } = await supabaseClient
                     .from("class_members")
                     .select("class_id")
@@ -2578,10 +2764,13 @@ function handleRequest(req, res) {
                 const action = String(body.action || "").toLowerCase();
                 if (action !== "accept" && action !== "reject") throw httpError("Choose accept or reject.", 400);
                 const isOwner = String(classRow.created_by) === String(user.id);
+                const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+                const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+                const authorizedOwner = isOwner && schoolRole === "teacher";
                 const isAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
-                const isAssignedTeacher = !isOwner && !isAdministrator
+                const isAssignedTeacher = !authorizedOwner && !isAdministrator
                     && await isAssignedClassTeacher(user, classId);
-                if (!isOwner && !isAdministrator && !isAssignedTeacher) throw httpError("Only the class teacher or a school administrator can review requests.", 403);
+                if (!authorizedOwner && !isAdministrator && !isAssignedTeacher) throw httpError("Only the class teacher or a school administrator can review requests.", 403);
 
                 const requestId = segments[4];
                 if (!isUuid(requestId)) throw httpError("Invalid join request identifier.", 400);
@@ -2630,10 +2819,13 @@ function handleRequest(req, res) {
 
             if (req.method === "PUT" && segments.length === 4 && segments[3] === "grades") {
                 const isOwner = String(classRow.created_by) === String(user.id);
+                const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+                const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+                const authorizedOwner = isOwner && schoolRole === "teacher";
                 const isAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
-                const isAssignedTeacher = !isOwner && !isAdministrator
+                const isAssignedTeacher = !authorizedOwner && !isAdministrator
                     && await isAssignedClassTeacher(user, classId);
-                if (!isOwner && !isAdministrator && !isAssignedTeacher) throw httpError("Only the class teacher or a school administrator can save grades.", 403);
+                if (!authorizedOwner && !isAdministrator && !isAssignedTeacher) throw httpError("Only the class teacher or a school administrator can save grades.", 403);
 
                 const body = await readJsonBody(req);
                 const studentGrades = body.studentGrades;
@@ -2868,6 +3060,7 @@ function handleRequest(req, res) {
                     const requestedSchoolId = url.searchParams.get("schoolId");
                     const user = await getAuthenticatedUser(req);
                     const schoolId = await getAuthorizedSchoolId(req, user, requestedSchoolId);
+                    const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
 
                     const [
                         { data: schoolRow, error: schoolErr },
@@ -2941,7 +3134,8 @@ function handleRequest(req, res) {
                         school: {
                             id: schoolRow.id,
                             name: schoolRow.name,
-                            logo_url: schoolRow.logo_url
+                            logo_url: schoolRow.logo_url,
+                            role: String(schoolMembership?.role || "").toLowerCase()
                         },
                         config_json: configJson
                     });
@@ -3029,10 +3223,13 @@ function handleRequest(req, res) {
             if (memberError) throw memberError;
             if (workError) throw workError;
             const isReportAdministrator = await hasSchoolAdministratorAccess(user, classRow.school_id);
-            const isClassTeacher = (members || []).some((member) =>
+            const schoolMembership = await getActiveSchoolMembership(user.id, classRow.school_id);
+            const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+            const isClassTeacher = schoolRole === "teacher" && (members || []).some((member) =>
                 String(member.user_id) === String(user.id) && String(member.role).toLowerCase() === "teacher"
             );
-            if (!isReportAdministrator && !isClassTeacher && String(classRow.created_by) !== String(user.id)) {
+            const authorizedOwner = String(classRow.created_by) === String(user.id) && schoolRole === "teacher";
+            if (!isReportAdministrator && !isClassTeacher && !authorizedOwner) {
                 throw httpError("Only the class teacher or a School Administrator can view class reports.", 403);
             }
             const workIds = (workRows || []).map((work) => work.id);
@@ -3048,7 +3245,7 @@ function handleRequest(req, res) {
             const config = await getWeightedGradeConfiguration(classRow.school_id, classId);
             const canAssignRule = await hasSchoolAdministratorAccess(user, classRow.school_id);
             const canAssignBuckets = canAssignRule
-                || String(classRow.created_by) === String(user.id)
+                || (String(classRow.created_by) === String(user.id) && schoolRole === "teacher")
                 || await isAssignedClassTeacher(user, classId);
             const rows = calculateWeightedReportRows(
                 studentIds,
@@ -3103,17 +3300,13 @@ function handleRequest(req, res) {
             if (!action) action = "preview";
             user = await getAuthenticatedUser(req);
             const isGlobalAdministrator = isGlobalAdministratorUser(user);
-            const isSchoolAdministrator = String(user.status) === "School Administrator";
-            if (!isGlobalAdministrator && !isSchoolAdministrator) {
-                throw httpError("Only global or school administrators can import CSV accounts.", 403);
-            }
             const importType = String(payload.importType || "student").trim().toLowerCase();
             if (!["student", "teacher"].includes(importType)) {
                 throw httpError("Choose a supported CSV import type.", 400);
             }
 
             schoolId = String(payload.schoolId || user.school_id || "").trim();
-            if (isSchoolAdministrator) {
+            if (!isGlobalAdministrator) {
                 schoolId = await getAuthorizedSchoolId(req, user, schoolId);
                 await requireSchoolAdministratorMembership(user, schoolId);
             }
@@ -3635,6 +3828,369 @@ function handleRequest(req, res) {
             }
             sendJson(res, error.statusCode || 500, { success: false, error: error.message });
         });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/students/placement") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "PUT") {
+            sendJson(res, 405, { success: false, error: "Method not allowed." });
+            return;
+        }
+        (async () => {
+            const user = await getAuthenticatedUser(req);
+            const body = await readJsonBody(req);
+            const schoolId = String(body.schoolId || user.school_id || "").trim();
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+            await requireSchoolAdministratorMembership(user, schoolId);
+            const studentId = String(body.studentId || "").trim();
+            const academicYearId = String(body.academicYearId || "").trim();
+            const levelId = String(body.levelId || "").trim();
+            const streamId = String(body.streamId || "").trim();
+            if (![studentId, academicYearId, levelId, streamId].every(isUuid)) {
+                throw httpError("Choose a student, academic year, level, and stream.", 400);
+            }
+            const { data: membership, error: membershipError } = await supabase.from("school_memberships")
+                .select("user_id")
+                .eq("school_id", schoolId)
+                .eq("user_id", studentId)
+                .eq("role", "student")
+                .eq("status", "active")
+                .maybeSingle();
+            if (membershipError) throw membershipError;
+            if (!membership) throw httpError("The selected account is not an active student in this school.", 404);
+            const [
+                { data: year, error: yearError },
+                { data: level, error: levelError },
+                { data: stream, error: streamError },
+                { data: homeroom, error: homeroomError }
+            ] = await Promise.all([
+                supabase.from("academic_years").select("id, status").eq("id", academicYearId).eq("school_id", schoolId).maybeSingle(),
+                supabase.from("school_levels").select("id").eq("id", levelId).eq("school_id", schoolId).eq("active", true).maybeSingle(),
+                supabase.from("school_stream_definitions").select("id").eq("id", streamId).eq("school_id", schoolId).eq("active", true).maybeSingle(),
+                supabase.from("school_level_streams").select("id").eq("school_id", schoolId)
+                    .eq("level_id", levelId).eq("stream_id", streamId).maybeSingle()
+            ]);
+            if (yearError) throw yearError;
+            if (levelError) throw levelError;
+            if (streamError) throw streamError;
+            if (homeroomError) throw homeroomError;
+            if (!year || !level || !stream || !homeroom) {
+                throw httpError("Choose a year and a valid level/stream homeroom configured for this school.", 400);
+            }
+            if (year.status === "archived") throw httpError("Choose a year that is not archived for new student placements.", 409);
+            const { error: placementError } = await supabase.rpc("set_school_student_placement", {
+                p_school_id: schoolId,
+                p_student_id: studentId,
+                p_academic_year_id: academicYearId,
+                p_level_id: levelId,
+                p_stream_id: streamId
+            });
+            if (placementError) throw getAcademicEnrollmentError(placementError);
+            sendJson(res, 200, { success: true });
+        })().catch((rawError) => {
+            const error = getAcademicMigrationError(rawError);
+            sendJson(res, error.statusCode || 500, { success: false, error: error.message });
+        });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/students") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "GET") {
+            sendJson(res, 405, { success: false, error: "Method not allowed." });
+            return;
+        }
+        (async () => {
+            const supabaseClient = requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const schoolId = String(url.searchParams.get("schoolId") || user.school_id || "").trim();
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+            if (!isGlobalAdministratorUser(user)) await requireSchoolAdministratorMembership(user, schoolId);
+
+            const memberships = await getPagedRows(() => supabaseClient.from("school_memberships")
+                .select("user_id")
+                .eq("school_id", schoolId)
+                .eq("role", "student")
+                .eq("status", "active"), ["user_id"]);
+            const studentIds = [...new Set(memberships.map((membership) => String(membership.user_id)))];
+            const isMissingTableError = (error) => ["42P01", "PGRST205"].includes(String(error?.code || ""));
+            let placementOptionsAvailable = true;
+            let placementOptions = { academicYears: [], levels: [], streams: [], levelStreams: [] };
+            try {
+                const [
+                    { data: academicYears, error: yearsError },
+                    { data: levels, error: levelsError },
+                    { data: streams, error: streamsError },
+                    { data: levelStreams, error: levelStreamsError }
+                ] = await Promise.all([
+                    supabaseClient.from("academic_years").select("id, name, status").eq("school_id", schoolId).order("start_date", { ascending: false }),
+                    supabaseClient.from("school_levels").select("id, name, code, active").eq("school_id", schoolId).eq("active", true).order("sort_order", { ascending: true }),
+                    supabaseClient.from("school_stream_definitions").select("id, name, code, active").eq("school_id", schoolId).eq("active", true).order("sort_order", { ascending: true }),
+                    supabaseClient.from("school_level_streams").select("level_id, stream_id").eq("school_id", schoolId)
+                ]);
+                if (yearsError) throw yearsError;
+                if (levelsError) throw levelsError;
+                if (streamsError) throw streamsError;
+                if (levelStreamsError) throw levelStreamsError;
+                placementOptions = { academicYears: academicYears || [], levels: levels || [], streams: streams || [], levelStreams: levelStreams || [] };
+            } catch (error) {
+                if (!isMissingTableError(error) && !isMissingSchemaColumn(error)) throw error;
+                placementOptionsAvailable = false;
+                console.warn("Structured student placement options are unavailable:", error.message);
+            }
+            const getRowsForIds = async (ids, queryFactory, orderColumns = []) => {
+                const rows = [];
+                for (let offset = 0; offset < ids.length; offset += 200) {
+                    const idChunk = ids.slice(offset, offset + 200);
+                    rows.push(...await getPagedRows(() => queryFactory(idChunk), orderColumns));
+                }
+                return rows;
+            };
+            if (!studentIds.length) {
+                sendJson(res, 200, {
+                    success: true,
+                    students: [],
+                    attendanceWindow: { from: null, until: null, days: 30 },
+                    academicYears: placementOptions.academicYears,
+                    placementOptions: placementOptions,
+                    availability: { assignments: true, placements: placementOptionsAvailable, reports: true, attendance: true }
+                });
+                return;
+            }
+
+            const [studentRows, classMemberships, classes] = await Promise.all([
+                getRowsForIds(studentIds, (ids) => supabaseClient.from("users")
+                    .select("id, name, email, lastSignedIn")
+                    .in("id", ids), ["name", "id"]),
+                getRowsForIds(studentIds, (ids) => supabaseClient.from("class_members")
+                    .select("class_id, user_id")
+                    .eq("role", "student")
+                    .in("user_id", ids), ["class_id", "user_id"]),
+                getPagedRows(() => supabaseClient.from("classes")
+                    .select("id, name, subject")
+                    .eq("school_id", schoolId), ["name", "id"])
+            ]);
+            const classIdsByStudent = new Map();
+            for (const membership of classMemberships) {
+                const key = String(membership.user_id);
+                const ids = classIdsByStudent.get(key) || [];
+                ids.push(String(membership.class_id));
+                classIdsByStudent.set(key, ids);
+            }
+            const classesById = new Map(classes.map((classRow) => [String(classRow.id), classRow]));
+
+            let assignmentsAvailable = true;
+            let assignments = [];
+            try {
+                assignments = await getRowsForIds(studentIds, (ids) => supabaseClient.from("roster_student_assignments")
+                    .select("user_id, student_id, form, stream")
+                    .eq("school_id", schoolId)
+                    .in("user_id", ids), ["user_id"]);
+            } catch (error) {
+                if (!isMissingTableError(error)) throw error;
+                assignmentsAvailable = false;
+                console.warn("Student roster assignment summaries are unavailable:", error.message);
+            }
+            const assignmentsByStudent = new Map(assignments.map((row) => [String(row.user_id), row]));
+            let structuredPlacementsAvailable = placementOptionsAvailable;
+            let structuredPlacements = [];
+            try {
+                structuredPlacements = await getRowsForIds(studentIds, (ids) => supabaseClient.from("school_student_placements")
+                    .select("student_id, academic_year_id, level_id, stream_id")
+                    .eq("school_id", schoolId)
+                    .in("student_id", ids), ["student_id", "academic_year_id"]);
+            } catch (error) {
+                if (!isMissingTableError(error)) throw error;
+                structuredPlacementsAvailable = false;
+                console.warn("Structured student placements are unavailable:", error.message);
+            }
+            const yearsById = new Map(placementOptions.academicYears.map((row) => [String(row.id), row]));
+            const levelsById = new Map(placementOptions.levels.map((row) => [String(row.id), row]));
+            const streamsById = new Map(placementOptions.streams.map((row) => [String(row.id), row]));
+            const placementsByStudent = new Map();
+            for (const placement of structuredPlacements) {
+                const key = String(placement.student_id);
+                const list = placementsByStudent.get(key) || [];
+                list.push({
+                    academicYearId: placement.academic_year_id,
+                    academicYearName: yearsById.get(String(placement.academic_year_id))?.name || "",
+                    levelId: placement.level_id,
+                    levelName: levelsById.get(String(placement.level_id))?.name || "",
+                    streamId: placement.stream_id,
+                    streamName: streamsById.get(String(placement.stream_id))?.name || ""
+                });
+                placementsByStudent.set(key, list);
+            }
+
+            let reportsAvailable = true;
+            let reportSnapshots = [];
+            try {
+                reportSnapshots = await getRowsForIds(studentIds, (ids) => supabaseClient.from("report_card_snapshots")
+                    .select("student_id, reporting_period_id, overall_average, term_average, letter_grade, created_at, updated_at")
+                    .eq("school_id", schoolId)
+                    .in("student_id", ids), ["updated_at", "id"]);
+            } catch (error) {
+                if (!isMissingTableError(error)) throw error;
+                reportsAvailable = false;
+                console.warn("Student report summaries are unavailable:", error.message);
+            }
+            const reportPeriodIds = [...new Set(reportSnapshots
+                .map((row) => String(row.reporting_period_id || ""))
+                .filter(Boolean))];
+            let reportPeriods = [];
+            try {
+                if (reportPeriodIds.length) {
+                    reportPeriods = await getRowsForIds(reportPeriodIds, (ids) => supabaseClient.from("reporting_periods")
+                        .select("id, name")
+                        .in("id", ids), ["id"]);
+                }
+            } catch (error) {
+                if (!isMissingTableError(error)) throw error;
+                console.warn("Student report period labels are unavailable:", error.message);
+            }
+            const reportPeriodNames = new Map(reportPeriods.map((period) => [String(period.id), period.name]));
+            const reportGroupsByStudent = new Map();
+            for (const snapshot of reportSnapshots) {
+                const studentKey = String(snapshot.student_id);
+                const periodKey = String(snapshot.reporting_period_id || "no-period");
+                const key = `${studentKey}:${periodKey}`;
+                const group = reportGroupsByStudent.get(key) || {
+                    studentId: studentKey,
+                    periodId: snapshot.reporting_period_id ? String(snapshot.reporting_period_id) : "",
+                    updatedAt: "",
+                    rows: []
+                };
+                group.rows.push(snapshot);
+                const updatedAt = String(snapshot.updated_at || snapshot.created_at || "");
+                if (updatedAt > group.updatedAt) group.updatedAt = updatedAt;
+                reportGroupsByStudent.set(key, group);
+            }
+            const reportsByStudent = new Map();
+            for (const group of reportGroupsByStudent.values()) {
+                const previous = reportsByStudent.get(group.studentId);
+                if (previous && previous.updatedAt >= group.updatedAt) continue;
+                const values = group.rows
+                    .map((row) => row.overall_average ?? row.term_average)
+                    .filter((value) => value !== null && value !== undefined && value !== "")
+                    .map(Number)
+                    .filter(Number.isFinite);
+                const letterGrades = [...new Set(group.rows
+                    .map((row) => String(row.letter_grade || "").trim())
+                    .filter(Boolean))];
+                reportsByStudent.set(group.studentId, {
+                    status: "available",
+                    periodName: reportPeriodNames.get(group.periodId) || "",
+                    average: values.length
+                        ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1))
+                        : null,
+                    letterGrade: letterGrades.length === 1 ? letterGrades[0] : ""
+                });
+            }
+
+            const until = new Date().toISOString().slice(0, 10);
+            const fromDate = new Date(`${until}T00:00:00.000Z`);
+            fromDate.setUTCDate(fromDate.getUTCDate() - 29);
+            const from = fromDate.toISOString().slice(0, 10);
+            let attendanceAvailable = true;
+            const attendanceByStudent = new Map();
+            try {
+                const timetables = await getPagedRows(() => supabaseClient.from("school_timetables")
+                    .select("id")
+                    .eq("school_id", schoolId)
+                    .in("status", ["published", "archived"]), ["id"]);
+                const timetableIds = timetables.map((timetable) => String(timetable.id));
+                const schedulePeriods = timetableIds.length
+                    ? await getRowsForIds(timetableIds, (ids) => supabaseClient.from("class_schedule_periods")
+                        .select("id")
+                        .eq("school_id", schoolId)
+                        .in("timetable_id", ids), ["id"])
+                    : [];
+                const schedulePeriodIds = schedulePeriods.map((period) => String(period.id));
+                const sessions = schedulePeriodIds.length
+                    ? await getRowsForIds(schedulePeriodIds, (ids) => supabaseClient.from("class_attendance_sessions")
+                        .select("id")
+                        .in("schedule_period_id", ids)
+                        .gte("session_date", from)
+                        .lte("session_date", until), ["id"])
+                    : [];
+                const sessionIds = sessions.map((session) => String(session.id));
+                const records = [];
+                for (let sessionOffset = 0; sessionOffset < sessionIds.length; sessionOffset += 200) {
+                    const sessionChunk = sessionIds.slice(sessionOffset, sessionOffset + 200);
+                    for (let studentOffset = 0; studentOffset < studentIds.length; studentOffset += 200) {
+                        const studentChunk = studentIds.slice(studentOffset, studentOffset + 200);
+                        records.push(...await getPagedRows(() => supabaseClient.from("class_attendance_records")
+                            .select("session_id, student_id, status")
+                            .in("session_id", sessionChunk)
+                            .in("student_id", studentChunk), ["session_id", "student_id"]));
+                    }
+                }
+                for (const record of records) {
+                    const key = String(record.student_id);
+                    const studentRecords = attendanceByStudent.get(key) || [];
+                    studentRecords.push(record);
+                    attendanceByStudent.set(key, studentRecords);
+                }
+            } catch (error) {
+                if (!isMissingTableError(error)) throw error;
+                attendanceAvailable = false;
+                console.warn("Student attendance summaries are unavailable:", error.message);
+            }
+
+            const students = studentRows.map((student) => {
+                const assignment = assignmentsByStudent.get(String(student.id));
+                const reportSummary = reportsAvailable
+                    ? reportsByStudent.get(String(student.id)) || { status: "none" }
+                    : { status: "unavailable" };
+                const attendanceSummary = attendanceAvailable
+                    ? summarizeAttendance(attendanceByStudent.get(String(student.id)) || [])
+                    : null;
+                return {
+                    id: student.id,
+                    name: student.name || "Student",
+                    email: student.email || "",
+                    lastSignedIn: student.lastSignedIn || null,
+                    studentId: assignment?.student_id || "",
+                    form: assignment?.form || "",
+                    stream: assignment?.stream || "",
+                    placements: placementsByStudent.get(String(student.id)) || [],
+                    classes: (classIdsByStudent.get(String(student.id)) || [])
+                        .map((classId) => classesById.get(classId))
+                        .filter(Boolean)
+                        .map((classRow) => ({ id: classRow.id, name: classRow.name, subject: classRow.subject })),
+                    reportSummary,
+                    attendanceSummary
+                };
+            }).sort((left, right) => left.name.localeCompare(right.name));
+
+            sendJson(res, 200, {
+                success: true,
+                students,
+                attendanceWindow: { from, until, days: 30 },
+                academicYears: placementOptions.academicYears,
+                placementOptions: placementOptions,
+                availability: {
+                    assignments: assignmentsAvailable,
+                    placements: structuredPlacementsAvailable,
+                    reports: reportsAvailable,
+                    attendance: attendanceAvailable
+                }
+            });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
         return;
     }
 
@@ -4803,6 +5359,451 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/schools/academic/offerings") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        (async () => {
+            const user = await getAuthenticatedUser(req);
+            const body = req.method === "GET" ? null : await readJsonBody(req);
+            const schoolId = await getAuthorizedSchoolId(
+                req,
+                user,
+                req.method === "GET" ? url.searchParams.get("schoolId") : body?.schoolId
+            );
+            await requireSchoolAdministratorMembership(user, schoolId);
+            if (req.method === "GET") {
+                const { data: offerings, error } = await supabase.from("academic_subject_offerings")
+                    .select("*").eq("school_id", schoolId).order("created_at", { ascending: true });
+                if (error) throw error;
+                const offeringRows = offerings || [];
+                const classIds = [...new Set(offeringRows.map((row) => row.class_id))];
+                const yearIds = [...new Set(offeringRows.map((row) => row.academic_year_id).filter(Boolean))];
+                const [{ data: classRows, error: classesError }, { data: levels, error: levelsError },
+                    { data: streams, error: streamsError }, { data: subjects, error: subjectsError }] = await Promise.all([
+                    classIds.length ? supabase.from("classes").select("id, name").eq("school_id", schoolId).in("id", classIds) : Promise.resolve({ data: [], error: null }),
+                    supabase.from("school_levels").select("id, name, code").eq("school_id", schoolId),
+                    supabase.from("school_stream_definitions").select("id, name, code").eq("school_id", schoolId),
+                    supabase.from("school_subjects").select("id, name, code").eq("school_id", schoolId)
+                ]);
+                const { data: academicYears, error: yearsError } = yearIds.length
+                    ? await supabase.from("academic_years").select("id, name").eq("school_id", schoolId).in("id", yearIds)
+                    : { data: [], error: null };
+                if (classesError) throw classesError;
+                if (levelsError) throw levelsError;
+                if (streamsError) throw streamsError;
+                if (subjectsError) throw subjectsError;
+                if (yearsError) throw yearsError;
+                const toMap = (rows) => new Map((rows || []).map((row) => [String(row.id), row]));
+                const classMap = toMap(classRows);
+                const levelMap = toMap(levels);
+                const streamMap = toMap(streams);
+                const subjectMap = toMap(subjects);
+                const yearMap = toMap(academicYears);
+                sendJson(res, 200, {
+                    success: true,
+                    offerings: offeringRows.map((row) => ({
+                        ...row,
+                        class_name: classMap.get(String(row.class_id))?.name || "",
+                        academic_year_name: yearMap.get(String(row.academic_year_id))?.name || "",
+                        level_name: levelMap.get(String(row.level_id))?.name || "",
+                        stream_name: streamMap.get(String(row.stream_id))?.name || "",
+                        subject_name: subjectMap.get(String(row.subject_id))?.name || ""
+                    }))
+                });
+                return;
+            }
+            if (req.method !== "POST") throw httpError("Method not allowed.", 405);
+            const levelId = String(body.levelId || "").trim();
+            const streamId = String(body.streamId || "").trim();
+            const subjectId = String(body.subjectId || "").trim();
+            const academicYearId = String(body.academicYearId || "").trim();
+            if (![academicYearId, levelId, streamId, subjectId].every(isUuid)) {
+                throw httpError("Choose an academic year, level, stream, and subject to create the subject class.", 400);
+            }
+            const [{ data: academicYear, error: academicYearError }, { data: level, error: levelError }, { data: stream, error: streamError },
+                { data: subject, error: subjectError }, { data: homeroom, error: homeroomError }] = await Promise.all([
+                supabase.from("academic_years").select("id, name, status").eq("id", academicYearId).eq("school_id", schoolId).maybeSingle(),
+                supabase.from("school_levels").select("id, name, code").eq("id", levelId).eq("school_id", schoolId).eq("active", true).maybeSingle(),
+                supabase.from("school_stream_definitions").select("id, name, code").eq("id", streamId).eq("school_id", schoolId).eq("active", true).maybeSingle(),
+                supabase.from("school_subjects").select("id, name, code").eq("id", subjectId).eq("school_id", schoolId).eq("active", true).maybeSingle(),
+                supabase.from("school_level_streams").select("id").eq("school_id", schoolId).eq("level_id", levelId).eq("stream_id", streamId).maybeSingle()
+            ]);
+            if (academicYearError) throw academicYearError;
+            if (levelError) throw levelError;
+            if (streamError) throw streamError;
+            if (subjectError) throw subjectError;
+            if (homeroomError) throw homeroomError;
+            if (!academicYear || !level || !stream || !subject || !homeroom) {
+                throw httpError("Choose a school academic year and an active subject, level, and stream linked as a homeroom.", 400);
+            }
+            if (academicYear.status === "archived") throw httpError("Choose an academic year that is not archived.", 409);
+            const levelCode = String(level.code || "").trim();
+            const subjectCode = String(subject.code || "").trim();
+            const streamCode = String(stream.code || "").trim();
+            if (!levelCode || !subjectCode || !streamCode) {
+                throw httpError("Configure short codes for the level, subject, and stream before creating its class.", 400);
+            }
+            const classId = crypto.randomUUID();
+            const className = `${levelCode}-${subjectCode}-${streamCode}`;
+            if (className.length > 120) throw httpError("The generated subject class name is too long. Shorten one or more configured codes.", 400);
+            const { error: classError } = await supabase.from("classes").insert({
+                id: classId,
+                school_id: schoolId,
+                name: className,
+                subject: subject.name,
+                created_by: user.id,
+                academic_level_id: levelId,
+                academic_stream_id: streamId,
+                academic_subject_id: subjectId,
+                academic_year_id: academicYearId
+            });
+            if (classError) throw classError;
+            const { error: offeringError } = await supabase.from("academic_subject_offerings").insert({
+                school_id: schoolId,
+                academic_year_id: academicYearId,
+                level_id: levelId,
+                stream_id: streamId,
+                subject_id: subjectId,
+                class_id: classId
+            });
+            if (offeringError) {
+                const { error: cleanupError } = await supabase.from("classes").delete().eq("id", classId).eq("school_id", schoolId);
+                if (cleanupError) console.error("Could not remove class after offering creation failed:", cleanupError.message);
+                throw offeringError;
+            }
+            const { error: enrollmentError } = await supabase.rpc("sync_fixed_curriculum_enrollments", {
+                p_school_id: schoolId,
+                p_academic_year_id: academicYearId,
+                p_level_id: levelId,
+                p_stream_id: streamId
+            });
+            if (enrollmentError) {
+                const { error: offeringCleanupError } = await supabase.from("academic_subject_offerings")
+                    .delete().eq("school_id", schoolId).eq("class_id", classId);
+                const { error: classCleanupError } = await supabase.from("classes")
+                    .delete().eq("school_id", schoolId).eq("id", classId);
+                if (offeringCleanupError || classCleanupError) {
+                    console.error("Could not roll back subject class after fixed-subject enrollment failed:", {
+                        offering: offeringCleanupError?.message || null,
+                        class: classCleanupError?.message || null
+                    });
+                    throw httpError("Automatic enrollment failed and the new subject class could not be fully removed. Contact a School Administrator.", 500);
+                }
+                throw getAcademicEnrollmentError(enrollmentError);
+            }
+            sendJson(res, 201, { success: true, classId, className });
+        })().catch((rawError) => {
+            const error = getAcademicMigrationError(rawError);
+            sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+            });
+        });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/academic/subject-choices") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        (async () => {
+            const user = await getAuthenticatedUser(req);
+            if (req.method === "GET") {
+                const schoolId = await getAuthorizedSchoolId(req, user, url.searchParams.get("schoolId"));
+                const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
+                if (String(schoolMembership?.role || "").toLowerCase() === "student") {
+                    const [{ data: curricula, error: curriculaError }, { data: subjects, error: subjectsError },
+                        { data: levels, error: levelsError }, { data: streams, error: streamsError }] = await Promise.all([
+                        supabase.from("school_curricula").select("*").eq("school_id", schoolId).eq("active", true).order("created_at", { ascending: true }),
+                        supabase.from("school_subjects").select("id, name, code, active").eq("school_id", schoolId).eq("active", true),
+                        supabase.from("school_levels").select("id, name, code").eq("school_id", schoolId),
+                        supabase.from("school_stream_definitions").select("id, name, code").eq("school_id", schoolId)
+                    ]);
+                    if (curriculaError) throw curriculaError;
+                    if (subjectsError) throw subjectsError;
+                    if (levelsError) throw levelsError;
+                    if (streamsError) throw streamsError;
+                    const subjectMap = new Map((subjects || []).map((row) => [String(row.id), row]));
+                    const levelMap = new Map((levels || []).map((row) => [String(row.id), row]));
+                    const streamMap = new Map((streams || []).map((row) => [String(row.id), row]));
+                    const [{ data: activeYears, error: activeYearsError }, { data: placements, error: placementsError }] = await Promise.all([
+                        supabase.from("academic_years").select("id, name").eq("school_id", schoolId).eq("status", "active"),
+                        supabase.from("school_student_placements")
+                            .select("academic_year_id, level_id, stream_id")
+                            .eq("school_id", schoolId).eq("student_id", user.id)
+                    ]);
+                    if (activeYearsError) throw activeYearsError;
+                    if (placementsError) throw placementsError;
+                    const activeYearIds = new Set((activeYears || []).map((year) => String(year.id)));
+                    const placementKeys = new Set((placements || [])
+                        .filter((placement) => activeYearIds.has(String(placement.academic_year_id)))
+                        .map((placement) => `${placement.academic_year_id}:${placement.level_id}:${placement.stream_id}`));
+                    const homeroomCurricula = (curricula || []).filter((row) =>
+                        placementKeys.has(`${row.academic_year_id}:${row.level_id}:${row.stream_id}`)
+                    );
+                    const eligibleCurricula = homeroomCurricula.filter((row) => row.student_choices_enabled !== false);
+                    const { data: existingChoices, error: existingError } = await supabase.from("student_subject_choices")
+                        .select("id, curriculum_id, status, subject_ids, created_at")
+                        .eq("school_id", schoolId).eq("student_id", user.id)
+                        .order("created_at", { ascending: false });
+                    if (existingError) throw existingError;
+                    sendJson(res, 200, {
+                        success: true,
+                        curricula: eligibleCurricula.map((row) => {
+                            const subjectIds = [...new Set([
+                                ...(row.required_subject_ids || []),
+                                ...(row.choice_groups || []).flatMap((group) => group.subject_ids || [])
+                            ])];
+                            return {
+                                ...row,
+                                academic_year_name: (activeYears || []).find((year) => String(year.id) === String(row.academic_year_id))?.name || "",
+                                level_name: levelMap.get(String(row.level_id))?.name || "",
+                                stream_name: streamMap.get(String(row.stream_id))?.name || "",
+                                subjects: subjectIds.map((id) => subjectMap.get(String(id))).filter(Boolean)
+                            };
+                        }),
+                        existingChoices: existingChoices || [],
+                        automaticEnrollmentMessage: homeroomCurricula.some((row) => row.student_choices_enabled === false)
+                            ? "No choices are needed for fixed subjects. Students are enrolled automatically when their subject classes are available."
+                            : "",
+                        placementMessage: !(activeYears || []).length
+                            ? "There is no active academic year. Ask a School Administrator to set one."
+                            : !(placements || []).some((placement) => activeYearIds.has(String(placement.academic_year_id)))
+                                ? "Your academic-year homeroom is not assigned. Ask a School Administrator to update your student placement."
+                            : !homeroomCurricula.length
+                                ? "No active curriculum matches your academic-year homeroom. Ask a School Administrator to configure it."
+                            : !eligibleCurricula.length
+                                ? ""
+                                : ""
+                    });
+                    return;
+                }
+                await requireSchoolAdministratorMembership(user, schoolId);
+                const { data: choiceRows, error: choicesError } = await supabase.from("student_subject_choices")
+                    .select("*").eq("school_id", schoolId).eq("status", "pending").order("created_at", { ascending: true });
+                if (choicesError) throw choicesError;
+                const rows = choiceRows || [];
+                const curriculumIds = [...new Set(rows.map((row) => row.curriculum_id))];
+                const studentIds = [...new Set(rows.map((row) => row.student_id))];
+                const [{ data: curricula, error: curriculaError }, { data: students, error: studentsError }] = await Promise.all([
+                    curriculumIds.length ? supabase.from("school_curricula").select("id, academic_year_id, level_id, stream_id, student_choices_enabled, active").eq("school_id", schoolId).in("id", curriculumIds) : Promise.resolve({ data: [], error: null }),
+                    studentIds.length ? supabase.from("users").select("id, name, email").in("id", studentIds) : Promise.resolve({ data: [], error: null })
+                ]);
+                if (curriculaError) throw curriculaError;
+                if (studentsError) throw studentsError;
+                const curriculumMap = new Map((curricula || []).map((row) => [String(row.id), row]));
+                const studentMap = new Map((students || []).map((row) => [String(row.id), row]));
+                const academicYearIds = [...new Set((curricula || []).map((row) => row.academic_year_id).filter(Boolean))];
+                const levelIds = [...new Set((curricula || []).map((row) => row.level_id).filter(Boolean))];
+                const streamIds = [...new Set((curricula || []).map((row) => row.stream_id).filter(Boolean))];
+                const [
+                    { data: academicYears, error: academicYearsError },
+                    { data: curriculumLevels, error: curriculumLevelsError },
+                    { data: curriculumStreams, error: curriculumStreamsError }
+                ] = await Promise.all([
+                    academicYearIds.length ? supabase.from("academic_years").select("id, name").eq("school_id", schoolId).in("id", academicYearIds) : Promise.resolve({ data: [], error: null }),
+                    levelIds.length ? supabase.from("school_levels").select("id, name").eq("school_id", schoolId).in("id", levelIds) : Promise.resolve({ data: [], error: null }),
+                    streamIds.length ? supabase.from("school_stream_definitions").select("id, name").eq("school_id", schoolId).in("id", streamIds) : Promise.resolve({ data: [], error: null })
+                ]);
+                if (academicYearsError) throw academicYearsError;
+                if (curriculumLevelsError) throw curriculumLevelsError;
+                if (curriculumStreamsError) throw curriculumStreamsError;
+                const yearMap = new Map((academicYears || []).map((row) => [String(row.id), row]));
+                const curriculumLevelMap = new Map((curriculumLevels || []).map((row) => [String(row.id), row]));
+                const curriculumStreamMap = new Map((curriculumStreams || []).map((row) => [String(row.id), row]));
+                const enriched = [];
+                for (const row of rows) {
+                    const curriculum = curriculumMap.get(String(row.curriculum_id));
+                    if (!curriculum || curriculum.active === false || curriculum.student_choices_enabled === false) continue;
+                    const { data: offerings, error: offeringsError } = isUuid(curriculum.academic_year_id)
+                        ? await supabase.from("academic_subject_offerings")
+                            .select("subject_id, class_id").eq("school_id", schoolId)
+                            .eq("academic_year_id", curriculum.academic_year_id)
+                            .eq("level_id", curriculum.level_id).eq("stream_id", curriculum.stream_id)
+                            .in("subject_id", row.subject_ids || [])
+                        : { data: [], error: null };
+                    if (offeringsError) throw offeringsError;
+                    const classIds = [...new Set((offerings || []).map((item) => item.class_id))];
+                    const [{ data: classes, error: classesError }, { data: subjects, error: subjectsError }] = await Promise.all([
+                        classIds.length ? supabase.from("classes").select("id, name").eq("school_id", schoolId).in("id", classIds) : Promise.resolve({ data: [], error: null }),
+                        (row.subject_ids || []).length ? supabase.from("school_subjects").select("id, name, code").eq("school_id", schoolId).in("id", row.subject_ids) : Promise.resolve({ data: [], error: null })
+                    ]);
+                    if (classesError) throw classesError;
+                    if (subjectsError) throw subjectsError;
+                    const classMap = new Map((classes || []).map((item) => [String(item.id), item]));
+                    const subjectMap = new Map((subjects || []).map((item) => [String(item.id), item]));
+                    enriched.push({
+                        ...row,
+                        student: studentMap.get(String(row.student_id)) || {},
+                        curriculum: {
+                            ...curriculum,
+                            academic_year_name: yearMap.get(String(curriculum.academic_year_id))?.name || "",
+                            level_name: curriculumLevelMap.get(String(curriculum.level_id))?.name || "",
+                            stream_name: curriculumStreamMap.get(String(curriculum.stream_id))?.name || ""
+                        },
+                        subjects: (row.subject_ids || []).map((subjectId) => ({
+                            ...(subjectMap.get(String(subjectId)) || { id: subjectId }),
+                            offerings: (offerings || []).filter((offering) => String(offering.subject_id) === String(subjectId))
+                                .map((offering) => ({ ...offering, class_name: classMap.get(String(offering.class_id))?.name || "" }))
+                        }))
+                    });
+                }
+                sendJson(res, 200, { success: true, choices: enriched });
+                return;
+            }
+            if (req.method === "POST") {
+                const body = await readJsonBody(req);
+                const schoolId = await getAuthorizedSchoolId(req, user, body.schoolId);
+                const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
+                if (String(schoolMembership?.role || "").toLowerCase() !== "student") {
+                    throw httpError("Only students in this school can submit subject choices.", 403);
+                }
+                const curriculumId = String(body.curriculumId || "").trim();
+                if (!isUuid(curriculumId)) throw httpError("Choose a valid curriculum.", 400);
+                const { data: curriculum, error: curriculumError } = await supabase.from("school_curricula")
+                    .select("*").eq("id", curriculumId).eq("school_id", schoolId).eq("active", true).maybeSingle();
+                if (curriculumError) throw curriculumError;
+                if (!curriculum) throw httpError("The selected curriculum is no longer available.", 404);
+                if (curriculum.student_choices_enabled === false) {
+                    throw httpError("This homeroom uses automatic fixed-subject enrollment; student choices are turned off.", 409);
+                }
+                if (!isUuid(curriculum.academic_year_id)) {
+                    throw httpError("This curriculum is not assigned to an academic year. Ask a School Administrator to update it.", 409);
+                }
+                const { data: placement, error: placementError } = await supabase.from("school_student_placements")
+                    .select("id")
+                    .eq("school_id", schoolId)
+                    .eq("student_id", user.id)
+                    .eq("academic_year_id", curriculum.academic_year_id)
+                    .eq("level_id", curriculum.level_id)
+                    .eq("stream_id", curriculum.stream_id)
+                    .maybeSingle();
+                if (placementError) throw placementError;
+                if (!placement) {
+                    throw httpError("You may only submit choices for your assigned academic-year homeroom.", 403);
+                }
+                const { data: activeYear, error: activeYearError } = await supabase.from("academic_years")
+                    .select("id").eq("id", curriculum.academic_year_id).eq("school_id", schoolId).eq("status", "active").maybeSingle();
+                if (activeYearError) throw activeYearError;
+                if (!activeYear) throw httpError("Subject choices are only open for an active academic year.", 409);
+                const normalized = validateCurriculumShape(curriculum);
+                const selectedIds = normalizeSubjectIdList(body.subjectIds, "Selected subjects");
+                const allowedIds = new Set([
+                    ...normalized.required_subject_ids,
+                    ...normalized.choice_groups.flatMap((group) => group.subject_ids)
+                ]);
+                if (normalized.required_subject_ids.some((id) => !selectedIds.includes(id))
+                    || selectedIds.some((id) => !allowedIds.has(id))) {
+                    throw httpError("Select every required subject and only subjects allowed by this curriculum.", 400);
+                }
+                for (const group of normalized.choice_groups) {
+                    const selectedCount = group.subject_ids.filter((id) => selectedIds.includes(id)).length;
+                    if (selectedCount < group.minimum_selections || selectedCount > group.maximum_selections) {
+                        throw httpError(`For ${group.name || "a choice group"}, choose between ${group.minimum_selections} and ${group.maximum_selections} subjects.`, 400);
+                    }
+                }
+                if ((normalized.minimum_total_subjects !== null && selectedIds.length < normalized.minimum_total_subjects)
+                    || (normalized.maximum_total_subjects !== null && selectedIds.length > normalized.maximum_total_subjects)) {
+                    throw httpError("The selected subject total is outside this curriculum's configured minimum/maximum.", 400);
+                }
+                const { data: previousApproved, error: previousError } = await supabase.from("student_subject_choices")
+                    .select("id").eq("curriculum_id", curriculumId).eq("student_id", user.id)
+                    .eq("status", "approved").maybeSingle();
+                if (previousError) throw previousError;
+                if (previousApproved) throw httpError("Your choices for this curriculum have already been approved. Contact a School Administrator if they need to be changed.", 409);
+                const { error: insertError } = await supabase.from("student_subject_choices").insert({
+                    school_id: schoolId,
+                    curriculum_id: curriculumId,
+                    student_id: user.id,
+                    subject_ids: selectedIds,
+                    status: "pending"
+                });
+                if (insertError) {
+                    if (insertError.code === "23505") throw httpError("You already have a pending choice request for this curriculum.", 409);
+                    throw insertError;
+                }
+                sendJson(res, 201, { success: true });
+                return;
+            }
+            if (req.method === "PUT") {
+                const body = await readJsonBody(req);
+                const schoolId = await getAuthorizedSchoolId(req, user, body.schoolId);
+                await requireSchoolAdministratorMembership(user, schoolId);
+                const choiceId = String(body.choiceId || "").trim();
+                const action = String(body.action || "").toLowerCase();
+                if (!isUuid(choiceId) || !["approve", "reject"].includes(action)) {
+                    throw httpError("Choose a valid request and approve or reject it.", 400);
+                }
+                const { data: choice, error: choiceError } = await supabase.from("student_subject_choices")
+                    .select("*").eq("id", choiceId).eq("school_id", schoolId).eq("status", "pending").maybeSingle();
+                if (choiceError) throw choiceError;
+                if (!choice) throw httpError("Pending subject choice request not found.", 404);
+                const enrollments = [];
+                if (action === "approve") {
+                    const { data: curriculum, error: curriculumError } = await supabase.from("school_curricula")
+                        .select("academic_year_id, level_id, stream_id").eq("id", choice.curriculum_id).eq("school_id", schoolId).maybeSingle();
+                    if (curriculumError) throw curriculumError;
+                    if (!curriculum) throw httpError("The curriculum for this request no longer exists.", 409);
+                    if (!isUuid(curriculum.academic_year_id)) {
+                        throw httpError("The curriculum has no academic year. Update it before approving choices.", 409);
+                    }
+                    const classAssignments = body.classAssignments && typeof body.classAssignments === "object"
+                        ? body.classAssignments : {};
+                    for (const subjectId of choice.subject_ids || []) {
+                        const { data: offerings, error: offeringsError } = await supabase.from("academic_subject_offerings")
+                            .select("class_id").eq("school_id", schoolId).eq("level_id", curriculum.level_id)
+                            .eq("stream_id", curriculum.stream_id).eq("subject_id", subjectId)
+                            .eq("academic_year_id", curriculum.academic_year_id);
+                        if (offeringsError) throw offeringsError;
+                        if (!offerings?.length) {
+                            const { data: subject, error: subjectError } = await supabase.from("school_subjects")
+                                .select("name").eq("id", subjectId).eq("school_id", schoolId).maybeSingle();
+                            if (subjectError) throw subjectError;
+                            throw httpError(`No class is offered for ${subject?.name || "one selected subject"} at this level and stream. Create the subject class offering before approving.`, 409);
+                        }
+                        let classId;
+                        if (offerings.length === 1) classId = offerings[0].class_id;
+                        else {
+                            classId = String(classAssignments[subjectId] || "").trim();
+                            if (!isUuid(classId) || !offerings.some((offering) => String(offering.class_id) === classId)) {
+                                throw httpError("More than one matching subject class exists. Choose the correct class for every ambiguous subject before approving.", 409);
+                            }
+                        }
+                        enrollments.push({ subject_id: subjectId, class_id: classId });
+                    }
+                }
+                const { error: reviewError } = await supabase.rpc("review_student_subject_choice", {
+                    p_choice_id: choiceId,
+                    p_school_id: schoolId,
+                    p_reviewer_id: user.id,
+                    p_action: action,
+                    p_enrollments: enrollments
+                });
+                if (reviewError) {
+                    if (reviewError.code === "P0001") throw httpError(reviewError.message, 409);
+                    throw reviewError;
+                }
+                sendJson(res, 200, { success: true });
+                return;
+            }
+            throw httpError("Method not allowed.", 405);
+        })().catch((rawError) => {
+            const error = getAcademicMigrationError(rawError);
+            sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+            });
+        });
+        return;
+    }
+
     if (url.pathname === "/api/schools/academic/structure") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -4836,8 +5837,11 @@ function handleRequest(req, res) {
                     reportingPeriods: "reporting_periods",
                     levels: "school_levels",
                     streams: "school_streams",
+                    streamDefinitions: "school_stream_definitions",
+                    levelStreams: "school_level_streams",
                     subjects: "school_subjects",
                     levelSubjectRules: "level_subject_rules",
+                    curricula: "school_curricula",
                     settings: "school_academic_settings",
                     audit: "school_academic_audit"
                 };
@@ -4862,7 +5866,15 @@ function handleRequest(req, res) {
                         query = query.eq("school_id", schoolId);
                     }
                     const { data, error } = await query;
-                    if (error) throw error;
+                    if (error) {
+                        if (["school_stream_definitions", "school_level_streams", "school_curricula"].includes(table)
+                            && isMissingSchemaTable(error)) {
+                            structure[key] = [];
+                            structure.migrationRequired = true;
+                            continue;
+                        }
+                        throw error;
+                    }
                     if (table === "school_academic_settings") {
                         structure[key] = data ? { ...data, school_id: schoolId } : { school_id: schoolId };
                     } else {
@@ -4881,8 +5893,11 @@ function handleRequest(req, res) {
                 reportingPeriods: "reporting_periods",
                 levels: "school_levels",
                 streams: "school_streams",
+                streamDefinitions: "school_stream_definitions",
+                levelStreams: "school_level_streams",
                 subjects: "school_subjects",
                 levelSubjectRules: "level_subject_rules",
+                curricula: "school_curricula",
                 settings: "school_academic_settings"
             };
             const structureResult = {};
@@ -4904,6 +5919,7 @@ function handleRequest(req, res) {
                 }
                 if (!Array.isArray(structure[key])) continue;
                 let rows = structure[key];
+                const requestedIds = new Set(rows.map((row) => String(row.id || "")).filter(Boolean));
                 if (table === "reporting_periods") {
                     rows = rows.map((row) => {
                         const sanitized = { ...row };
@@ -4917,6 +5933,89 @@ function handleRequest(req, res) {
                         if (!sanitized.id) sanitized.id = crypto.randomUUID();
                         return sanitized;
                     });
+                }
+
+                if (table === "school_stream_definitions") {
+                    rows = rows.map((row) => {
+                        const name = String(row.name || "").trim();
+                        const code = String(row.code || "").trim();
+                        if (!name || !code || name.length > 120 || code.length > 24) {
+                            throw httpError("Each stream needs a name and a short code (up to 24 characters).", 400);
+                        }
+                        return { ...row, name, code };
+                    });
+                }
+                if (table === "school_level_streams") {
+                    const levelIds = [...new Set(rows.map((row) => row.level_id).filter(Boolean))];
+                    const streamIds = [...new Set(rows.map((row) => row.stream_id).filter(Boolean))];
+                    const [{ data: levels, error: levelsError }, { data: streams, error: streamsError }, { data: homerooms, error: homeroomError }] = await Promise.all([
+                        levelIds.length
+                            ? supabase.from("school_levels").select("id").eq("school_id", schoolId).in("id", levelIds)
+                            : Promise.resolve({ data: [], error: null }),
+                        streamIds.length
+                            ? supabase.from("school_stream_definitions").select("id").eq("school_id", schoolId).in("id", streamIds)
+                            : Promise.resolve({ data: [], error: null }),
+                        rows.length
+                            ? supabase.from("school_level_streams").select("level_id, stream_id").eq("school_id", schoolId)
+                                .in("level_id", levelIds).in("stream_id", streamIds)
+                            : Promise.resolve({ data: [], error: null })
+                    ]);
+                    if (levelsError) throw levelsError;
+                    if (streamsError) throw streamsError;
+                    if (homeroomError) throw homeroomError;
+                    if ((levels || []).length !== levelIds.length || (streams || []).length !== streamIds.length
+                        || rows.some((row) => !row.level_id || !row.stream_id
+                            || !(homerooms || []).some((link) => String(link.level_id) === String(row.level_id)
+                                && String(link.stream_id) === String(row.stream_id)))) {
+                        throw httpError("Choose a level and stream that both belong to this school.", 400);
+                    }
+                }
+                if (table === "school_curricula") {
+                    const academicYearIds = [...new Set(rows.map((row) => row.academic_year_id).filter(Boolean))];
+                    const levelIds = [...new Set(rows.map((row) => row.level_id).filter(Boolean))];
+                    const streamIds = [...new Set(rows.map((row) => row.stream_id).filter(Boolean))];
+                    const [{ data: academicYears, error: academicYearsError }, { data: levels, error: levelsError },
+                        { data: streams, error: streamsError }, { data: homerooms, error: homeroomError }] = await Promise.all([
+                        academicYearIds.length
+                            ? supabase.from("academic_years").select("id").eq("school_id", schoolId).in("id", academicYearIds)
+                            : Promise.resolve({ data: [], error: null }),
+                        levelIds.length
+                            ? supabase.from("school_levels").select("id").eq("school_id", schoolId).in("id", levelIds)
+                            : Promise.resolve({ data: [], error: null }),
+                        streamIds.length
+                            ? supabase.from("school_stream_definitions").select("id").eq("school_id", schoolId).in("id", streamIds)
+                            : Promise.resolve({ data: [], error: null }),
+                        rows.length
+                            ? supabase.from("school_level_streams").select("level_id, stream_id").eq("school_id", schoolId)
+                                .in("level_id", levelIds).in("stream_id", streamIds)
+                            : Promise.resolve({ data: [], error: null })
+                    ]);
+                    if (academicYearsError) throw academicYearsError;
+                    if (levelsError) throw levelsError;
+                    if (streamsError) throw streamsError;
+                    if (homeroomError) throw homeroomError;
+                    if ((academicYears || []).length !== academicYearIds.length
+                        || (levels || []).length !== levelIds.length || (streams || []).length !== streamIds.length
+                        || rows.some((row) => !row.academic_year_id || !row.level_id || !row.stream_id
+                            || !(homerooms || []).some((link) => String(link.level_id) === String(row.level_id)
+                                && String(link.stream_id) === String(row.stream_id)))) {
+                        throw httpError("Choose a level and stream that both belong to this school.", 400);
+                    }
+                    for (let index = 0; index < rows.length; index += 1) {
+                        const configured = validateCurriculumShape(rows[index]);
+                        const subjectIds = [...new Set([
+                            ...configured.required_subject_ids,
+                            ...configured.choice_groups.flatMap((group) => group.subject_ids)
+                        ])];
+                        const { data: subjects, error: subjectsError } = subjectIds.length
+                            ? await supabase.from("school_subjects").select("id").eq("school_id", schoolId).eq("active", true).in("id", subjectIds)
+                            : { data: [], error: null };
+                        if (subjectsError) throw subjectsError;
+                        if ((subjects || []).length !== subjectIds.length) {
+                            throw httpError("All curriculum subjects must be configured in this school's subject catalog.", 400);
+                        }
+                        rows[index] = { ...rows[index], ...configured };
+                    }
                 }
 
                 let existingQuery = supabase.from(table).select("id");
@@ -4935,6 +6034,10 @@ function handleRequest(req, res) {
                 }
                 const { data: existingRows, error: existingError } = await existingQuery;
                 if (existingError) throw existingError;
+                const existingIds = new Set((existingRows || []).map((row) => String(row.id)));
+                if ([...requestedIds].some((id) => !existingIds.has(id))) {
+                    throw httpError("One or more academic records do not belong to this school.", 403);
+                }
 
                 if (rows.length) {
                     const { error } = await supabase.from(table).upsert(rows).select("*");
@@ -4946,8 +6049,28 @@ function handleRequest(req, res) {
                     .map((row) => row.id)
                     .filter((id) => id && !submittedIds.has(id));
                 if (removedIds.length) {
-                    const { error } = await supabase.from(table).delete().in("id", removedIds);
-                    if (error) throw error;
+                    if (table === "school_curricula") {
+                        const { error } = await supabase.from(table).update({ active: false })
+                            .eq("school_id", schoolId).in("id", removedIds);
+                        if (error) throw error;
+                    } else {
+                        const { error } = await supabase.from(table).delete().in("id", removedIds);
+                        if (error) throw error;
+                    }
+                }
+
+                if (table === "school_curricula") {
+                    for (const curriculum of rows.filter((row) =>
+                        row.active !== false && row.student_choices_enabled === false
+                    )) {
+                        const { error: enrollmentError } = await supabase.rpc("sync_fixed_curriculum_enrollments", {
+                            p_school_id: schoolId,
+                            p_academic_year_id: curriculum.academic_year_id,
+                            p_level_id: curriculum.level_id,
+                            p_stream_id: curriculum.stream_id
+                        });
+                        if (enrollmentError) throw getAcademicEnrollmentError(enrollmentError);
+                    }
                 }
 
                 let reloadQuery = supabase.from(table).select("*");
@@ -4971,10 +6094,13 @@ function handleRequest(req, res) {
                 );
             }
             sendJson(res, 200, { success: true, structure: structureResult });
-        })().catch((error) => sendJson(res, error.statusCode || 500, {
+        })().catch((rawError) => {
+            const error = getAcademicMigrationError(rawError);
+            sendJson(res, error.statusCode || 500, {
             success: false,
             error: error.message
-        }));
+            });
+        });
         return;
     }
 
@@ -5070,7 +6196,10 @@ function handleRequest(req, res) {
                 isAssignedClassTeacher(user, classId)
             ]);
             const isClassOwner = String(classRow.created_by) === String(user.id);
-            if (!isAdministrator && !isAssignedTeacher && !isClassOwner) {
+            const schoolMembership = await getActiveSchoolMembership(user.id, schoolId);
+            const schoolRole = String(schoolMembership?.role || "").toLowerCase();
+            const authorizedOwner = isClassOwner && schoolRole === "teacher";
+            if (!isAdministrator && !isAssignedTeacher && !authorizedOwner) {
                 throw httpError("Only the class teacher or a School Administrator can assign grade buckets.", 403);
             }
             const config = await getWeightedGradeConfiguration(schoolId, classId);
@@ -5297,9 +6426,8 @@ function handleRequest(req, res) {
 
                     const user = await getAuthenticatedUser(req);
                     const email = String(user.email).trim().toLowerCase();
-                    const membershipRole = getSchoolMembershipRole(user.status);
+                    const membershipRole = getSchoolMembershipRole(user.status) || "student";
                     const claimCode = normalizeClaimCode(payload.claimCode);
-                    if (!membershipRole && !claimCode) throw httpError("Guest accounts cannot join a school.", 400);
                     const isGlobalAdministrator = isGlobalAdministratorUser(user);
                     const { data: school, error: schoolError } = await supabase.from("schools").select("id, config_json").eq("id", schoolId).maybeSingle();
                     if (schoolError) throw schoolError;
@@ -5337,7 +6465,7 @@ function handleRequest(req, res) {
 
                         const accountRole = claim.account_role || "student";
                         if (accountRole === "teacher") {
-                            const { data: userStatus, error: activationError } = await supabase.rpc("claim_teacher_roster_invitation", {
+                            const { data: schoolRole, error: activationError } = await supabase.rpc("claim_teacher_roster_invitation", {
                                 p_claim_id: claim.id,
                                 p_school_id: school.id,
                                 p_user_id: user.id,
@@ -5345,19 +6473,25 @@ function handleRequest(req, res) {
                             });
                             if (activationError?.code === "P0001") throw httpError(activationError.message, 400);
                             if (activationError) throw activationError;
-                            const resolvedStatus = normalizeUserStatus(userStatus || "Teacher");
+                            if (!user.school_id) {
+                                const { error: legacyUpdateError } = await supabase
+                                    .from("users")
+                                    .update({ school_id: school.id })
+                                    .eq("id", user.id);
+                                if (legacyUpdateError) throw legacyUpdateError;
+                            }
+                            const resolvedSchoolRole = String(schoolRole || "teacher").toLowerCase();
                             sendJson(res, 200, {
                                 success: true,
                                 joined: true,
                                 claimed: true,
                                 accountRole,
-                                userStatus: resolvedStatus,
+                                schoolRole: resolvedSchoolRole,
                                 school_id: school.id
                             });
                             return;
                         }
                         if (accountRole !== "student") throw httpError("This invitation has an unsupported account type.", 400);
-                        if (!membershipRole) throw httpError("Guest accounts cannot claim student invitations.", 400);
                         if (existingMembership && existingMembership.role !== "student") {
                             throw httpError("This account already has a different role in the school and cannot claim a student invitation.", 409);
                         }
@@ -5413,7 +6547,7 @@ function handleRequest(req, res) {
                             claimed: true,
                             alreadyMember: Boolean(existingMembership),
                             accountRole,
-                            userStatus: normalizeUserStatus(user.status),
+                            schoolRole: "student",
                             school_id: school.id
                         });
                         return;
@@ -5519,13 +6653,10 @@ function handleRequest(req, res) {
             requireSupabase();
             const approver = await getAuthenticatedUser(req);
             const isGlobalAdministrator = isGlobalAdministratorUser(approver);
-            const isSchoolAdministrator = String(approver.status) === "School Administrator";
-            if (!isGlobalAdministrator && !isSchoolAdministrator) {
-                throw httpError("School Administrator access required.", 403);
-            }
             const requestedSchoolId = String(payload.schoolId || "").trim();
             let schoolId = requestedSchoolId || approver.school_id;
-            if (isSchoolAdministrator) {
+            if (!isGlobalAdministrator) {
+                if (!schoolId) throw httpError("Select a school to manage.", 400);
                 schoolId = await getAuthorizedSchoolId(req, approver, schoolId);
                 await requireSchoolAdministratorMembership(approver, schoolId);
             } else if (!schoolId) {
@@ -5586,22 +6717,29 @@ function handleRequest(req, res) {
                 if (decision === "accepted") {
                     const { data: requester, error: requesterError } = await supabase
                         .from("users")
-                        .select("id, status, school_id")
+                        .select("id, school_id")
                         .ilike("email", requesterEmail)
                         .maybeSingle();
                     if (requesterError) throw requesterError;
                     if (!requester) throw new Error("Requesting user not found");
-                    const membershipRole = getSchoolMembershipRole(requester.status);
-                    if (!membershipRole) throw new Error("Guest accounts cannot join a school");
-                    const { error: membershipError } = await supabase
+                    const { data: existingMembership, error: existingMembershipError } = await supabase
                         .from("school_memberships")
-                        .upsert({
-                            user_id: requester.id,
-                            school_id: school.id,
-                            role: membershipRole,
-                            status: "active"
-                        }, { onConflict: "user_id,school_id" });
-                    if (membershipError) throw membershipError;
+                        .select("role, status")
+                        .eq("user_id", requester.id)
+                        .eq("school_id", school.id)
+                        .maybeSingle();
+                    if (existingMembershipError) throw existingMembershipError;
+                    if (existingMembership?.status !== "active") {
+                        const { error: membershipError } = await supabase
+                            .from("school_memberships")
+                            .upsert({
+                                user_id: requester.id,
+                                school_id: school.id,
+                                role: "student",
+                                status: "active"
+                            }, { onConflict: "user_id,school_id" });
+                        if (membershipError) throw membershipError;
+                    }
                     if (!requester.school_id) {
                         const { error: assignError } = await supabase.from("users").update({ school_id: school.id }).eq("id", requester.id);
                         if (assignError) throw assignError;
@@ -5663,8 +6801,10 @@ function handleRequest(req, res) {
                 const user = await getAuthenticatedUser(req);
                 const schoolName = String(payload.schoolName || "").trim().replace(/\s+/g, " ");
                 if (!schoolName) throw httpError("School name is required.", 400);
-                const membershipRole = getSchoolMembershipRole(user.status);
-                if (!membershipRole) throw httpError("Guest accounts cannot create or join a school.", 403);
+                if (!getSchoolMembershipRole(user.status)) {
+                    throw httpError("Guest accounts cannot create a school.", 403);
+                }
+                const membershipRole = isGlobalAdministratorUser(user) ? "administrator" : "school_admin";
 
                 const { data: existingSchools, error: duplicateLookupError } = await supabase
                     .from("schools")
@@ -5733,12 +6873,7 @@ function handleRequest(req, res) {
                     if (!isGlobalAdministratorUser(user)) {
                         schoolId = await getAuthorizedSchoolId(req, user, schoolId);
                         const membership = await getActiveSchoolMembership(user.id, schoolId);
-                        const allowedRole = user.status === "Teacher"
-                            ? "teacher"
-                            : user.status === "School Administrator"
-                                ? "school_admin"
-                                : null;
-                        if (!allowedRole || String(membership?.role || "") !== allowedRole) {
+                        if (!["teacher", "school_admin"].includes(String(membership?.role || "").toLowerCase())) {
                             throw httpError("Teacher or School Administrator access is required for this school.", 403);
                         }
                     }
@@ -5998,14 +7133,10 @@ function handleRequest(req, res) {
                     requireSupabase();
                     const admin = await getAuthenticatedUser(req);
                     const isGlobalAdministrator = isGlobalAdministratorUser(admin);
-                    const isSchoolAdministrator = String(admin.status) === "School Administrator";
-                    if (!isGlobalAdministrator && !isSchoolAdministrator) {
-                        throw httpError("Administrator access required.", 403);
-                    }
                     const query = String(url.searchParams.get("q") || "").trim().toLowerCase();
                     let schoolId = null;
                     let schoolMemberIds = null;
-                    if (isSchoolAdministrator) {
+                    if (!isGlobalAdministrator) {
                         schoolId = await getAuthorizedSchoolId(req, admin, url.searchParams.get("schoolId"));
                         await requireSchoolAdministratorMembership(admin, schoolId);
                         const { data: memberships, error: membershipsError } = await supabase
@@ -6020,7 +7151,7 @@ function handleRequest(req, res) {
                         schoolMemberIds && schoolMemberIds.length === 0
                             ? Promise.resolve([])
                             : getPagedRows(() => {
-                            let userQuery = supabase.from("users").select("email, name, status, school_id, lastSignedIn");
+                            let userQuery = supabase.from("users").select("id, email, name, status, school_id, lastSignedIn");
                             if (schoolMemberIds) userQuery = userQuery.in("id", schoolMemberIds);
                             return userQuery;
                         }, ["id"]),
@@ -6031,13 +7162,43 @@ function handleRequest(req, res) {
                         }, ["id"])
                     ]);
 
+                    const memberships = users.length
+                        ? await getPagedRows(() => {
+                            let membershipQuery = supabase.from("school_memberships")
+                                .select("user_id, school_id, role, status");
+                            if (schoolId) membershipQuery = membershipQuery.eq("school_id", schoolId);
+                            return membershipQuery;
+                        }, ["school_id", "user_id"])
+                        : [];
+                    const schoolsById = new Map(schools.map((school) => [String(school.id), school]));
+                    const returnedUserIds = new Set(users.map((user) => String(user.id)));
+                    const membershipsByUserId = new Map();
+                    memberships.forEach((membership) => {
+                        const userId = String(membership.user_id);
+                        if (!returnedUserIds.has(userId)) return;
+                        const school = schoolsById.get(String(membership.school_id));
+                        if (!membershipsByUserId.has(userId)) membershipsByUserId.set(userId, []);
+                        membershipsByUserId.get(userId).push({
+                            schoolId: String(membership.school_id),
+                            schoolName: school?.name || "School",
+                            role: String(membership.role || "").toLowerCase(),
+                            status: String(membership.status || "inactive").toLowerCase()
+                        });
+                    });
                     const normalizedUsers = (users || []).map((user) => ({
                         ...user,
-                        status: normalizeUserStatus(user.status)
+                        status: normalizeUserStatus(user.status),
+                        memberships: membershipsByUserId.get(String(user.id)) || []
                     }));
                     const userRows = normalizedUsers.filter((user) => {
                         if (!query) return true;
-                        return [user.email, user.name, user.status, user.school_id]
+                        return [
+                            user.email,
+                            user.name,
+                            user.status,
+                            user.school_id,
+                            ...user.memberships.flatMap((membership) => [membership.schoolName, membership.role])
+                        ]
                             .some((value) => String(value || "").toLowerCase().includes(query));
                     });
                     const schoolRows = schools.map((school) => {
@@ -6049,7 +7210,12 @@ function handleRequest(req, res) {
                             .some((value) => String(value || "").toLowerCase().includes(query));
                     });
 
-                    sendJson(res, 200, { success: true, users: userRows, schools: schoolRows });
+                    sendJson(res, 200, {
+                        success: true,
+                        users: userRows,
+                        schools: schoolRows,
+                        availableSchools: schools.map(({ id, name }) => ({ id, name }))
+                    });
                 } catch (err) {
                     sendJson(res, err.statusCode || 500, { success: false, error: err.message });
                 }
@@ -6061,7 +7227,8 @@ function handleRequest(req, res) {
         return;
     }
 
-    if (url.pathname === "/api/admin/users/update" || url.pathname === "/api/admin/users/delete"
+    if (url.pathname === "/api/admin/users/update" || url.pathname === "/api/admin/memberships/update"
+        || url.pathname === "/api/admin/users/delete"
         || url.pathname === "/api/admin/schools/update" || url.pathname === "/api/admin/schools/delete") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -6091,52 +7258,58 @@ function handleRequest(req, res) {
                 }
                 const { data: target, error: targetError } = await supabase
                     .from("users")
-                    .select("id, school_id")
+                    .select("id")
                     .ilike("email", email)
                     .maybeSingle();
                 if (targetError) throw targetError;
                 if (!target) throw httpError("User account not found.", 404);
                 const { error: updateError } = await supabase.from("users").update({ status }).eq("id", target.id);
                 if (updateError) throw updateError;
-
-                if (target.school_id) {
-                    const membershipRole = getSchoolMembershipRole(status);
-                    const membershipQuery = supabase
-                        .from("school_memberships")
-                        .select("user_id")
-                        .eq("user_id", target.id)
-                        .eq("school_id", target.school_id)
-                        .maybeSingle();
-                    const { data: existingMembership, error: membershipLookupError } = await membershipQuery;
-                    if (membershipLookupError) throw membershipLookupError;
-
-                    if (membershipRole) {
-                        if (existingMembership) {
-                            const { error: membershipUpdateError } = await supabase
-                                .from("school_memberships")
-                                .update({ role: membershipRole, status: "active" })
-                                .eq("user_id", target.id)
-                                .eq("school_id", target.school_id);
-                            if (membershipUpdateError) throw membershipUpdateError;
-                        } else {
-                            const { error: membershipInsertError } = await supabase
-                                .from("school_memberships")
-                                .insert({
-                                    user_id: target.id,
-                                    school_id: target.school_id,
-                                    role: membershipRole,
-                                    status: "active"
-                                });
-                            if (membershipInsertError) throw membershipInsertError;
-                        }
-                    } else {
-                        const { error: membershipUpdateError } = await supabase
-                            .from("school_memberships")
-                            .update({ status: "inactive" })
-                            .eq("user_id", target.id)
-                            .eq("school_id", target.school_id);
-                        if (membershipUpdateError) throw membershipUpdateError;
-                    }
+            } else if (url.pathname === "/api/admin/memberships/update") {
+                const admin = await getAuthenticatedUser(req);
+                const userId = String(payload.userId || "").trim();
+                const schoolId = String(payload.schoolId || "").trim();
+                const role = String(payload.role || "").trim().toLowerCase();
+                if (!isUuid(userId) || !isUuid(schoolId)) {
+                    throw httpError("A valid user and school are required.", 400);
+                }
+                if (!isGlobalAdministratorUser(admin)) {
+                    const authorizedSchoolId = await getAuthorizedSchoolId(req, admin, schoolId);
+                    await requireSchoolAdministratorMembership(admin, authorizedSchoolId);
+                }
+                if (!["student", "teacher", "school_admin", "none"].includes(role)) {
+                    throw httpError("Choose a valid school role.", 400);
+                }
+                const [{ data: targetUser, error: userError }, { data: targetSchool, error: schoolError }] = await Promise.all([
+                    supabase.from("users").select("id").eq("id", userId).maybeSingle(),
+                    supabase.from("schools").select("id").eq("id", schoolId).maybeSingle()
+                ]);
+                if (userError) throw userError;
+                if (schoolError) throw schoolError;
+                if (!targetUser || !targetSchool) throw httpError("The user or school was not found.", 404);
+                const { data: membership, error: membershipError } = await supabase.from("school_memberships")
+                    .select("user_id")
+                    .eq("user_id", userId)
+                    .eq("school_id", schoolId)
+                    .maybeSingle();
+                if (membershipError) throw membershipError;
+                if (role === "none") {
+                    if (!membership) throw httpError("This account has no membership in that school.", 404);
+                    const { error } = await supabase.from("school_memberships")
+                        .update({ status: "inactive" })
+                        .eq("user_id", userId)
+                        .eq("school_id", schoolId);
+                    if (error) throw error;
+                } else if (membership) {
+                    const { error } = await supabase.from("school_memberships")
+                        .update({ role, status: "active" })
+                        .eq("user_id", userId)
+                        .eq("school_id", schoolId);
+                    if (error) throw error;
+                } else {
+                    const { error } = await supabase.from("school_memberships")
+                        .insert({ user_id: userId, school_id: schoolId, role, status: "active" });
+                    if (error) throw error;
                 }
             } else if (url.pathname === "/api/admin/users/delete") {
                 const adminUser = await requireAdministrator(req);

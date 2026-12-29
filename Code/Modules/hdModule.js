@@ -55,28 +55,44 @@ const HD = {
     }
   },
 
+  schoolRoleLabel(role) {
+    return {
+      student: "Student",
+      teacher: "Teacher",
+      school_admin: "School Administrator",
+      administrator: "Global Administrator"
+    }[String(role || "").toLowerCase()] || "No school access";
+  },
+
   buildDashboard(users, currentUser) {
     const globalAdmin = currentUser.status === "Administrator";
-    const students = users.filter((user) => user.status === "Student").length;
-    const teachers = users.filter((user) => user.status === "Teacher").length;
+    const canManageSchoolRoles = Auth.isSchoolAdministrator(currentUser);
+    const students = users.filter((user) => user.school_role === "student").length;
+    const teachers = users.filter((user) => user.school_role === "teacher").length;
     const onlineUsers = users.filter((user) => this.isOnline(user.lastSignedIn)).length;
     const rows = users.map(user => {
       const online = this.isOnline(user.lastSignedIn);
-      const statusOptions = Auth.getAllowedStatuses();
-      const statusSelect = statusOptions.map(status => `
-        <option value="${status}" ${status === user.status ? 'selected' : ''}>${status}</option>
+      const schoolRoles = [
+        { value: "student", label: "Student" },
+        { value: "teacher", label: "Teacher" },
+        { value: "school_admin", label: "School Administrator" },
+        { value: "none", label: "No school access" }
+      ];
+      const roleOptions = schoolRoles.map(({ value, label }) => `
+        <option value="${value}" ${value === user.school_role ? 'selected' : ''}>${label}</option>
       `).join('');
       const email = this.escapeHtml(user.email);
+      const userId = this.escapeHtml(user.id);
+      const hasPlatformRole = user.status === "Administrator" || user.school_role === "administrator";
+      const roleControl = hasPlatformRole
+        ? '<span class="hd-access-badge">Global administrator</span>'
+        : `<select class="hd-role-select" data-user-id="${userId}" data-email="${email}" ${user.email === currentUser.email || !canManageSchoolRoles ? 'disabled' : ''}>${roleOptions}</select>`;
 
       return `
-        <tr data-email="${email}" data-role="${this.escapeHtml(user.status)}">
+        <tr data-email="${email}" data-role="${this.escapeHtml(user.school_role || 'none')}">
           <td><span class="hd-user-name">${this.escapeHtml(user.name || "Unnamed user")}</span></td>
           <td>${email}</td>
-          <td>
-            <select class="hd-role-select" data-email="${email}" ${user.email === currentUser.email || !globalAdmin ? 'disabled' : ''}>
-              ${statusSelect}
-            </select>
-          </td>
+          <td>${roleControl}</td>
           <td>${this.escapeHtml(this.formatLastSignedIn(user.lastSignedIn))}</td>
           <td><span class="hd-presence ${online ? 'is-online' : ''}"><i></i>${online ? 'Recently active' : 'Not recently active'}</span></td>
           <td>
@@ -94,7 +110,7 @@ const HD = {
             <h2>Administration</h2>
             <p>Manage the people and requests connected to your school. <a class="docs-inline-link" href="/Docs/doc.html#administration" target="_blank" rel="noopener" aria-label="Administration guide" title="Administration guide"><span class="icon-mask icon-info" aria-hidden="true"></span></a></p>
           </div>
-          <span class="hd-access-badge">${this.escapeHtml(currentUser.status)}</span>
+          <span class="hd-access-badge">${this.escapeHtml(this.schoolRoleLabel(currentUser.school_role || (globalAdmin ? "administrator" : "")))}</span>
         </section>
         <button type="button" class="class-workspace-mobile-toggle hd-mobile-toggle" aria-expanded="${this.drawerOpen}" aria-controls="hd-context-sidebar" onclick="HD.toggleDrawer()">
           <span class="icon-mask icon-admin" aria-hidden="true"></span>Administration sections
@@ -135,16 +151,16 @@ const HD = {
               <div><h3>People</h3><p>Accounts associated with your school workspace.</p></div>
               <div class="hd-directory-filters">
                 <label class="hd-search"><span class="sr-only">Search users</span><input id="hd-user-search" type="search" placeholder="Search name or email"></label>
-                <label class="hd-filter"><span class="sr-only">Filter by role</span><select id="hd-role-filter"><option value="">All roles</option>${[...new Set(users.map((user) => user.status).filter(Boolean))].sort().map((status) => `<option value="${this.escapeHtml(status)}">${this.escapeHtml(status)}</option>`).join('')}</select></label>
+                <label class="hd-filter"><span class="sr-only">Filter by role in this school</span><select id="hd-role-filter"><option value="">All school roles</option>${[...new Set(users.map((user) => user.school_role).filter(Boolean))].sort().map((role) => `<option value="${this.escapeHtml(role)}">${this.escapeHtml(this.schoolRoleLabel(role))}</option>`).join('')}</select></label>
               </div>
             </div>
             <div class="hd-table-wrap">
               <table class="hd-users-table">
-                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Last signed in</th><th>Activity</th><th>Action</th></tr></thead>
+                <thead><tr><th>Name</th><th>Email</th><th>Role in this school</th><th>Last signed in</th><th>Activity</th><th>Action</th></tr></thead>
                 <tbody>${rows || '<tr><td class="hd-empty-row" colspan="6">No user accounts found.</td></tr>'}</tbody>
               </table>
             </div>
-            <p class="hd-directory-note">${globalAdmin ? "You can update roles and remove accounts." : "You can view accounts in your school. Contact a global administrator to change account roles."}</p>
+            <p class="hd-directory-note">${globalAdmin ? "School role changes affect this workspace only. Other school memberships stay unchanged." : "You can view accounts in this school. Contact a global administrator to change school roles."}</p>
           </div>
           <div id="hd-unverified" class="hd-section-panel"${this.activeSection === "hd-unverified" ? "" : " hidden"}>
             <div class="hd-directory-heading"><div><h3>Unverified Accounts</h3><p>Imported students and teachers who have not claimed their school invitations.</p></div></div>
@@ -239,8 +255,9 @@ const HD = {
     selects.forEach(select => {
       select.addEventListener('change', async (event) => {
         const email = event.target.dataset.email;
+        const userId = event.target.dataset.userId;
         const role = event.target.value;
-        await this.changeRole(email, role, currentUser);
+        await this.changeRole(userId, email, role, currentUser);
       });
     });
 
@@ -513,15 +530,17 @@ const HD = {
     }
   },
 
-  async changeRole(email, role, currentUser) {
-    if (currentUser.status !== "Administrator") {
-      await AppDialogs.alert('Only global administrators may change account roles.');
+  async changeRole(userId, email, role, currentUser) {
+    if (!Auth.isSchoolAdministrator(currentUser)) {
+      await AppDialogs.alert('School Administrator access is required to change school roles.');
       return;
     }
 
     try {
-      await this.adminRequest('/api/admin/users/update', { email, status: role });
-      await AppDialogs.alert(`Role for ${email} updated to ${role}.`, { title: 'Role updated' });
+      const schoolId = App.currentSchoolId || currentUser.school_id;
+      if (!schoolId) throw new Error("Open a school workspace before changing a school role.");
+      await this.adminRequest('/api/admin/memberships/update', { userId, schoolId, role });
+      await AppDialogs.alert(`School role for ${email} updated to ${this.schoolRoleLabel(role)}.`, { title: 'Role updated' });
       await this.render();
     } catch (error) {
       await AppDialogs.alert(error.message, { title: 'Could not update role', danger: true });

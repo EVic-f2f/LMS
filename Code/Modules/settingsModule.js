@@ -18,6 +18,7 @@ const Settings = {
   staleTimetableWarningId: "",
   selectedStaffTeacherId: "",
   staffLoadRequestId: 0,
+  studentsLoadRequestId: 0,
   settingsLoadRequestId: 0,
   timetableLoadRequestId: 0,
   gradeRuleOptions: { reportingPeriods: [], levels: [], subjects: [] },
@@ -95,15 +96,10 @@ const Settings = {
     const fields = Array.isArray(config.gradeFields) ? config.gradeFields : [];
     const schoolName = config.schoolName || App.currentSchoolName || "School settings";
     const location = config.location || "Location not set";
-    const userStatus = String(App.currentAccount?.status || "").toLowerCase();
-    const canManageTimetable = userStatus === "sa"
-      || userStatus === "school admin"
-      || userStatus === "school administrator"
-      || userStatus === "administrator"
-      || userStatus === "global administrator"
-      || userStatus === "admin";
+    const canManageTimetable = Auth.isSchoolAdministrator(App.currentAccount);
     if (!canManageTimetable && this.activeTab === "timetable") this.activeTab = "edit";
     if (!canManageTimetable && this.activeTab === "staff") this.activeTab = "edit";
+    if (!canManageTimetable && this.activeTab === "students") this.activeTab = "edit";
     if (this.settingsExpandedSection === null) {
       this.settingsExpandedSection = ["academic", "imports"].includes(this.activeTab) ? this.activeTab : "";
     }
@@ -150,6 +146,7 @@ const Settings = {
               <span class="settings-nav-label">School</span>
               <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "edit" ? " active" : ""}" data-settings-tab="edit" aria-label="Edit School" title="Edit School"${this.activeTab === "edit" ? ' aria-current="page"' : ""}>${UI.workspaceIcon("edit-school")}<span class="class-workspace-nav-label">Edit School</span></button>
               ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "staff" ? " active" : ""}" data-settings-tab="staff" aria-label="Staff" title="Staff">${UI.workspaceIcon("staff")}<span class="class-workspace-nav-label">Staff</span></button>` : ""}
+              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "students" ? " active" : ""}" data-settings-tab="students" aria-label="Students" title="Students">${UI.workspaceIcon("live-accounts")}<span class="class-workspace-nav-label">Students</span></button>` : ""}
             </div>
             <div class="settings-nav-group">
               <span class="settings-nav-label">Academics</span>
@@ -160,9 +157,13 @@ const Settings = {
                 <div class="settings-section-subnav-inner"><div class="settings-academic-picker">
                   <button type="button" data-academic-section="academic-years">Academic Years</button>
                   <button type="button" data-academic-section="reporting-periods">Reporting Periods</button>
-                  <button type="button" data-academic-section="levels">Levels &amp; Streams</button>
+                  <button type="button" data-academic-section="levels">Levels</button>
+                  <button type="button" data-academic-section="streams">Streams</button>
+                  <button type="button" data-academic-section="homerooms">Level + Stream</button>
                   <button type="button" data-academic-section="subjects">Subject Catalog</button>
                   <button type="button" data-academic-section="rules">Subject Rules</button>
+                  <button type="button" data-academic-section="offerings">Subject Classes</button>
+                  <button type="button" data-academic-section="curricula">Curricula &amp; Choices</button>
                   <button type="button" data-academic-section="grade-fields">Grade Fields</button>
                   <button type="button" data-academic-section="settings">Academic Settings</button>
                 </div></div>
@@ -214,6 +215,10 @@ const Settings = {
           ${canManageTimetable ? `<section class="settings-panel ${this.activeTab === "staff" ? "active" : ""}" data-settings-panel="staff">
             <div class="settings-panel-heading"><h3>Staff</h3><p>Manage active teachers, teaching subjects, class assignments, and timetables.</p></div>
             <div data-staff-content></div>
+          </section>` : ""}
+          ${canManageTimetable ? `<section class="settings-panel ${this.activeTab === "students" ? "active" : ""}" data-settings-panel="students">
+            <div class="settings-panel-heading"><h3>Students</h3><p>Review student accounts, academic placement, class enrollment, recent reports, and attendance.</p></div>
+            <div data-students-content></div>
           </section>` : ""}
           <section class="settings-panel ${this.activeTab === "imports" ? "active" : ""}" data-settings-panel="imports">
             <div data-csv-import-panel></div>
@@ -311,12 +316,15 @@ const Settings = {
     }
     this.applySettingsDisclosureState();
     const settingsActions = container.querySelector(".settings-actions");
-    if (settingsActions) settingsActions.hidden = ["timetable", "staff"].includes(this.activeTab);
+    if (settingsActions) settingsActions.hidden = ["timetable", "staff", "students"].includes(this.activeTab);
     if (this.activeTab === "timetable") {
       this.loadTimetable(container.querySelector("[data-timetable-content]"));
     }
     if (this.activeTab === "staff") {
       this.loadStaff(container.querySelector("[data-staff-content]"));
+    }
+    if (this.activeTab === "students") {
+      this.loadStudents(container.querySelector("[data-students-content]"));
     }
     const activeAcademicSection = container.querySelector(
       `[data-academic-section="${typeof AcademicStructure !== "undefined" ? AcademicStructure.activeTab : "academic-years"}"]`
@@ -357,9 +365,10 @@ const Settings = {
     this.applySettingsDisclosureState();
 
     const actions = container.querySelector(".settings-actions");
-    if (actions) actions.hidden = ["timetable", "staff"].includes(tabName);
+    if (actions) actions.hidden = ["timetable", "staff", "students"].includes(tabName);
     if (tabName === "timetable") this.loadTimetable(container.querySelector("[data-timetable-content]"));
     if (tabName === "staff") this.loadStaff(container.querySelector("[data-staff-content]"));
+    if (tabName === "students") this.loadStudents(container.querySelector("[data-students-content]"));
     if (closeDrawer && window.matchMedia("(max-width: 820px)").matches) {
       this.setSettingsDrawerOpen(false);
     }
@@ -507,6 +516,231 @@ const Settings = {
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || "Could not load staff assignments.");
     return result;
+  },
+
+  async requestStudents() {
+    const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
+    const token = localStorage.getItem(Auth.SESSION_KEY);
+    const query = new URLSearchParams({ schoolId: schoolId || "" });
+    const response = await fetch(`/api/schools/students?${query.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || "Could not load student accounts.");
+    if (!Array.isArray(result.students)) throw new Error("The server returned an invalid student list.");
+    return result;
+  },
+
+  async updateStudentPlacement(payload) {
+    const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
+    const token = localStorage.getItem(Auth.SESSION_KEY);
+    const response = await fetch("/api/schools/students/placement", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({ ...payload, schoolId })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.error || "Could not update student placement.");
+    return result;
+  },
+
+  async loadStudents(container) {
+    if (!container) return;
+    const requestId = ++this.studentsLoadRequestId;
+    const keptExisting = UI.beginAsyncUpdate(
+      container,
+      '<p class="class-detail-empty">Loading students...</p>',
+      container.dataset.loaded === "true"
+    );
+    try {
+      const result = await this.requestStudents();
+      if (!container.isConnected || requestId !== this.studentsLoadRequestId) return;
+      this.renderStudents(container, result);
+      container.dataset.loaded = "true";
+      UI.finishAsyncUpdate(container);
+    } catch (error) {
+      if (!container.isConnected || requestId !== this.studentsLoadRequestId) return;
+      UI.failAsyncUpdate(container, error.message || "Could not load students.", {
+        preserveExisting: keptExisting
+      });
+    }
+  },
+
+  formatStudentLastSeen(value) {
+    if (!value) return "Never";
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "Unknown";
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short"
+    }).format(date);
+  },
+
+  renderStudents(container, data) {
+    const students = Array.isArray(data.students) ? data.students : [];
+    const availability = data.availability || {};
+    const placementOptions = data.placementOptions || {};
+    const academicYears = (Array.isArray(placementOptions.academicYears) ? placementOptions.academicYears : [])
+      .filter((year) => year.status !== "archived");
+    const levels = Array.isArray(placementOptions.levels) ? placementOptions.levels : [];
+    const streams = Array.isArray(placementOptions.streams) ? placementOptions.streams : [];
+    const levelStreams = Array.isArray(placementOptions.levelStreams) ? placementOptions.levelStreams : [];
+    const notes = [];
+    if (availability.assignments === false) {
+      notes.push("Student ID and imported form/stream details are unavailable because roster assignment data is not installed.");
+    }
+    if (availability.reports === false) {
+      notes.push("Report summaries are unavailable because report-card storage is not installed.");
+    }
+    if (availability.attendance === false) {
+      notes.push("Attendance summaries are unavailable because attendance tables are not installed.");
+    }
+    if (availability.placements === false) {
+      notes.push("Structured homeroom placement is unavailable until the academic stream/curriculum migration is applied.");
+    }
+    const streamOptionsFor = (levelId, selectedStreamId) => {
+      const linkedStreamIds = new Set(levelStreams
+        .filter((link) => String(link.level_id) === String(levelId))
+        .map((link) => String(link.stream_id)));
+      return streams.filter((stream) => linkedStreamIds.has(String(stream.id))).map((stream) =>
+        `<option value="${this.escapeHtml(stream.id)}" ${String(stream.id) === String(selectedStreamId || "") ? "selected" : ""}>${this.escapeHtml(stream.name || stream.code || stream.id)}</option>`
+      ).join("");
+    };
+    const renderPlacementEditor = (student) => {
+      if (!academicYears.length || !levels.length || !streams.length) return '<span class="class-detail-empty">Configure an academic year, level, streams, and homeroom first.</span>';
+      const placements = Array.isArray(student.placements) ? student.placements : [];
+      const initialYear = academicYears.find((year) => year.status === "active" && placements.some((placement) => String(placement.academicYearId) === String(year.id)))
+        || academicYears.find((year) => year.status === "active")
+        || academicYears[0];
+      const initialPlacement = placements.find((placement) => String(placement.academicYearId) === String(initialYear.id));
+      const placementLabels = placements.map((placement) =>
+        [placement.academicYearName, placement.levelName, placement.streamName].filter(Boolean).join(" · ")
+      );
+      if (!placementLabels.length && student.form && student.stream) {
+        placementLabels.push([student.form, student.stream].join(" · ") + " · legacy roster");
+      }
+      return `
+        <div class="student-placement-editor" data-student-placement="${this.escapeHtml(student.id)}" data-placement-list="${this.escapeHtml(JSON.stringify(placements))}">
+          <div class="student-placement-tags">${placementLabels.map((label) => `<span class="student-class-tag">${this.escapeHtml(label)}</span>`).join("") || '<span class="class-detail-empty">No homeroom assigned</span>'}</div>
+          <div class="student-placement-controls">
+            <label>Academic year<select data-placement-year>${academicYears.map((year) =>
+              `<option value="${this.escapeHtml(year.id)}" ${String(year.id) === String(initialYear.id) ? "selected" : ""}>${this.escapeHtml(year.name || year.id)}</option>`
+            ).join("")}</select></label>
+            <label>Level<select data-placement-level><option value="">Choose level</option>${levels.map((level) =>
+              `<option value="${this.escapeHtml(level.id)}" ${String(level.id) === String(initialPlacement?.levelId || "") ? "selected" : ""}>${this.escapeHtml(level.name || level.code || level.id)}</option>`
+            ).join("")}</select></label>
+            <label>Stream<select data-placement-stream><option value="">Choose linked stream</option>${streamOptionsFor(initialPlacement?.levelId, initialPlacement?.streamId)}</select></label>
+            <button type="button" class="app-secondary-button" data-placement-save ${availability.placements === false ? "disabled" : ""}>Save placement</button>
+          </div>
+        </div>
+      `;
+    };
+    const rows = students.map((student) => {
+      const classes = (student.classes || []).map((classRow) => {
+        const label = [classRow.name, classRow.subject].filter(Boolean).join(" · ");
+        return `<span class="student-class-tag">${this.escapeHtml(label)}</span>`;
+      }).join("");
+      const placement = (student.placements || []).map((item) =>
+        [item.academicYearName, item.levelName, item.streamName].filter(Boolean).join(" · ")
+      ).join(" | ") || [student.form, student.stream].filter(Boolean).join(" · ");
+      const report = student.reportSummary || {};
+      let reportLabel = "No saved report";
+      if (report.status === "unavailable") reportLabel = "Unavailable";
+      else if (report.status === "available") {
+        const average = Number.isFinite(Number(report.average)) && report.average !== null
+          ? `${Number(report.average).toFixed(1)}%`
+          : "";
+        reportLabel = [average, report.letterGrade, report.periodName].filter(Boolean).join(" · ") || "Report saved";
+      }
+      const attendance = student.attendanceSummary;
+      const attendanceLabel = availability.attendance === false
+        ? "Unavailable"
+        : attendance?.attendanceRate === null || !attendance
+          ? "No marked sessions"
+          : `${attendance.attendanceRate}% · ${attendance.marked} marked`;
+      const searchText = [
+        student.name,
+        student.email,
+        student.studentId,
+        placement,
+        ...(student.classes || []).flatMap((classRow) => [classRow.name, classRow.subject])
+      ].filter(Boolean).join(" ").toLowerCase();
+      return `<tr data-student-search="${this.escapeHtml(searchText)}">
+        <td><strong>${this.escapeHtml(student.name || "Student")}</strong><small class="student-account-email">${this.escapeHtml(student.email || "No email")}</small></td>
+        <td>${this.escapeHtml(student.studentId || "—")}</td>
+        <td>${renderPlacementEditor(student)}</td>
+        <td><div class="student-class-tags">${classes || '<span class="class-detail-empty">No classes</span>'}</div></td>
+        <td>${this.escapeHtml(this.formatStudentLastSeen(student.lastSignedIn))}</td>
+        <td>${this.escapeHtml(reportLabel)}</td>
+        <td>${this.escapeHtml(attendanceLabel)}</td>
+        <td><button type="button" class="app-secondary-button" disabled title="Password reset emails are not configured.">Reset password</button></td>
+      </tr>`;
+    }).join("");
+    const notesMarkup = notes.map((note) => `<p class="student-data-notice">${this.escapeHtml(note)}</p>`).join("");
+    container.innerHTML = `
+      <div class="students-management">
+        <div class="students-toolbar">
+          <div><span class="section-eyebrow">STUDENT ACCOUNTS</span><p>${students.length} active ${students.length === 1 ? "student" : "students"}</p></div>
+          <label>Search students<input type="search" class="settings-input" data-student-search-input placeholder="Name, email, ID, homeroom, or class"></label>
+        </div>
+        <p class="student-data-notice">Password reset emails are deferred until an email provider is configured. Passwords and password hashes are never shown.</p>
+        ${notesMarkup}
+        <div class="class-table-wrap student-table-wrap">
+          <table class="class-grade-table student-management-table">
+            <thead><tr><th>Student / login</th><th>Student ID</th><th>Homeroom placement</th><th>Enrolled classes</th><th>Last seen</th><th>Latest report</th><th>Attendance (30 days)</th><th>Account action</th></tr></thead>
+            <tbody>
+              ${rows || '<tr><td colspan="8" class="class-detail-empty">No active students are enrolled in this school.</td></tr>'}
+              <tr data-student-no-results hidden><td colspan="8" class="class-detail-empty">No students match this search.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    const searchInput = container.querySelector("[data-student-search-input]");
+    container.querySelectorAll("[data-student-placement]").forEach((editor) => {
+      const placementList = JSON.parse(editor.dataset.placementList || "[]");
+      const yearSelect = editor.querySelector("[data-placement-year]");
+      const levelSelect = editor.querySelector("[data-placement-level]");
+      const streamSelect = editor.querySelector("[data-placement-stream]");
+      yearSelect.addEventListener("change", () => {
+        const placement = placementList.find((item) => String(item.academicYearId) === yearSelect.value);
+        levelSelect.value = placement?.levelId || "";
+        streamSelect.innerHTML = `<option value="">Choose linked stream</option>${streamOptionsFor(levelSelect.value, placement?.streamId)}`;
+      });
+      levelSelect.addEventListener("change", () => {
+        streamSelect.innerHTML = `<option value="">Choose linked stream</option>${streamOptionsFor(levelSelect.value, "")}`;
+      });
+      editor.querySelector("[data-placement-save]").addEventListener("click", async () => {
+        try {
+          await this.updateStudentPlacement({
+            studentId: editor.dataset.studentPlacement,
+            academicYearId: yearSelect.value,
+            levelId: levelSelect.value,
+            streamId: streamSelect.value
+          });
+          await this.loadStudents(container);
+        } catch (error) {
+          await AppDialogs.alert(error.message || "Could not update student placement.", {
+            title: "Student placement",
+            danger: true
+          });
+        }
+      });
+    });
+    searchInput.addEventListener("input", () => {
+      const query = searchInput.value.trim().toLowerCase();
+      let visibleCount = 0;
+      container.querySelectorAll("tbody tr[data-student-search]").forEach((row) => {
+        const matches = row.dataset.studentSearch.includes(query);
+        row.hidden = !matches;
+        if (matches) visibleCount += 1;
+      });
+      const noResults = container.querySelector("[data-student-no-results]");
+      if (noResults) noResults.hidden = !query || visibleCount > 0;
+    });
   },
 
   async loadStaff(container, teacherId = this.selectedStaffTeacherId) {

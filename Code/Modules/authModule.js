@@ -72,7 +72,12 @@ const Auth = {
   },
 
   isTeacherOrHigher(user = this.getCurrentUser()) {
-    return user && ["Teacher", "School Administrator", "Administrator"].includes(user.status);
+    if (!user) return false;
+    if (user.status === "Administrator") return true;
+    if (Object.prototype.hasOwnProperty.call(user, "school_role")) {
+      return ["teacher", "school_admin"].includes(String(user.school_role || "").toLowerCase());
+    }
+    return ["Teacher", "School Administrator"].includes(user.status);
   },
 
   isAdministrator(user = this.getCurrentUser()) {
@@ -80,7 +85,12 @@ const Auth = {
   },
 
   isSchoolAdministrator(user = this.getCurrentUser()) {
-    return user && ["School Administrator", "Administrator"].includes(user.status);
+    if (!user) return false;
+    if (user.status === "Administrator") return true;
+    if (Object.prototype.hasOwnProperty.call(user, "school_role")) {
+      return String(user.school_role || "").toLowerCase() === "school_admin";
+    }
+    return user.status === "School Administrator";
   },
 
   async registerUser(profile) {

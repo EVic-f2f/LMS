@@ -36,9 +36,8 @@ SET search_path = public
 AS $$
 DECLARE
     claim_row public.roster_claim_codes%ROWTYPE;
-    claimant public.users%ROWTYPE;
+    claimant_id uuid;
     membership_role text;
-    account_status text;
 BEGIN
     SELECT *
     INTO claim_row
@@ -57,8 +56,8 @@ BEGIN
         RAISE EXCEPTION 'This teacher invitation is invalid, expired, or already used.';
     END IF;
 
-    SELECT *
-    INTO claimant
+    SELECT id
+    INTO claimant_id
     FROM public.users
     WHERE id = p_user_id
       AND lower(email) = lower(p_email)
@@ -68,38 +67,23 @@ BEGIN
         RAISE EXCEPTION 'The signed-in account does not match this teacher invitation.';
     END IF;
 
-    IF lower(claimant.status) IN ('administrator', 'admin', 'school administrator', 'school admin', 'sa') THEN
-        account_status := claimant.status;
-    ELSE
-        account_status := 'Teacher';
-    END IF;
-
-    UPDATE public.users
-    SET status = account_status,
-        school_id = COALESCE(school_id, claim_row.school_id)
-    WHERE id = claimant.id;
-
-    membership_role := CASE
-        WHEN lower(account_status) IN ('administrator', 'admin') THEN 'administrator'
-        WHEN lower(account_status) IN ('school administrator', 'school admin', 'sa') THEN 'school_admin'
-        ELSE 'teacher'
-    END;
-
     INSERT INTO public.school_memberships AS current_membership (user_id, school_id, role, status)
-    VALUES (claimant.id, claim_row.school_id, membership_role, 'active')
+    VALUES (claimant_id, claim_row.school_id, 'teacher', 'active')
     ON CONFLICT (user_id, school_id) DO UPDATE
     SET role = CASE
-            WHEN current_membership.role IN ('administrator', 'school_admin')
+            WHEN current_membership.status = 'active'
+                AND current_membership.role IN ('administrator', 'school_admin')
                 THEN current_membership.role
-            ELSE EXCLUDED.role
+            ELSE 'teacher'
         END,
-        status = 'active';
+        status = 'active'
+    RETURNING role INTO membership_role;
 
     UPDATE public.roster_claim_codes
-    SET used_at = now(), used_by = claimant.id
+    SET used_at = now(), used_by = claimant_id
     WHERE id = claim_row.id;
 
-    RETURN account_status;
+    RETURN membership_role;
 END;
 $$;
 

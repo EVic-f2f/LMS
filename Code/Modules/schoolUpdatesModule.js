@@ -9,7 +9,7 @@ const SchoolUpdates = {
     if (!list || !editor || !user) return;
 
     const requestId = ++this.loadRequestId;
-    const canManage = user.status === "School Administrator";
+    const canManage = Auth.isSchoolAdministrator(user);
     const schoolId = App.currentSchoolId || user.school_id;
     const keptExisting = UI.beginAsyncUpdate(
       list,
