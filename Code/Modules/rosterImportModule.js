@@ -480,6 +480,7 @@ const RosterImport = {
         elapsedMs: Date.now() - startedAt,
         summary: result.summary,
         claims: result.claims || [],
+        emailDelivery: result.emailDelivery || null,
         failures: result.failures || []
       });
       window.setTimeout(() => this.progressDialog?.close(), result.failures?.length ? 15000 : 8000);
@@ -568,9 +569,22 @@ const RosterImport = {
     dialog.querySelector("[data-roster-progress-claims]").textContent = String(claimCount);
     dialog.querySelector("[data-roster-progress-rejected]").textContent = String(rejected);
     dialog.querySelector("[data-roster-progress-elapsed]").textContent = `${minutes}:${seconds}`;
-    dialog.querySelector("[data-roster-progress-status]").textContent = update.complete
+    let progressMessage = update.complete
       ? rejected ? `Import complete with ${rejected} row${rejected === 1 ? "" : "s"} skipped or failed.` : "Import complete."
       : (this.importType === "teacher" ? "Preparing secure teacher invitations..." : "Creating accounts and claim codes...");
+    if (update.complete && update.emailDelivery) {
+      const delivery = update.emailDelivery;
+      if (delivery.status === "queued") {
+        progressMessage += ` ${delivery.queued} invitation email${delivery.queued === 1 ? "" : "s"} queued.`;
+      } else if (delivery.status === "suppressed") {
+        progressMessage += ` ${delivery.suppressed} email${delivery.suppressed === 1 ? "" : "s"} suppressed by the staging allowlist or disabled email mode.`;
+      } else if (delivery.status === "queue_failed") {
+        progressMessage += ` ${delivery.message || "Invitation emails could not be queued."}`;
+      } else if (delivery.status === "not_configured") {
+        progressMessage += " Email delivery is not configured.";
+      }
+    }
+    dialog.querySelector("[data-roster-progress-status]").textContent = progressMessage;
 
     let exportButton = dialog.querySelector("[data-roster-progress-download]");
     let errorButton = dialog.querySelector("[data-roster-progress-errors]");

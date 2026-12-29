@@ -272,7 +272,8 @@
           <h2>School Announcements</h2>
           <p>School Administrators can publish news, announcements, events, and alerts for the selected school.</p>
           <p>Announcements can include category, title, content, and an optional image.</p>
-          <p class="docs-keywords">Keywords: announcement, news, event, alert, school update</p>
+          <p>On each publish or edit, administrators may check the email option to send that saved update to active teachers and school administrators. Messages are sent individually through a durable queue with automatic retries; staging sends are restricted to the configured recipient allowlist. Roster invitations use the same queue. Apply <code>Code/Database/email_outbox.sql</code> after <code>Code/Database/roster_imports.sql</code> and <code>Code/Database/school_announcements.sql</code> before deploying these email workflows.</p>
+          <p class="docs-keywords">Keywords: announcement, news, event, alert, school update, email notification</p>
         </section>
 
         <section id="account" data-doc-section>

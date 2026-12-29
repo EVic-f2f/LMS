@@ -248,6 +248,55 @@ async function sendPasswordResetEmail(email, resetUrl) {
     });
 }
 
+async function sendRosterInvitationEmail(email, invitation) {
+    const fullName = String(invitation.fullName || "there");
+    const schoolName = String(invitation.schoolName || "your school");
+    const roleLabel = invitation.accountRole === "teacher" ? "teacher" : "student";
+    const claimCode = String(invitation.claimCode || "");
+    const joinUrl = String(invitation.joinUrl || "");
+    const text = [
+        `Hello ${fullName},`,
+        "",
+        `${schoolName} invited you to join VIC systems as a ${roleLabel}.`,
+        "Create or sign in to your VIC systems account, then open the school-join page and enter this one-time claim code:",
+        "",
+        claimCode,
+        "",
+        `Join school: ${joinUrl}`,
+        "The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email."
+    ].join("\n");
+    await sendEmail({
+        to: email,
+        subject: `${schoolName} invited you to VIC systems`,
+        text,
+        html: `<p>Hello ${escapeHtml(fullName)},</p><p>${escapeHtml(schoolName)} invited you to join VIC systems as a ${roleLabel}.</p><p>Create or sign in to your VIC systems account, then open the school-join page and enter this one-time claim code:</p><p><strong>${escapeHtml(claimCode)}</strong></p><p><a href="${escapeHtml(joinUrl)}">Join school</a></p><p>The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email.</p>`
+    });
+}
+
+async function sendSchoolAnnouncementEmail(email, announcement) {
+    const schoolName = String(announcement.schoolName || "Your school");
+    const title = String(announcement.title || "");
+    const category = String(announcement.category || "announcement");
+    const content = String(announcement.content || "");
+    const updateUrl = String(announcement.updateUrl || "");
+    const contentHtml = escapeHtml(content).replace(/\r?\n/g, "<br>");
+    const text = [
+        schoolName,
+        `${category.charAt(0).toUpperCase()}${category.slice(1)}`,
+        title,
+        "",
+        content,
+        "",
+        `View in VIC systems: ${updateUrl}`
+    ].join("\n");
+    await sendEmail({
+        to: email,
+        subject: `${schoolName}: ${title}`,
+        text,
+        html: `<p><strong>${escapeHtml(schoolName)}</strong> · ${escapeHtml(category)}</p><h2>${escapeHtml(title)}</h2><p>${contentHtml}</p><p><a href="${escapeHtml(updateUrl)}">View in VIC systems</a></p>`
+    });
+}
+
 module.exports = {
     escapeHtml,
     getEmailConfig,
@@ -256,5 +305,7 @@ module.exports = {
     isRecipientAllowed,
     isConfigured,
     sendEmail,
-    sendPasswordResetEmail
+    sendPasswordResetEmail,
+    sendRosterInvitationEmail,
+    sendSchoolAnnouncementEmail
 };

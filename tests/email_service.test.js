@@ -109,6 +109,75 @@ test("Zoho API transport sends over HTTPS using a refreshed OAuth token", async 
     }
 });
 
+test("roster and announcement email templates escape user-provided content", async () => {
+    const envNames = [
+        "EMAIL_MODE",
+        "EMAIL_TRANSPORT",
+        "EMAIL_ALLOWED_RECIPIENTS",
+        "MAIL_FROM",
+        "ZOHO_MAIL_ACCOUNT_ID",
+        "ZOHO_OAUTH_CLIENT_ID",
+        "ZOHO_OAUTH_CLIENT_SECRET",
+        "ZOHO_OAUTH_REFRESH_TOKEN"
+    ];
+    const previousEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+    const previousFetch = global.fetch;
+    const sentMessages = [];
+    Object.assign(process.env, {
+        EMAIL_MODE: "staging",
+        EMAIL_TRANSPORT: "zoho-api",
+        EMAIL_ALLOWED_RECIPIENTS: "test@example.com",
+        MAIL_FROM: "sender@example.com",
+        ZOHO_MAIL_ACCOUNT_ID: "123456789",
+        ZOHO_OAUTH_CLIENT_ID: "client-id",
+        ZOHO_OAUTH_CLIENT_SECRET: "client-secret",
+        ZOHO_OAUTH_REFRESH_TOKEN: "template-test-token"
+    });
+    global.fetch = async (url, options) => {
+        if (String(url).includes("/oauth/v2/token")) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ access_token: "template-access-token", expires_in: 3600 })
+            };
+        }
+        sentMessages.push(JSON.parse(options.body));
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({ status: { code: 200, description: "success" } })
+        };
+    };
+    try {
+        await EmailService.sendRosterInvitationEmail("test@example.com", {
+            fullName: "<Student>",
+            schoolName: "Example & School",
+            accountRole: "teacher",
+            claimCode: "CODE<1>",
+            joinUrl: "https://myvic.me/join-school.html"
+        });
+        await EmailService.sendSchoolAnnouncementEmail("test@example.com", {
+            schoolName: "Example & School",
+            title: "<Urgent>",
+            category: "announcement",
+            content: "Line one\n<script>",
+            updateUrl: "https://myvic.me/main.html"
+        });
+
+        assert.equal(sentMessages.length, 2);
+        assert.match(sentMessages[0].content, /&lt;Student&gt;/);
+        assert.match(sentMessages[0].content, /CODE&lt;1&gt;/);
+        assert.match(sentMessages[1].content, /&lt;Urgent&gt;/);
+        assert.match(sentMessages[1].content, /Line one<br>&lt;script&gt;/);
+    } finally {
+        global.fetch = previousFetch;
+        for (const name of envNames) {
+            if (previousEnv[name] === undefined) delete process.env[name];
+            else process.env[name] = previousEnv[name];
+        }
+    }
+});
+
 test("HTML content is escaped before it is embedded in mail", () => {
     assert.equal(EmailService.escapeHtml('<a href="x">Tom & Jerry</a>'), "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&lt;/a&gt;");
 });

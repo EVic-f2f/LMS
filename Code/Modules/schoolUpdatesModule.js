@@ -84,6 +84,10 @@ const SchoolUpdates = {
         <span>Update</span>
         <textarea name="content" rows="3" maxlength="4000" required></textarea>
       </label>
+      <label class="school-update-email-option">
+        <input name="sendEmail" type="checkbox">
+        <span><strong>Email this update to active teachers and school administrators</strong><small>Recipients are emailed individually. In staging, only allowlisted addresses receive it.</small></span>
+      </label>
       <div class="school-update-image-field">
         <label>
           <span>Image (optional)</span>
@@ -356,6 +360,7 @@ const SchoolUpdates = {
     const selectedImage = data.get("image");
     let imagePath = form.elements.removeImage.checked ? null : oldImagePath;
     let uploadedImagePath = null;
+    let saveResult = null;
     submit.disabled = true;
     status.textContent = "Saving…";
 
@@ -367,14 +372,15 @@ const SchoolUpdates = {
         uploadedImagePath = await this.uploadAnnouncementImage(selectedImage, schoolId);
         imagePath = uploadedImagePath;
       }
-      await this.write({
+      saveResult = await this.write({
         action: id ? "update" : "create",
         ...(id ? { id } : {}),
         schoolId,
         category: data.get("category"),
         title: data.get("title"),
         content: data.get("content"),
-        imagePath
+        imagePath,
+        sendEmail: form.elements.sendEmail.checked
       });
     } catch (error) {
       let cleanupMessage = "";
@@ -401,6 +407,22 @@ const SchoolUpdates = {
       }
     }
     await this.load();
+    form.elements.sendEmail.checked = false;
+    if (saveResult?.emailDelivery) {
+      const currentStatus = document.querySelector(".school-update-status");
+      if (currentStatus) {
+        const delivery = saveResult.emailDelivery;
+        if (delivery.status === "queued") {
+          currentStatus.textContent = `Update saved. ${delivery.queued} email${delivery.queued === 1 ? "" : "s"} queued for delivery.`;
+        } else if (delivery.status === "suppressed") {
+          currentStatus.textContent = `Update saved. ${delivery.suppressed} email${delivery.suppressed === 1 ? "" : "s"} suppressed by the staging allowlist.`;
+        } else if (delivery.status === "no_recipients") {
+          currentStatus.textContent = "Update saved, but there are no active teachers or school administrators to email.";
+        } else {
+          currentStatus.textContent = delivery.message || "Update saved, but email notifications could not be queued.";
+        }
+      }
+    }
     if (cleanupWarning) {
       const currentStatus = document.querySelector(".school-update-status");
       if (currentStatus) currentStatus.textContent = cleanupWarning;
@@ -417,6 +439,7 @@ const SchoolUpdates = {
     form.elements.title.value = announcement.title;
     form.elements.content.value = announcement.content;
     form.elements.removeImage.checked = false;
+    form.elements.sendEmail.checked = false;
     form.querySelector("[data-remove-image-wrap]").hidden = !announcement.image_path;
     form.querySelector('[type="submit"]').textContent = "Save update";
     form.querySelector("[data-cancel-edit]").hidden = false;

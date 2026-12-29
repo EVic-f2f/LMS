@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const { isDeepStrictEqual } = require("util");
 const { legacyIdToUuid } = require("./Helpers/normalized_data_utils");
 const EmailService = require("./Helpers/email_service");
+const EmailOutboxWorker = require("./Helpers/email_outbox_worker");
 const PasswordHash = require("./Helpers/password_hash");
 
 
@@ -13,6 +14,8 @@ const { createClient } = require("@supabase/supabase-js");
 
 const PORT = process.env.PORT || 3000;
 const passwordResetRequestBuckets = new Map();
+let emailOutboxWorkerRunning = false;
+let lastEmailOutboxWorkerErrorAt = 0;
 
 const rootDir = path.join(__dirname, "..", "");
 
@@ -1458,14 +1461,14 @@ function isPasswordResetEmailReady() {
         return process.env.ENABLE_PASSWORD_RESET_MAIL === "true"
             && EmailService.isConfigured(config)
             && (config.mode !== "staging" || EmailService.getAllowedRecipients().size > 0)
-            && Boolean(getPasswordResetBaseUrl(config.mode));
+            && Boolean(getApplicationBaseUrl(config.mode));
     } catch (error) {
         console.error("Email configuration is invalid:", error.message);
         return false;
     }
 }
 
-function getPasswordResetBaseUrl(mode) {
+function getApplicationBaseUrl(mode) {
     try {
         const url = new URL(String(process.env.APP_BASE_URL || "").trim());
         if (url.username || url.password || url.search || url.hash) return "";
@@ -1494,6 +1497,155 @@ function isPasswordResetRequestAllowed(key, now = Date.now()) {
         }
     }
     return bucket.count <= limit;
+}
+
+async function processEmailOutbox() {
+    if (!supabase || emailOutboxWorkerRunning) return;
+    emailOutboxWorkerRunning = true;
+    try {
+        const summary = await EmailOutboxWorker.processEmailOutboxBatch({
+            supabase,
+            emailService: EmailService,
+            decryptClaimCode,
+            getAppBaseUrl: getApplicationBaseUrl
+        });
+        if (summary.sent || summary.failed || summary.suppressed || summary.cancelled) {
+            console.log("Email outbox processed:", summary);
+        }
+    } catch (error) {
+        const now = Date.now();
+        if (now - lastEmailOutboxWorkerErrorAt >= 60_000) {
+            console.error("Email outbox worker failed:", error.message);
+            lastEmailOutboxWorkerErrorAt = now;
+        }
+    } finally {
+        emailOutboxWorkerRunning = false;
+    }
+}
+
+function startEmailOutboxWorker() {
+    const timer = setInterval(() => {
+        void processEmailOutbox();
+    }, 15_000);
+    if (typeof timer.unref === "function") timer.unref();
+    void processEmailOutbox();
+}
+
+async function queueEmailOutboxJobs(jobs, emailMode) {
+    const records = jobs.map((job) => {
+        const allowed = EmailService.isRecipientAllowed(job.recipient_email, emailMode);
+        const status = allowed ? "queued" : "suppressed";
+        return {
+            ...job,
+            status,
+            last_error: allowed
+                ? null
+                : emailMode === "disabled"
+                    ? "Outbound email is disabled."
+                    : "Recipient is not on the staging email allowlist."
+        };
+    });
+    for (let offset = 0; offset < records.length; offset += 100) {
+        const { error } = await supabase.from("email_outbox")
+            .upsert(records.slice(offset, offset + 100), {
+                onConflict: "dedupe_key",
+                ignoreDuplicates: true
+            });
+        if (error) throw error;
+    }
+    return {
+        queued: records.filter((job) => job.status === "queued").length,
+        suppressed: records.filter((job) => job.status === "suppressed").length
+    };
+}
+
+function requireEmailDeliveryMode() {
+    let config;
+    try {
+        config = EmailService.getEmailConfig();
+    } catch (error) {
+        throw httpError(error.message, 503);
+    }
+    if (config.mode === "disabled" || !EmailService.isConfigured(config)) {
+        throw httpError("Email delivery is not configured.", 503);
+    }
+    if (config.mode === "staging" && EmailService.getAllowedRecipients().size === 0) {
+        throw httpError("Add at least one staging email recipient before sending.", 503);
+    }
+    if (!getApplicationBaseUrl(config.mode)) {
+        throw httpError("APP_BASE_URL must be configured before sending email.", 503);
+    }
+    return config.mode;
+}
+
+async function getAnnouncementEmailRecipients(schoolId) {
+    const memberships = await getPagedRows(() => supabase.from("school_memberships")
+        .select("user_id")
+        .eq("school_id", schoolId)
+        .eq("status", "active")
+        .in("role", ["teacher", "school_admin", "administrator"]), ["user_id"]);
+    const userIds = [...new Set(memberships.map((membership) => String(membership.user_id)).filter(Boolean))];
+    const accounts = [];
+    for (let offset = 0; offset < userIds.length; offset += 100) {
+        const batch = userIds.slice(offset, offset + 100);
+        accounts.push(...await getPagedRows(() => supabase.from("users")
+            .select("id, email")
+            .in("id", batch), ["id"]));
+    }
+    const uniqueEmails = new Map();
+    for (const account of accounts) {
+        const email = String(account.email || "").trim().toLowerCase();
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) uniqueEmails.set(email, email);
+    }
+    return [...uniqueEmails.values()];
+}
+
+async function queueAnnouncementEmailDelivery(schoolId, announcement, emailMode) {
+    const recipients = await getAnnouncementEmailRecipients(schoolId);
+    if (!recipients.length) {
+        return { status: "no_recipients", total: 0, queued: 0, suppressed: 0 };
+    }
+    const { data: school, error } = await supabase.from("schools")
+        .select("name")
+        .eq("id", schoolId)
+        .maybeSingle();
+    if (error) throw error;
+    const deliveryBatchId = crypto.randomUUID();
+    const jobs = recipients.map((email) => ({
+        school_id: schoolId,
+        announcement_id: announcement.id,
+        email_type: "announcement",
+        recipient_email: email,
+        payload: {
+            schoolName: school?.name || "Your school",
+            title: announcement.title,
+            category: announcement.category,
+            content: announcement.content
+        },
+        dedupe_key: `announcement:${announcement.id}:${deliveryBatchId}:${crypto.createHash("sha256").update(email).digest("hex").slice(0, 16)}`
+    }));
+    const queuedCounts = await queueEmailOutboxJobs(jobs, emailMode);
+    return {
+        status: queuedCounts.queued ? "queued" : "suppressed",
+        total: jobs.length,
+        queued: queuedCounts.queued,
+        suppressed: queuedCounts.suppressed
+    };
+}
+
+async function safelyQueueAnnouncementEmailDelivery(schoolId, announcement, emailMode) {
+    try {
+        return await queueAnnouncementEmailDelivery(schoolId, announcement, emailMode);
+    } catch (error) {
+        console.error("Could not queue school announcement emails:", error.message);
+        return {
+            status: "queue_failed",
+            total: 0,
+            queued: 0,
+            suppressed: 0,
+            message: "The update was saved, but its email notifications could not be queued."
+        };
+    }
 }
 
 function getSessionSecret() {
@@ -1936,7 +2088,7 @@ function handleRequest(req, res) {
                             .select("id")
                             .single();
                         if (insertError) throw insertError;
-                        const baseUrl = getPasswordResetBaseUrl(EmailService.getEmailMode());
+                        const baseUrl = getApplicationBaseUrl(EmailService.getEmailMode());
                         const resetUrl = `${baseUrl}/reset-password.html#token=${encodeURIComponent(token)}`;
                         try {
                             await EmailService.sendPasswordResetEmail(user.email, resetUrl);
@@ -3752,6 +3904,12 @@ function handleRequest(req, res) {
                 || Number(importRecord.total_count) !== sourceRows.length) {
                 throw httpError("The roster import is unavailable or its row count changed. Start the import again.", 409);
             }
+            const { data: schoolRecord, error: schoolRecordError } = await supabase
+                .from("schools")
+                .select("name")
+                .eq("id", schoolId)
+                .maybeSingle();
+            if (schoolRecordError) throw schoolRecordError;
             const rowNumbers = sourceRows.map((source, index) => Number(source.rowNumber || index + 2));
             if (rowNumbers.some((rowNumber) => !Number.isInteger(rowNumber) || rowNumber < 2)
                 || new Set(rowNumbers).size !== rowNumbers.length) {
@@ -3809,6 +3967,7 @@ function handleRequest(req, res) {
             }
             const validClassIds = new Set(assignedClasses.map((classRow) => String(classRow.id)));
             const claims = [];
+            const invitationQueueItems = [];
             const failures = [];
             const seenEmails = new Set();
             let acceptedCount = 0;
@@ -3927,14 +4086,26 @@ function handleRequest(req, res) {
                 }));
                 let claimInsertError = null;
                 if (claimPayload.length) {
-                    const { error } = await supabase.from("roster_claim_codes").insert(claimPayload);
+                    const { data: insertedClaims, error } = await supabase.from("roster_claim_codes")
+                        .insert(claimPayload)
+                        .select("id, import_row_id");
                     claimInsertError = error;
+                    if (!claimInsertError) {
+                        const claimIdByRowId = new Map((insertedClaims || [])
+                            .map((claim) => [String(claim.import_row_id), claim.id]));
+                        for (const item of claimItems) {
+                            item.claimId = claimIdByRowId.get(String(item.storedRow.id)) || null;
+                        }
+                    }
                 }
                 if (!claimPayload.length || claimInsertError) {
                     for (let index = 0; index < claimItems.length; index += 1) {
                         const item = claimItems[index];
                         if (!claimInsertError) break;
-                        const { error } = await supabase.from("roster_claim_codes").insert(claimPayload[index]);
+                        const { data: insertedClaim, error } = await supabase.from("roster_claim_codes")
+                            .insert(claimPayload[index])
+                            .select("id")
+                            .single();
                         if (error) {
                             item.errors.push(`Could not create claim code: ${error.message}`);
                             const { error: rowUpdateError } = await supabase.from("roster_import_rows")
@@ -3944,10 +4115,14 @@ function handleRequest(req, res) {
                             failures.push({ rowNumber: item.rowNumber, email: item.email, errors: item.errors });
                             continue;
                         }
+                        item.claimId = insertedClaim.id;
                         item.imported = true;
                     }
                 } else {
-                    claimItems.forEach((item) => { item.imported = true; });
+                    claimItems.forEach((item) => {
+                        item.imported = Boolean(item.claimId);
+                        if (!item.imported) item.errors.push("Claim code record could not be confirmed.");
+                    });
                 }
                 for (const item of batch) {
                     if (item.imported) {
@@ -3959,6 +4134,10 @@ function handleRequest(req, res) {
                             accountRole: importType,
                             code: item.code,
                             expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+                        });
+                        invitationQueueItems.push({
+                            claimId: item.claimId,
+                            email: item.email
                         });
                     } else {
                         rejectedCount += 1;
@@ -3985,6 +4164,56 @@ function handleRequest(req, res) {
                 if (progressError) throw progressError;
             }
 
+            let emailDelivery = {
+                status: "no_invitations",
+                total: invitationQueueItems.length,
+                queued: 0,
+                suppressed: 0,
+                failed: 0
+            };
+            if (invitationQueueItems.length) {
+                try {
+                    const emailConfig = EmailService.getEmailConfig();
+                    if (emailConfig.mode !== "disabled" && !EmailService.isConfigured(emailConfig)) {
+                        emailDelivery = {
+                            status: "not_configured",
+                            total: invitationQueueItems.length,
+                            queued: 0,
+                            suppressed: 0,
+                            failed: invitationQueueItems.length
+                        };
+                    } else {
+                        const emailJobs = invitationQueueItems.map((item) => ({
+                            school_id: schoolId,
+                            import_id: importId,
+                            claim_id: item.claimId,
+                            email_type: "roster_invitation",
+                            recipient_email: item.email,
+                            payload: { schoolName: schoolRecord?.name || "your school" },
+                            dedupe_key: `roster:${item.claimId}`
+                        }));
+                        const queuedCounts = await queueEmailOutboxJobs(emailJobs, emailConfig.mode);
+                        emailDelivery = {
+                            status: queuedCounts.queued ? "queued" : "suppressed",
+                            total: emailJobs.length,
+                            queued: queuedCounts.queued,
+                            suppressed: queuedCounts.suppressed,
+                            failed: 0
+                        };
+                    }
+                } catch (error) {
+                    console.error("Could not queue roster invitation emails:", error.message);
+                    emailDelivery = {
+                        status: "queue_failed",
+                        total: invitationQueueItems.length,
+                        queued: 0,
+                        suppressed: 0,
+                        failed: invitationQueueItems.length,
+                        message: "Invitation emails could not be queued. Claim codes remain available for administrator download."
+                    };
+                }
+            }
+
             const { error: completionError } = await supabase
                 .from("roster_imports")
                 .update({
@@ -4007,6 +4236,7 @@ function handleRequest(req, res) {
                     claimsCreated: claimCount,
                     processed: processedCount
                 },
+                emailDelivery,
                 claims,
                 failures
             });
@@ -7150,6 +7380,12 @@ function handleRequest(req, res) {
             const imagePath = hasImagePath
                 ? validateSchoolUpdateImagePath(payload.imagePath, schoolId)
                 : null;
+            if (Object.prototype.hasOwnProperty.call(payload, "sendEmail")
+                && typeof payload.sendEmail !== "boolean") {
+                throw httpError("The email notification option must be true or false.", 400);
+            }
+            const shouldSendEmail = payload.sendEmail === true;
+            const emailMode = shouldSendEmail ? requireEmailDeliveryMode() : null;
 
             const values = {
                 title,
@@ -7169,7 +7405,14 @@ function handleRequest(req, res) {
                     .maybeSingle();
                 if (error) throw error;
                 if (!data) throw httpError("School update not found.", 404);
-                sendJson(res, 200, { success: true, announcement: data });
+                const emailDelivery = shouldSendEmail
+                    ? await safelyQueueAnnouncementEmailDelivery(schoolId, data, emailMode)
+                    : null;
+                sendJson(res, 200, {
+                    success: true,
+                    announcement: data,
+                    ...(emailDelivery ? { emailDelivery } : {})
+                });
                 return;
             }
             if (action !== "create") throw httpError("Choose create, update, or delete.", 400);
@@ -7180,7 +7423,56 @@ function handleRequest(req, res) {
                 .select("id, school_id, title, category, content, image_path, created_by, created_at, updated_at")
                 .single();
             if (error) throw error;
-            sendJson(res, 201, { success: true, announcement: data });
+            const emailDelivery = shouldSendEmail
+                ? await safelyQueueAnnouncementEmailDelivery(schoolId, data, emailMode)
+                : null;
+            sendJson(res, 201, {
+                success: true,
+                announcement: data,
+                ...(emailDelivery ? { emailDelivery } : {})
+            });
+        })().catch((error) => {
+            sendJson(res, error.statusCode || 500, { success: false, error: error.message });
+        });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/email-deliveries") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "GET") {
+            sendJson(res, 405, { success: false, error: "Method not allowed." });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const user = await getAuthenticatedUser(req);
+            const schoolId = await getAuthorizedSchoolId(req, user, url.searchParams.get("schoolId"));
+            await requireSchoolAdministratorMembership(user, schoolId);
+            const importId = String(url.searchParams.get("importId") || "").trim();
+            const announcementId = String(url.searchParams.get("announcementId") || "").trim();
+            if (importId && !isUuid(importId)) throw httpError("A valid roster import is required.", 400);
+            if (announcementId && !isUuid(announcementId)) throw httpError("A valid announcement is required.", 400);
+            if (importId && announcementId) throw httpError("Choose one email delivery filter.", 400);
+            let query = supabase.from("email_outbox")
+                .select("id, email_type, recipient_email, status, attempt_count, last_error, created_at, sent_at")
+                .eq("school_id", schoolId)
+                .order("created_at", { ascending: false })
+                .limit(200);
+            if (importId) query = query.eq("import_id", importId);
+            if (announcementId) query = query.eq("announcement_id", announcementId);
+            const { data, error } = await query;
+            if (error) throw error;
+            const deliveries = data || [];
+            const summary = deliveries.reduce((counts, delivery) => {
+                counts[delivery.status] = (counts[delivery.status] || 0) + 1;
+                return counts;
+            }, {});
+            sendJson(res, 200, { success: true, summary, deliveries });
         })().catch((error) => {
             sendJson(res, error.statusCode || 500, { success: false, error: error.message });
         });
@@ -7747,6 +8039,7 @@ function handleRequest(req, res) {
         server.listen(PORT, "0.0.0.0", () => {
             console.log(`LMS ${getVersion().version} running at http://localhost:${PORT}`);
             console.log(`Use Ctrl+C to stop.`);
+            startEmailOutboxWorker();
         });
     } catch (error) {
         console.error("Failed to initialize LMS server:", error);

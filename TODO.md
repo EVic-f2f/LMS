@@ -117,7 +117,10 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [x] Save claimed student form, stream, subject-code, and student-ID assignments.
 - [x] Add a school-admin-only Student Settings directory with account, placement, class, last-seen, latest saved report, and 30-day attendance summaries.
 - [x] Keep passwords and password hashes out of the student directory; defer reset actions until email delivery is configured.
-- [ ] Configure secure email delivery and implement one-time password reset links.
+- [x] Configure secure email delivery and implement one-time password reset links.
+- [x] Add durable queued delivery with retries for roster invitations and explicitly opted-in school announcement emails.
+- [ ] Apply `Code/Database/email_outbox.sql` after `roster_imports.sql` and `school_announcements.sql` before deploying roster and announcement email delivery.
+- [ ] Verify roster invitation delivery and per-save announcement email opt-in in staging.
 - [x] Process roster rows and claim codes in batches with progress and per-row failure reports.
 - [x] Apply `roster_batch_assignments.sql` after `roster_imports.sql` and `teacher_claim_import.sql`.
 - [x] Apply `teacher_claim_import.sql` in Supabase.

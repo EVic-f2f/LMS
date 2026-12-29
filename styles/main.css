@@ -8192,8 +8192,35 @@ body.lms-app .school-update-form textarea {
 }
 
 body.lms-app .school-update-form label:nth-child(3),
+body.lms-app .school-update-email-option,
 body.lms-app .school-update-form-actions {
   grid-column: 1 / -1;
+}
+
+body.lms-app .school-update-form .school-update-email-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+body.lms-app .school-update-email-option input {
+  width: auto;
+  margin: 3px 0 0;
+  accent-color: var(--app-accent);
+}
+
+body.lms-app .school-update-email-option span {
+  display: grid;
+  gap: 3px;
+}
+
+body.lms-app .school-update-email-option strong {
+  color: var(--app-ink);
+}
+
+body.lms-app .school-update-email-option small {
+  color: var(--app-muted);
+  font-weight: 500;
 }
 
 body.lms-app .school-update-form textarea {
