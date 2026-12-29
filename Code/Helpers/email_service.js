@@ -2,6 +2,7 @@ const nodemailer = require("nodemailer");
 
 let cachedTransport = null;
 let cachedTransportKey = "";
+let cachedZohoToken = null;
 
 function getEmailMode() {
     const mode = String(process.env.EMAIL_MODE || "disabled").trim().toLowerCase();
@@ -13,18 +14,57 @@ function getEmailMode() {
 
 function getEmailConfig() {
     const mode = getEmailMode();
-    const port = Number(process.env.SMTP_PORT || 587);
-    const host = String(process.env.SMTP_HOST || "").trim().toLowerCase();
-    const user = String(process.env.SMTP_USER || "").trim();
-    const password = String(process.env.SMTP_PASS || "");
+    const transport = String(process.env.EMAIL_TRANSPORT || "smtp").trim().toLowerCase();
     const from = String(process.env.MAIL_FROM || "").trim();
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error("SMTP_PORT must be a valid TCP port.");
+    if (transport === "smtp") {
+        const port = Number(process.env.SMTP_PORT || 587);
+        const host = String(process.env.SMTP_HOST || "").trim().toLowerCase();
+        const user = String(process.env.SMTP_USER || "").trim();
+        const password = String(process.env.SMTP_PASS || "");
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            throw new Error("SMTP_PORT must be a valid TCP port.");
+        }
+        if (host && (/^[a-z][a-z0-9+.-]*:\/\//i.test(host) || /[/:]/.test(host))) {
+            throw new Error("SMTP_HOST must be a mail-server hostname, such as smtp.zoho.com, not a URL.");
+        }
+        return { mode, transport, port, host, user, password, from };
     }
-    if (host && (/^[a-z][a-z0-9+.-]*:\/\//i.test(host) || /[/:]/.test(host))) {
-        throw new Error("SMTP_HOST must be a mail-server hostname, such as smtp.zoho.com, not a URL.");
+    if (transport === "zoho-api") {
+        return {
+            mode,
+            transport,
+            from,
+            accountId: String(process.env.ZOHO_MAIL_ACCOUNT_ID || "").trim(),
+            clientId: String(process.env.ZOHO_OAUTH_CLIENT_ID || "").trim(),
+            clientSecret: String(process.env.ZOHO_OAUTH_CLIENT_SECRET || ""),
+            refreshToken: String(process.env.ZOHO_OAUTH_REFRESH_TOKEN || "").trim(),
+            accountsBaseUrl: getHttpsBaseUrl(
+                process.env.ZOHO_ACCOUNTS_BASE_URL,
+                "https://accounts.zoho.com",
+                "ZOHO_ACCOUNTS_BASE_URL"
+            ),
+            mailApiBaseUrl: getHttpsBaseUrl(
+                process.env.ZOHO_MAIL_API_BASE_URL,
+                "https://mail.zoho.com",
+                "ZOHO_MAIL_API_BASE_URL"
+            )
+        };
     }
-    return { mode, port, host, user, password, from };
+    throw new Error("EMAIL_TRANSPORT must be smtp or zoho-api.");
+}
+
+function getHttpsBaseUrl(value, defaultValue, variableName) {
+    let url;
+    try {
+        url = new URL(String(value || defaultValue).trim());
+    } catch (error) {
+        throw new Error(`${variableName} must be a valid HTTPS origin.`);
+    }
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash
+        || (url.pathname !== "/" && url.pathname !== "")) {
+        throw new Error(`${variableName} must be an HTTPS origin without a path.`);
+    }
+    return url.origin;
 }
 
 function getAllowedRecipients() {
@@ -63,6 +103,107 @@ function getTransport(config) {
     return cachedTransport;
 }
 
+function isConfigured(config) {
+    if (!config.from) return false;
+    if (config.transport === "smtp") {
+        return Boolean(config.host && config.user && config.password);
+    }
+    return config.transport === "zoho-api"
+        && Boolean(config.accountId && config.clientId && config.clientSecret && config.refreshToken);
+}
+
+function getZohoTokenCacheKey(config) {
+    return [
+        config.accountsBaseUrl,
+        config.clientId,
+        config.clientSecret,
+        config.refreshToken
+    ].join("\u0000");
+}
+
+async function getZohoAccessToken(config, forceRefresh = false) {
+    const key = getZohoTokenCacheKey(config);
+    if (!forceRefresh && cachedZohoToken && cachedZohoToken.key === key
+        && cachedZohoToken.expiresAt > Date.now() + 60_000) {
+        return cachedZohoToken.value;
+    }
+    const response = await fetch(`${config.accountsBaseUrl}/oauth/v2/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+            grant_type: "refresh_token",
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            refresh_token: config.refreshToken
+        }),
+        signal: AbortSignal.timeout(15_000)
+    });
+    let payload;
+    try {
+        payload = await response.json();
+    } catch (error) {
+        throw new Error(`Zoho OAuth token refresh returned invalid JSON (HTTP ${response.status}).`);
+    }
+    if (!response.ok || !payload.access_token) {
+        throw new Error(`Zoho OAuth token refresh failed (HTTP ${response.status}).`);
+    }
+    const expiresIn = Number(payload.expires_in) || 3600;
+    cachedZohoToken = {
+        key,
+        value: payload.access_token,
+        expiresAt: Date.now() + Math.max(0, expiresIn - 60) * 1000
+    };
+    return cachedZohoToken.value;
+}
+
+async function sendViaZohoApi(config, { to, subject, text, html }) {
+    const toAddress = Array.isArray(to) ? to.join(",") : String(to);
+    const mailFormat = html ? "html" : "plaintext";
+    const body = JSON.stringify({
+        fromAddress: config.from,
+        toAddress,
+        subject: String(subject),
+        content: String(html || text),
+        mailFormat
+    });
+    const url = `${config.mailApiBaseUrl}/api/accounts/${encodeURIComponent(config.accountId)}/messages`;
+    let token = await getZohoAccessToken(config);
+    let response = await fetch(url, {
+        method: "POST",
+        headers: {
+            Accept: "application/json",
+            Authorization: `Zoho-oauthtoken ${token}`,
+            "Content-Type": "application/json"
+        },
+        body,
+        signal: AbortSignal.timeout(15_000)
+    });
+    if (response.status === 401) {
+        token = await getZohoAccessToken(config, true);
+        response = await fetch(url, {
+            method: "POST",
+            headers: {
+                Accept: "application/json",
+                Authorization: `Zoho-oauthtoken ${token}`,
+                "Content-Type": "application/json"
+            },
+            body,
+            signal: AbortSignal.timeout(15_000)
+        });
+    }
+    let payload;
+    try {
+        payload = await response.json();
+    } catch (error) {
+        throw new Error(`Zoho Mail API returned invalid JSON (HTTP ${response.status}).`);
+    }
+    const statusCode = Number(payload?.status?.code);
+    if (!response.ok || ![200, 201].includes(statusCode)) {
+        throw new Error(`Zoho Mail API send failed (HTTP ${response.status}, status ${Number.isFinite(statusCode) ? statusCode : "unknown"}).`);
+    }
+    return payload;
+}
+
 async function sendEmail({ to, subject, text, html }) {
     const config = getEmailConfig();
     if (!isRecipientAllowed(to, config.mode)) {
@@ -71,6 +212,12 @@ async function sendEmail({ to, subject, text, html }) {
     }
     if (!String(subject || "").trim() || !String(text || "").trim()) {
         throw new Error("Email subject and plain-text content are required.");
+    }
+    if (!isConfigured(config)) {
+        throw new Error(`Email is enabled but required ${config.transport} settings or MAIL_FROM are missing.`);
+    }
+    if (config.transport === "zoho-api") {
+        return sendViaZohoApi(config, { to, subject, text, html });
     }
     return getTransport(config).sendMail({
         from: config.from,
@@ -107,6 +254,7 @@ module.exports = {
     getEmailMode,
     getAllowedRecipients,
     isRecipientAllowed,
+    isConfigured,
     sendEmail,
     sendPasswordResetEmail
 };

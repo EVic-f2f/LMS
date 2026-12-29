@@ -21,17 +21,91 @@ test("staging email is limited to exact allowlisted recipients", () => {
 test("SMTP host rejects URL configuration", () => {
     const previous = {
         EMAIL_MODE: process.env.EMAIL_MODE,
+        EMAIL_TRANSPORT: process.env.EMAIL_TRANSPORT,
         SMTP_HOST: process.env.SMTP_HOST
     };
     process.env.EMAIL_MODE = "staging";
+    process.env.EMAIL_TRANSPORT = "smtp";
     process.env.SMTP_HOST = "https://zoho.com";
     try {
         assert.throws(() => EmailService.getEmailConfig(), /mail-server hostname/);
     } finally {
         if (previous.EMAIL_MODE === undefined) delete process.env.EMAIL_MODE;
         else process.env.EMAIL_MODE = previous.EMAIL_MODE;
+        if (previous.EMAIL_TRANSPORT === undefined) delete process.env.EMAIL_TRANSPORT;
+        else process.env.EMAIL_TRANSPORT = previous.EMAIL_TRANSPORT;
         if (previous.SMTP_HOST === undefined) delete process.env.SMTP_HOST;
         else process.env.SMTP_HOST = previous.SMTP_HOST;
+    }
+});
+
+test("Zoho API transport sends over HTTPS using a refreshed OAuth token", async () => {
+    const envNames = [
+        "EMAIL_MODE",
+        "EMAIL_TRANSPORT",
+        "EMAIL_ALLOWED_RECIPIENTS",
+        "MAIL_FROM",
+        "ZOHO_MAIL_ACCOUNT_ID",
+        "ZOHO_OAUTH_CLIENT_ID",
+        "ZOHO_OAUTH_CLIENT_SECRET",
+        "ZOHO_OAUTH_REFRESH_TOKEN",
+        "ZOHO_ACCOUNTS_BASE_URL",
+        "ZOHO_MAIL_API_BASE_URL"
+    ];
+    const previousEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+    const previousFetch = global.fetch;
+    const calls = [];
+    Object.assign(process.env, {
+        EMAIL_MODE: "staging",
+        EMAIL_TRANSPORT: "zoho-api",
+        EMAIL_ALLOWED_RECIPIENTS: "test@example.com",
+        MAIL_FROM: "sender@example.com",
+        ZOHO_MAIL_ACCOUNT_ID: "123456789",
+        ZOHO_OAUTH_CLIENT_ID: "client-id",
+        ZOHO_OAUTH_CLIENT_SECRET: "client-secret",
+        ZOHO_OAUTH_REFRESH_TOKEN: "refresh-token",
+        ZOHO_ACCOUNTS_BASE_URL: "https://accounts.zoho.com",
+        ZOHO_MAIL_API_BASE_URL: "https://mail.zoho.com"
+    });
+    global.fetch = async (url, options) => {
+        calls.push({ url: String(url), options });
+        if (String(url).includes("/oauth/v2/token")) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ access_token: "access-token", expires_in: 3600 })
+            };
+        }
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({ status: { code: 200, description: "success" } })
+        };
+    };
+    try {
+        await EmailService.sendEmail({
+            to: "test@example.com",
+            subject: "Test",
+            text: "Plain text body",
+            html: "<p>HTML body</p>"
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(calls[0].url, "https://accounts.zoho.com/oauth/v2/token");
+        assert.equal(calls[1].url, "https://mail.zoho.com/api/accounts/123456789/messages");
+        assert.equal(calls[1].options.headers.Authorization, "Zoho-oauthtoken access-token");
+        assert.deepEqual(JSON.parse(calls[1].options.body), {
+            fromAddress: "sender@example.com",
+            toAddress: "test@example.com",
+            subject: "Test",
+            content: "<p>HTML body</p>",
+            mailFormat: "html"
+        });
+    } finally {
+        global.fetch = previousFetch;
+        for (const name of envNames) {
+            if (previousEnv[name] === undefined) delete process.env[name];
+            else process.env[name] = previousEnv[name];
+        }
     }
 });
 

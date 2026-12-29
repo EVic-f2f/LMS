@@ -1456,7 +1456,7 @@ function isPasswordResetEmailReady() {
         if (mode === "disabled") return false;
         const config = EmailService.getEmailConfig();
         return process.env.ENABLE_PASSWORD_RESET_MAIL === "true"
-            && Boolean(config.host && config.user && config.password && config.from)
+            && EmailService.isConfigured(config)
             && (config.mode !== "staging" || EmailService.getAllowedRecipients().size > 0)
             && Boolean(getPasswordResetBaseUrl(config.mode));
     } catch (error) {

@@ -250,6 +250,7 @@ Deliver a stable January 2027 pilot for Belmont Academy by completing the academ
 - [ ] Configure Cloudflare WAF and DDoS protection.
 - [ ] Move the app to always-on Render hosting.
 - [ ] Configure the managed production database.
+- [ ] Before production email, revoke and replace the Zoho OAuth refresh token exposed in the staging screenshot; update the Render secret and verify the replacement.
 - [ ] Configure verified transactional email.
 - [ ] Add account verification.
 - [ ] Add password reset.
