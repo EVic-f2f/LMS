@@ -6,6 +6,7 @@
   <title>Join School | VIC systems</title>
   <meta name="description" content="Find your school and request to join its VIC community.">
   <link rel="stylesheet" href="/styles/main.css">
+  <link rel="stylesheet" href="/styles/vicAuth.css">
   <script src="/Code/Modules/colorUtils.js"></script>
   <script src="/Code/Modules/vicThemeModule.js"></script>
   <script src="/Code/Modules/introVideoModule.js"></script>
@@ -13,12 +14,18 @@
 <body class="auth-page public-vic school-join-page">
   <header class="auth-topbar">
     <a class="auth-brand" href="vic-home.html" aria-label="VIC systems home">
-      <span>VIC</span><sub>systems</sub>
+      <img src="/Storage/Image_assets/VIC-logo.svg" alt="" />
     </a>
     <nav class="auth-header-actions" aria-label="Account navigation">
-      <a class="auth-home-link" href="vic-home.html">VIC Home</a>
-      <a class="auth-home-link" id="join-sign-in-link" href="sign-in.html">Sign In</a>
-      <a class="auth-home-link" id="join-account-link" href="account.html" hidden>Account</a>
+      <a class="auth-home-link auth-icon-link" href="vic-home.html" aria-label="VIC Home" title="VIC Home">
+        <img src="/Storage/Image_assets/home-smile-angle-svgrepo-com.svg" alt="" />
+      </a>
+      <a class="auth-home-link auth-icon-link" id="join-sign-in-link" href="sign-in.html" aria-label="Sign in" title="Sign in">
+        <img src="/Storage/Image_assets/user-svgrepo-com.svg" alt="" />
+      </a>
+      <a class="auth-home-link auth-icon-link" id="join-account-link" href="account.html" aria-label="Account" title="Account" hidden>
+        <img src="/Storage/Image_assets/account-settings-svgrepo-com.svg" alt="" />
+      </a>
     </nav>
   </header>
 

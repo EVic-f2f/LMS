@@ -75,7 +75,7 @@ body.vic-home-page {
   left: 50%;
   display: flex;
   align-items: center;
-  gap: clamp(18px, 3vw, 42px);
+  gap: clamp(14px, 2vw, 24px);
   transform: translateX(-50%);
 }
 
@@ -160,7 +160,7 @@ body.vic-home-page {
   border-color: var(--vic-primary, #000);
 }
 
-.vic-header-utility strong {
+.vic-header-icon {
   display: grid;
   width: 22px;
   height: 22px;
@@ -172,9 +172,10 @@ body.vic-home-page {
   font-size: .56rem;
 }
 
-.vic-header-utility .vic-hd-label {
-  max-width: none;
-  opacity: 1;
+.vic-header-icon img {
+  display: block;
+  width: 15px;
+  height: 15px;
 }
 
 .vic-home-main {
@@ -238,8 +239,10 @@ body.vic-home-page {
 }
 
 .vic-hero-stage .vic-eyebrow {
+  display: block;
   color: #c1d0f2;
   letter-spacing: .2em;
+  text-align: center;
 }
 
 .vic-hero-copy h1 {
@@ -527,6 +530,18 @@ body.vic-home-page {
 @media (max-width: 1050px) {
   .vic-site-nav {
     display: none;
+  }
+}
+
+@media (max-width: 1600px) {
+  .vic-site-header .vic-talk-link {
+    display: none;
+  }
+
+  .vic-header-utility {
+    gap: 0;
+    padding-right: 7px;
+    padding-left: 7px;
   }
 }
 

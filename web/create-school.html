@@ -6,14 +6,17 @@
   <title>Create School | VIC systems</title>
   <meta name="description" content="Create a VIC school space shaped around your organization." />
   <link rel="stylesheet" href="/styles/main.css" />
+  <link rel="stylesheet" href="/styles/vicAuth.css" />
   <script src="/Code/Modules/introVideoModule.js"></script>
 </head>
 <body class="auth-page public-vic school-create-page">
   <header class="auth-topbar">
     <a class="auth-brand" href="vic-home.html" aria-label="VIC systems home">
-      <span>VIC</span><sub>systems</sub>
+      <img src="/Storage/Image_assets/VIC-logo.svg" alt="" />
     </a>
-    <a class="auth-home-link" href="vic-home.html">VIC Home <span aria-hidden="true">↗</span></a>
+    <a class="auth-home-link auth-icon-link" href="vic-home.html" aria-label="VIC Home" title="VIC Home">
+      <img src="/Storage/Image_assets/home-smile-angle-svgrepo-com.svg" alt="" />
+    </a>
   </header>
 
   <main class="auth-layout school-action-layout">
@@ -83,6 +86,7 @@
       function setMessage(text, isError) {
         if (!message) return;
         message.textContent = text || '';
+        message.dataset.state = text ? (isError ? 'error' : 'success') : '';
         message.style.color = isError ? '#c0392b' : '#27ae60';
       }
 
