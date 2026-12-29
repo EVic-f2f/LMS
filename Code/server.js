@@ -4,12 +4,15 @@ const path = require("path");
 const crypto = require("crypto");
 const { isDeepStrictEqual } = require("util");
 const { legacyIdToUuid } = require("./Helpers/normalized_data_utils");
+const EmailService = require("./Helpers/email_service");
+const PasswordHash = require("./Helpers/password_hash");
 
 
 const { createClient } = require("@supabase/supabase-js");
 
 
 const PORT = process.env.PORT || 3000;
+const passwordResetRequestBuckets = new Map();
 
 const rootDir = path.join(__dirname, "..", "");
 
@@ -365,14 +368,17 @@ function getAcademicEnrollmentError(error) {
 }
 
 async function getAuthenticatedUser(req) {
-    const email = getSessionEmail(req);
+    const claims = getSessionClaims(req);
     const { data: user, error } = await requireSupabase()
         .from("users")
-        .select("id, email, name, status, school_id, preferences, createdAt, lastSignedIn")
-        .ilike("email", email)
+        .select("id, email, name, status, school_id, preferences, createdAt, lastSignedIn, auth_version")
+        .ilike("email", claims.email)
         .maybeSingle();
     if (error) throw error;
     if (!user) throw httpError("User account not found.", 401);
+    if (claims.authVersion !== Number(user.auth_version || 0)) {
+        throw httpError("Your password changed. Sign in again.", 401);
+    }
     user.status = normalizeUserStatus(user.status);
     return user;
 }
@@ -1444,8 +1450,50 @@ function sendJson(res, statusCode, data) {
     res.end(body);
 }
 
-function hashPassword(password) {
-    return crypto.createHash("sha256").update(String(password)).digest("hex");
+function isPasswordResetEmailReady() {
+    try {
+        const mode = EmailService.getEmailMode();
+        if (mode === "disabled") return false;
+        const config = EmailService.getEmailConfig();
+        return process.env.ENABLE_PASSWORD_RESET_MAIL === "true"
+            && Boolean(config.host && config.user && config.password && config.from)
+            && (config.mode !== "staging" || EmailService.getAllowedRecipients().size > 0)
+            && Boolean(getPasswordResetBaseUrl(config.mode));
+    } catch (error) {
+        console.error("Email configuration is invalid:", error.message);
+        return false;
+    }
+}
+
+function getPasswordResetBaseUrl(mode) {
+    try {
+        const url = new URL(String(process.env.APP_BASE_URL || "").trim());
+        if (url.username || url.password || url.search || url.hash) return "";
+        const localHttp = mode === "staging"
+            && url.protocol === "http:"
+            && ["localhost", "127.0.0.1"].includes(url.hostname);
+        if (url.protocol !== "https:" && !localHttp) return "";
+        return url.toString().replace(/\/+$/, "");
+    } catch {
+        return "";
+    }
+}
+
+function isPasswordResetRequestAllowed(key, now = Date.now()) {
+    const windowMs = 15 * 60 * 1000;
+    const limit = 3;
+    const previous = passwordResetRequestBuckets.get(key);
+    const bucket = !previous || previous.resetAt <= now
+        ? { count: 0, resetAt: now + windowMs }
+        : previous;
+    bucket.count += 1;
+    passwordResetRequestBuckets.set(key, bucket);
+    if (passwordResetRequestBuckets.size > 20000) {
+        for (const [bucketKey, stored] of passwordResetRequestBuckets) {
+            if (stored.resetAt <= now) passwordResetRequestBuckets.delete(bucketKey);
+        }
+    }
+    return bucket.count <= limit;
 }
 
 function getSessionSecret() {
@@ -1454,16 +1502,17 @@ function getSessionSecret() {
     return secret;
 }
 
-function createSessionToken(email) {
+function createSessionToken(email, authVersion = 0) {
     const encodedClaims = Buffer.from(JSON.stringify({
         email: String(email).toLowerCase(),
+        authVersion: Number(authVersion) || 0,
         expiresAt: Date.now() + (7 * 24 * 60 * 60 * 1000)
     })).toString("base64url");
     const signature = crypto.createHmac("sha256", getSessionSecret()).update(encodedClaims).digest("base64url");
     return `${encodedClaims}.${signature}`;
 }
 
-function getSessionEmail(req) {
+function getSessionClaims(req) {
     const authorization = String(req.headers.authorization || "");
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
     const [encodedClaims, signature, extra] = token.split(".");
@@ -1489,7 +1538,10 @@ function getSessionEmail(req) {
     try {
         const claims = JSON.parse(Buffer.from(encodedClaims, "base64url").toString("utf8"));
         if (!claims.email || claims.expiresAt < Date.now()) throw new Error("Expired session");
-        return String(claims.email).toLowerCase();
+        return {
+            email: String(claims.email).toLowerCase(),
+            authVersion: Number(claims.authVersion || 0)
+        };
     } catch {
         const error = new Error("Sign in again to access this resource.");
         error.statusCode = 401;
@@ -1798,6 +1850,143 @@ function handleRequest(req, res) {
 
 
 
+    if (url.pathname === "/api/auth/password-reset/status") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "GET") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        sendJson(res, 200, { success: true, enabled: isPasswordResetEmailReady() });
+        return;
+    }
+
+    if (url.pathname === "/api/auth/password-reset/request" || url.pathname === "/api/auth/password-reset/complete") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+
+        (async () => {
+            const body = await readJsonBody(req);
+            if (url.pathname.endsWith("/request")) {
+                if (!isPasswordResetEmailReady()) {
+                    throw httpError("Password reset email is not configured.", 503);
+                }
+                const email = String(body.email || "").trim().toLowerCase();
+                if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254) {
+                    sendJson(res, 202, {
+                        success: true,
+                        message: "If an account matches that email, a reset link will be sent."
+                    });
+                    return;
+                }
+                const address = String(req.socket?.remoteAddress || "unknown");
+                const allowed = isPasswordResetRequestAllowed(`ip:${address}`)
+                    && isPasswordResetRequestAllowed(`email:${email}`);
+                if (!allowed) {
+                    sendJson(res, 202, {
+                        success: true,
+                        message: "If an account matches that email, a reset link will be sent."
+                    });
+                    return;
+                }
+                const { data: user, error: userError } = await requireSupabase()
+                    .from("users")
+                    .select("id, email")
+                    .ilike("email", email)
+                    .maybeSingle();
+                if (userError) throw userError;
+                if (user) {
+                    const database = requireSupabase();
+                    const cooldownStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+                    const { data: recentTokens, error: recentError } = await database
+                        .from("password_reset_tokens")
+                        .select("id")
+                        .eq("user_id", user.id)
+                        .gte("created_at", cooldownStart)
+                        .limit(1);
+                    if (recentError) throw recentError;
+                    if (!(recentTokens || []).length) {
+                        const token = crypto.randomBytes(32).toString("base64url");
+                        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+                        const { error: invalidateError } = await database
+                            .from("password_reset_tokens")
+                            .update({ used_at: new Date().toISOString() })
+                            .eq("user_id", user.id)
+                            .is("used_at", null);
+                        if (invalidateError) throw invalidateError;
+                        const { data: resetToken, error: insertError } = await database
+                            .from("password_reset_tokens")
+                            .insert({
+                                user_id: user.id,
+                                token_hash: tokenHash,
+                                expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString()
+                            })
+                            .select("id")
+                            .single();
+                        if (insertError) throw insertError;
+                        const baseUrl = getPasswordResetBaseUrl(EmailService.getEmailMode());
+                        const resetUrl = `${baseUrl}/reset-password.html#token=${encodeURIComponent(token)}`;
+                        try {
+                            await EmailService.sendPasswordResetEmail(user.email, resetUrl);
+                        } catch (error) {
+                            const { error: cleanupError } = await database
+                                .from("password_reset_tokens")
+                                .delete()
+                                .eq("id", resetToken.id)
+                                .is("used_at", null);
+                            if (cleanupError) console.error("Could not remove an unsent password reset token:", cleanupError.message);
+                            console.error("Password reset delivery failed:", error.message);
+                        }
+                    }
+                }
+                sendJson(res, 202, {
+                    success: true,
+                    message: "If an account matches that email, a reset link will be sent."
+                });
+                return;
+            }
+
+            const token = String(body.token || "").trim();
+            const password = String(body.password || "");
+            if (token.length < 40 || token.length > 128) {
+                throw httpError("This reset link is invalid or expired. Request a new one.", 400);
+            }
+            if (password.length < 12 || password.length > 1024) {
+                throw httpError("Choose a password with at least 12 characters.", 400);
+            }
+            const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+            const passwordHash = await PasswordHash.hashPassword(password);
+            const { data: completed, error } = await requireSupabase().rpc("complete_password_reset", {
+                p_token_hash: tokenHash,
+                p_password_hash: passwordHash
+            });
+            if (error) throw error;
+            if (completed !== true) {
+                throw httpError("This reset link is invalid or expired. Request a new one.", 400);
+            }
+            sendJson(res, 200, { success: true, message: "Password updated. Sign in with your new password." });
+        })().catch((error) => {
+            console.error("Password reset request failed:", error.message);
+            sendJson(res, error.statusCode || 500, {
+                success: false,
+                error: error.statusCode ? error.message : "Password reset could not be completed."
+            });
+        });
+        return;
+    }
+
     if (url.pathname === "/api/auth/register") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -1842,7 +2031,7 @@ function handleRequest(req, res) {
                     name,
                     status,
                     preferences,
-                    passwordHash: hashPassword(password),
+                    passwordHash: await PasswordHash.hashPassword(password),
                     school_id: null,
                     createdAt: now,
                     lastSignedIn: now
@@ -1856,7 +2045,7 @@ function handleRequest(req, res) {
             sendJson(res, 201, {
                 success: true,
                 user: sanitizeUserForClient(user),
-                token: createSessionToken(user.email)
+                token: createSessionToken(user.email, user.auth_version)
             });
         })().catch((error) => {
             console.error("User registration failed:", error);
@@ -1886,18 +2075,23 @@ function handleRequest(req, res) {
 
             const { data: user, error } = await requireSupabase()
                 .from("users")
-                .select("id, email, name, status, preferences, passwordHash, school_id, createdAt, lastSignedIn")
+                .select("id, email, name, status, preferences, passwordHash, school_id, createdAt, lastSignedIn, auth_version")
                 .ilike("email", email)
                 .maybeSingle();
             if (error) throw error;
-            if (!user || hashPassword(password) !== user.passwordHash) {
+            const passwordVerification = await PasswordHash.verifyPassword(password, user?.passwordHash || PasswordHash.dummyPasswordHash);
+            if (!user || !passwordVerification.valid) {
                 throw httpError("Invalid email or password.", 401);
             }
 
             const lastSignedIn = new Date().toISOString();
+            const updates = { lastSignedIn };
+            if (passwordVerification.needsUpgrade) {
+                updates.passwordHash = await PasswordHash.hashPassword(password);
+            }
             const { error: updateError } = await requireSupabase()
                 .from("users")
-                .update({ lastSignedIn })
+                .update(updates)
                 .eq("id", user.id);
             if (updateError) throw updateError;
 
@@ -1905,7 +2099,7 @@ function handleRequest(req, res) {
             sendJson(res, 200, {
                 success: true,
                 user: sanitizeUserForClient(user),
-                token: createSessionToken(user.email)
+                token: createSessionToken(user.email, user.auth_version)
             });
         })().catch((error) => {
             console.error("User login failed:", error);
@@ -3482,6 +3676,7 @@ function handleRequest(req, res) {
                     const errors = [];
                     const warnings = [];
                     if (!normalized.full_name) errors.push("Full name is required.");
+                    if (!normalized.email) warnings.push("Email is missing; this row cannot receive an invitation.");
                     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized.email)) errors.push("A valid email is required.");
                     const duplicateInFile = normalized.email && seenEmails.has(normalized.email);
                     if (duplicateInFile) errors.push("This email appears more than once in the CSV.");

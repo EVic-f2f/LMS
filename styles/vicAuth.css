@@ -207,6 +207,10 @@ body.public-vic.auth-page {
   color: var(--vic-auth-text);
 }
 
+.public-vic.auth-page .auth-card form[hidden] {
+  display: none;
+}
+
 .public-vic.auth-page .auth-card input[type=email],
 .public-vic.auth-page .auth-card input[type=password],
 .public-vic.auth-page .auth-card input[type=text],

@@ -90,7 +90,7 @@
           <h3>Staff</h3>
           <p>School Administrators can select an active teacher, assign configured school subjects, manage the teacher's class memberships, and review their draft and published timetable. Class membership changes control teacher access to My Classes; changing staff assignments does not rewrite already published timetables.</p>
           <h3>Students</h3>
-          <p>School Administrators can review active student accounts, login email, student ID, imported level and stream, enrolled classes, last sign-in, the latest saved report summary, and attendance over the last 30 days. Passwords and password hashes are never displayed. Password reset emails remain unavailable until an email provider and secure reset-link flow are configured.</p>
+          <p>School Administrators can review active student accounts, login email, student ID, imported level and stream, enrolled classes, last sign-in, the latest saved report summary, and attendance over the last 30 days. Passwords and password hashes are never displayed. Password reset links are single-use, expire after 30 minutes, and require outbound email to be explicitly configured.</p>
           <h3>Levels and Streams</h3>
           <p>Levels and reusable school-wide streams are maintained independently. Link them in <strong>Level + Stream</strong> to define homerooms; existing student placement values use the level and stream names or codes.</p>
           <h3>API Connection</h3>
@@ -281,6 +281,8 @@
           <p>Accounts contain name, email, status, school association, preferences, creation time, and latest sign-in time.</p>
           <h3>Sessions</h3>
           <p>Sign-in creates a temporary signed session. Sign out removes the session and current account from the device.</p>
+          <h3>Password reset email</h3>
+          <p>Outbound email is disabled by default. Configure SMTP credentials only in server-side environment secrets. Use <code>EMAIL_MODE=staging</code> with an exact <code>EMAIL_ALLOWED_RECIPIENTS</code> allowlist for testing; use production sending only after sender-domain authentication and staging verification. Apply <code>Code/Database/password_reset_email.sql</code> before deploying password reset. Existing SHA-256 password hashes are upgraded to scrypt after a successful sign-in.</p>
           <p class="docs-keywords">Keywords: account, sign in, sign out, session, profile, preferences</p>
         </section>
 

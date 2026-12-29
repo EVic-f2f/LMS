@@ -1,11 +1,15 @@
 {
   "name": "lms",
-  "version": "1.1.13",
+  "version": "1.6.0",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "main": "Code/server.js",
   "scripts": {
     "start": "node -r dotenv/config Code/server.js",
     "poststart": "node Code/Helpers/open_local_browser.js",
+    "test": "node --test",
     "db:migrate-normalized": "node Code/Helpers/migrate_normalized_data.js",
     "db:migrate-normalized:check": "node Code/Helpers/migrate_normalized_data.js --dry-run"
   },
@@ -13,6 +17,7 @@
     "@supabase/supabase-js": "^2.49.1",
     "dotenv": "^16.6.1",
     "express": "^4.18.2",
+    "nodemailer": "^11.4.1",
     "sqlite3": "^5.1.6"
   }
 }

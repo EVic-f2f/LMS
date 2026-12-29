@@ -19,6 +19,14 @@ const RosterImport = {
     })[character]);
   },
 
+  renderRowStatus(row) {
+    const messages = [
+      ...(row.errors || []).map((message) => `<span class="roster-import-error">${this.escapeHtml(message)}</span>`),
+      ...(row.warnings || []).map((message) => `<span class="roster-import-warning">${this.escapeHtml(message)}</span>`)
+    ];
+    return messages.length ? messages.join(" ") : '<span class="roster-import-ready">Ready</span>';
+  },
+
   async request(action, payload = {}) {
     const token = localStorage.getItem(Auth.SESSION_KEY);
     const schoolId = App.currentSchoolId || Auth.getCurrentUser()?.school_id;
@@ -240,6 +248,9 @@ const RosterImport = {
         <div class="roster-import-heading">
           <div><div class="section-eyebrow">STEP 2</div><h3>Map CSV columns</h3></div>
         </div>
+        <p class="roster-import-warning" role="status" data-roster-email-map-warning ${this.columnMap.email ? "hidden" : ""}>
+          No Email column is mapped. You can continue to preview, but rows without a valid email address will be rejected and cannot receive invitations.
+        </p>
         <div class="roster-import-mapping">
           ${canonical.map(([key, label]) => `
             <label>
@@ -263,6 +274,10 @@ const RosterImport = {
       select.addEventListener("change", () => {
         if (select.value) this.columnMap[key] = this.normalizeHeader(select.value);
         else delete this.columnMap[key];
+        if (key === "email") {
+          const warning = body.querySelector("[data-roster-email-map-warning]");
+          if (warning) warning.hidden = Boolean(select.value);
+        }
       });
     });
   },
@@ -277,8 +292,8 @@ const RosterImport = {
       return;
     }
     if (this.step === 2) {
-      if (!this.columnMap.full_name || !this.columnMap.email) {
-        this.setStatus("Map both Full name and Email before continuing.", true);
+      if (!this.columnMap.full_name) {
+        this.setStatus("Map Full name before continuing.", true);
         return;
       }
       await this.loadPreview();
@@ -350,13 +365,7 @@ const RosterImport = {
                       `<option value="${this.escapeHtml(classOption.id)}" ${String(row.normalized.class_id || "") === String(classOption.id) ? "selected" : ""}>${this.escapeHtml(classOption.label)}</option>`
                     ).join("")}
                   </select></td>`}
-                  <td>
-                    ${row.errors.length
-                      ? `<span class="roster-import-error">${this.escapeHtml(row.errors.join(" "))}</span>`
-                      : row.warnings.length
-                        ? `<span class="roster-import-warning">${this.escapeHtml(row.warnings.join(" "))}</span>`
-                        : `<span class="roster-import-ready">Ready</span>`}
-                  </td>
+                  <td data-roster-status>${this.renderRowStatus(row)}</td>
                   <td>
                     ${row.alreadyActiveTeacher
                       ? '<span class="roster-import-ready">Already an active teacher</span>'
@@ -386,7 +395,12 @@ const RosterImport = {
           rows[index].errors = [];
           if (!rows[index].normalized.full_name) rows[index].errors.push("Full name is required.");
           if (!emailValid) rows[index].errors.push("A valid email is required.");
+          const missingEmailWarning = "Email is missing; this row cannot receive an invitation.";
+          rows[index].warnings = (rows[index].warnings || []).filter((warning) => warning !== missingEmailWarning);
+          if (!rows[index].normalized.email) rows[index].warnings.push(missingEmailWarning);
           rows[index].status = rows[index].errors.length ? "rejected" : rows[index].duplicate ? "duplicate" : "accepted";
+          const statusCell = tr.querySelector("[data-roster-status]");
+          if (statusCell) statusCell.innerHTML = this.renderRowStatus(rows[index]);
         });
       });
     });
