@@ -37,20 +37,8 @@
   </header>
 
   <main class="vic-home-main" id="main-content">
-    <section class="vic-orbit-stage" aria-labelledby="vic-hero-title">
-      <div class="vic-atmosphere" aria-hidden="true">
-        <div class="vic-glow"></div>
-        <div class="vic-orbit">
-          <div class="vic-orbit-track"><i class="vic-orbit-dot"></i></div>
-          <div class="vic-orbit-track"><i class="vic-orbit-dot"></i></div>
-          <div class="vic-orbit-track"><i class="vic-orbit-dot"></i></div>
-        </div>
-        <div class="vic-orbit vic-orbit-two">
-          <div class="vic-orbit-track"><i class="vic-orbit-dot"></i></div>
-          <div class="vic-orbit-track"><i class="vic-orbit-dot"></i></div>
-          <div class="vic-orbit-track"><i class="vic-orbit-dot"></i></div>
-        </div>
-      </div>
+    <section class="vic-hero-stage" aria-labelledby="vic-hero-title">
+      <canvas class="vic-wave-canvas" id="vic-particle-wave" aria-hidden="true"></canvas>
       <div class="vic-hero-copy" data-vic-reveal>
         <p class="vic-eyebrow">SOFTWARE, SHAPED AROUND YOU</p>
         <h1 id="vic-hero-title">Made for the way <span>you work.</span></h1>
@@ -161,6 +149,25 @@
       let openSchoolButton = null;
       let userSchools = [];
       let membershipsLoaded = false;
+      const appLaunch = new URLSearchParams(window.location.search).get('appLaunch') === '1';
+      if (appLaunch) {
+        if (!localStorage.getItem('lmsCurrentUser') || !localStorage.getItem('lmsSessionToken')) {
+          sessionStorage.setItem('lms-app-launch-pending', '1');
+        } else {
+          sessionStorage.removeItem('lms-app-launch-pending');
+          sessionStorage.removeItem('lms-resume-school-id');
+        }
+      }
+      const resumeAfterLaunch = sessionStorage.getItem('lms-app-launch-pending') === '1';
+      const requestedResumeSchoolId = sessionStorage.getItem('lms-resume-school-id');
+      const lastOpenSchool = (() => {
+        try {
+          return JSON.parse(localStorage.getItem('lms-last-open-school') || 'null');
+        } catch (error) {
+          console.warn('Could not read the last open school:', error);
+          return null;
+        }
+      })();
 
       function addAction(label, target) {
         const button = document.createElement('button');
@@ -217,9 +224,25 @@
               if (!response.ok || !data.success) throw new Error(data.error || 'Could not load schools');
               userSchools = data.schools || [];
               membershipsLoaded = true;
+              if (resumeAfterLaunch) {
+                sessionStorage.removeItem('lms-app-launch-pending');
+                sessionStorage.removeItem('lms-resume-school-id');
+                const resumeSchoolId = requestedResumeSchoolId
+                  || (lastOpenSchool?.email === currentUser.email ? lastOpenSchool.id : null);
+                const schoolToResume = userSchools.find(school => String(school.id) === String(resumeSchoolId));
+                if (schoolToResume) {
+                  const target = `main.html?schoolId=${encodeURIComponent(schoolToResume.id)}`;
+                  if (typeof IntroVideo !== 'undefined') IntroVideo.navigate(target);
+                  else window.location.href = target;
+                }
+              }
             })
             .catch(error => {
               membershipsLoaded = true;
+              if (resumeAfterLaunch) {
+                sessionStorage.removeItem('lms-app-launch-pending');
+                sessionStorage.removeItem('lms-resume-school-id');
+              }
               console.warn('Could not load school memberships:', error);
               msg.textContent = `Could not load your schools: ${error.message}`;
             });
@@ -302,6 +325,228 @@
         setTimeout(() => document.addEventListener('click', closeMenu), 0);
         document.addEventListener('keydown', closeOnEscape);
       }
+    })();
+
+    (() => {
+      const canvas = document.getElementById('vic-particle-wave');
+      const hero = canvas?.parentElement;
+      const context = canvas?.getContext('2d', { alpha: false });
+      if (!canvas || !hero || !context) return;
+
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const fov = 480;
+      const cameraZ = 1120;
+      const particleTiltX = 0.1;
+      const waterTiltX = -0.1;
+      const cosParticleTiltX = Math.cos(particleTiltX);
+      const sinParticleTiltX = Math.sin(particleTiltX);
+      let width = 0;
+      let height = 0;
+      let amountX = 0;
+      let amountY = 0;
+      let phase = 0;
+      let frame = 0;
+      let visible = true;
+      let waveCenterY = 0;
+      let mouseX = 0;
+      let mouseY = 0;
+      let targetMouseX = 0;
+      let targetMouseY = 0;
+      let particles = [];
+      let waterTilts = [];
+
+      function projectPoint(ix, iy, cosTiltX, sinTiltX) {
+        const particle = particles[ix * amountY + iy];
+        const wave = Math.sin((ix + phase * 20) * 0.3) * 25
+          + Math.sin((iy + phase * 20) * 0.5) * 23;
+        const rotatedY = wave * cosTiltX - particle.z * sinTiltX + mouseY * 0.08;
+        const z = particle.z * cosTiltX + wave * sinTiltX + cameraZ;
+        if (z <= 0) return null;
+
+        const scale = fov / z;
+        return {
+          x: width / 2 + (particle.x - mouseX * 0.08) * scale,
+          y: waveCenterY + rotatedY * scale,
+          scale
+        };
+      }
+
+      function drawUnderwater(waterRows, horizonRow) {
+        const waterPoints = waterRows[horizonRow];
+        if (!waterPoints.length) return;
+        context.save();
+        context.beginPath();
+        context.moveTo(waterPoints[0].x, waterPoints[0].y);
+        for (let i = 1; i < waterPoints.length; i += 1) {
+          context.lineTo(waterPoints[i].x, waterPoints[i].y);
+        }
+        context.lineTo(width, height);
+        context.lineTo(0, height);
+        context.closePath();
+        context.clip();
+
+        const depthGradient = context.createLinearGradient(0, waveCenterY - 30, 0, height);
+        depthGradient.addColorStop(0, 'rgba(25, 82, 138, 0)');
+        depthGradient.addColorStop(0.1, 'rgba(25, 82, 138, .02)');
+        depthGradient.addColorStop(0.4, 'rgba(14, 58, 110, .09)');
+        depthGradient.addColorStop(1, 'rgba(4, 20, 52, .32)');
+        context.fillStyle = depthGradient;
+        context.fillRect(0, 0, width, height);
+
+        const depthRange = Math.max(1, horizonRow);
+        for (let row = horizonRow; row > 0; row -= 1) {
+          const horizonBand = waterRows[row];
+          const foregroundBand = waterRows[row - 1];
+          if (!horizonBand.length || !foregroundBand.length) continue;
+
+          context.beginPath();
+          horizonBand.forEach((point, index) => {
+            if (index === 0) context.moveTo(point.x, point.y);
+            else context.lineTo(point.x, point.y);
+          });
+          for (let index = foregroundBand.length - 1; index >= 0; index -= 1) {
+            context.lineTo(foregroundBand[index].x, foregroundBand[index].y);
+          }
+          context.closePath();
+
+          const depth = (horizonRow - row + 0.5) / depthRange;
+          const red = Math.round(34 - depth * 20);
+          const green = Math.round(108 - depth * 56);
+          const blue = Math.round(172 - depth * 52);
+          context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${0.035 + depth * 0.065})`;
+          context.fill();
+        }
+
+        const glowRadius = Math.max(130, Math.min(205, width * 0.18));
+        for (let i = 0; i < 3; i += 1) {
+          const pointIndex = ((i * waterPoints.length / 3 - phase * 20) % waterPoints.length
+            + waterPoints.length) % waterPoints.length;
+          const left = waterPoints[Math.floor(pointIndex)];
+          const right = waterPoints[(Math.floor(pointIndex) + 1) % waterPoints.length];
+          const blend = pointIndex % 1;
+          const x = left.x + (right.x - left.x) * blend;
+          const y = left.y + (right.y - left.y) * blend + height * 0.14;
+          const glow = context.createRadialGradient(x, y, 0, x, y, glowRadius);
+          glow.addColorStop(0, 'rgba(74, 153, 214, .08)');
+          glow.addColorStop(1, 'rgba(22, 88, 151, 0)');
+          context.fillStyle = glow;
+          context.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
+        }
+        context.restore();
+      }
+
+      function render() {
+        context.fillStyle = '#080a0f';
+        context.fillRect(0, 0, width, height);
+        mouseX += (targetMouseX - mouseX) * 0.035;
+        mouseY += (targetMouseY - mouseY) * 0.035;
+        const depthGroups = [[], [], []];
+        const waterRows = Array.from({ length: amountY }, () => []);
+        const horizonRow = amountY - 1;
+
+        for (let ix = 0; ix < amountX; ix += 1) {
+          for (let iy = 0; iy < amountY; iy += 1) {
+            const point = projectPoint(ix, iy, cosParticleTiltX, sinParticleTiltX);
+            if (!point) continue;
+            const waterTilt = waterTilts[iy];
+            const waterPoint = projectPoint(ix, iy, waterTilt.cos, waterTilt.sin);
+            if (waterPoint) waterRows[iy].push(waterPoint);
+            if (point.x < -3 || point.x > width + 3 || point.y < -3 || point.y > height + 3) continue;
+
+            const group = point.scale < 0.38 ? 0 : point.scale < 0.62 ? 1 : 2;
+            depthGroups[group].push({
+              x: point.x,
+              y: point.y,
+              radius: Math.max(0.4, Math.min(1.35, 1.2 * point.scale))
+            });
+          }
+        }
+
+        drawUnderwater(waterRows, horizonRow);
+        const opacities = [0.2, 0.4, 0.66];
+        depthGroups.forEach((group, index) => {
+          context.beginPath();
+          group.forEach((point) => {
+            context.moveTo(point.x + point.radius, point.y);
+            context.arc(point.x, point.y, point.radius, 0, Math.PI * 2);
+          });
+          context.globalAlpha = opacities[index];
+          context.fillStyle = '#dce6fa';
+          context.fill();
+        });
+        context.globalAlpha = 1;
+      }
+
+      function animate() {
+        frame = 0;
+        if (reducedMotion || !visible || document.hidden) return;
+        phase += 0.001;
+        render();
+        frame = window.requestAnimationFrame(animate);
+      }
+
+      function syncAnimation() {
+        if (frame) window.cancelAnimationFrame(frame);
+        frame = 0;
+        render();
+        if (!reducedMotion && visible && !document.hidden) {
+          frame = window.requestAnimationFrame(animate);
+        }
+      }
+
+      function resize() {
+        const bounds = hero.getBoundingClientRect();
+        const contentBounds = hero.querySelector('.vic-hero-copy').getBoundingClientRect();
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+        width = bounds.width;
+        height = bounds.height;
+        const contentBottom = contentBounds.bottom - bounds.top;
+        waveCenterY = Math.min(height * 0.87, Math.max(height * 0.58, contentBottom + height * 0.04));
+        canvas.width = Math.round(width * pixelRatio);
+        canvas.height = Math.round(height * pixelRatio);
+        context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+        amountX = Math.max(32, Math.min(58, Math.ceil(width / 22)));
+        amountY = width < 600 ? 24 : 34;
+        waterTilts = Array.from({ length: amountY }, (_, iy) => {
+          const blend = (amountY - 1 - iy) / Math.max(1, amountY - 1);
+          const tilt = particleTiltX + (waterTiltX - particleTiltX) * blend;
+          return { cos: Math.cos(tilt), sin: Math.sin(tilt) };
+        });
+        particles = [];
+
+        for (let ix = 0; ix < amountX; ix += 1) {
+          for (let iy = 0; iy < amountY; iy += 1) {
+            const z = (iy - (amountY - 1) / 2) * 46;
+            const rowScale = fov / (cameraZ + z * cosParticleTiltX);
+            const horizontalExtent = width * 0.58 / rowScale;
+            particles.push({
+              x: (ix / (amountX - 1) * 2 - 1) * horizontalExtent,
+              z
+            });
+          }
+        }
+        syncAnimation();
+      }
+
+      hero.addEventListener('pointermove', (event) => {
+        if (event.pointerType !== 'mouse') return;
+        const bounds = hero.getBoundingClientRect();
+        targetMouseX = event.clientX - bounds.left - width / 2;
+        targetMouseY = event.clientY - bounds.top - height / 2;
+      }, { passive: true });
+      hero.addEventListener('pointerleave', () => {
+        targetMouseX = 0;
+        targetMouseY = 0;
+      });
+      document.addEventListener('visibilitychange', syncAnimation);
+
+      const visibilityObserver = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        syncAnimation();
+      });
+      visibilityObserver.observe(hero);
+      new ResizeObserver(resize).observe(hero);
+      resize();
     })();
   </script>
 </body>

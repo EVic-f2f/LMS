@@ -167,16 +167,15 @@ const Auth = {
   },
 
   signOut() {
-
     this.clearCurrentUser();
     localStorage.removeItem(this.SESSION_KEY);
+    sessionStorage.removeItem("lms-app-launch-pending");
+    sessionStorage.removeItem("lms-resume-school-id");
     if (typeof App !== "undefined") {
       App.stopRealtimeUpdates?.();
       App.currentAccount = null;
     }
-    if (window.location.pathname.endsWith("index.html") || window.location.pathname === "/") {
-      window.location.href = "sign-in.html";
-    }
+    window.location.replace("vic-home.html");
   },
   async createOrAssignSchoolForUser({ schoolName }) {
     // Creates a school + assigns it to the user's record.

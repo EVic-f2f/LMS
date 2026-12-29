@@ -15,8 +15,15 @@ const App = {
 
   async init() {
     this.loadAccount();
-    if (!this.currentAccount) {
-      window.location.href = "sign-in.html";
+    if (!this.currentAccount || !localStorage.getItem(Auth.SESSION_KEY)) {
+      sessionStorage.setItem("lms-app-launch-pending", "1");
+      const requestedSchoolId = new URLSearchParams(window.location.search).get("schoolId");
+      if (requestedSchoolId) {
+        sessionStorage.setItem("lms-resume-school-id", requestedSchoolId);
+      } else {
+        sessionStorage.removeItem("lms-resume-school-id");
+      }
+      window.location.replace("sign-in.html");
       return;
     }
 
@@ -52,6 +59,17 @@ const App = {
           gradeFields: ["Test", "Test1", "Test2", "Test3", "Exam"],
           defaultStudents: []
         };
+      }
+    }
+
+    if (this.currentSchoolId && this.currentAccount?.email) {
+      try {
+        localStorage.setItem("lms-last-open-school", JSON.stringify({
+          id: this.currentSchoolId,
+          email: this.currentAccount.email.toLowerCase()
+        }));
+      } catch (error) {
+        console.warn("Could not remember the last open school:", error);
       }
     }
 
