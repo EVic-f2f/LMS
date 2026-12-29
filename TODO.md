@@ -4,6 +4,44 @@
 
 Deliver a stable January 2027 pilot for Belmont Academy by completing the academic, onboarding, attendance, reporting, security, export, and production-email foundations. Work on the companion public school website remains deferred under item 8.
 
+## Version Update Rules
+
+Every push is a versioned update. Before pushing, bump `version.json`, `package.json`, and `package-lock.json` according to the highest change level in that push. Use the format `Vic_[major].[heavy].[patch]`: each number answers one question about what happens when it is deployed to VIC Systems—does it break existing workflows (`major`), add major new capability without breaking them (`heavy`), or fix/tune what is already there (`patch`)?
+
+| Level | Core test | Resets lower digits? | Safe to deploy mid-term? |
+|---|---|---|---|
+| **`major`** | Breaks an existing contract, format, or user flow | Yes (`heavy` and `patch` → `0`) | Needs migration plan and notice |
+| **`heavy`** | Adds a new subsystem or workflow while old ones keep working | Yes (`patch` → `0`) | Yes, usually behind a flag or staging check |
+| **`patch`** | Fixes a bug or tunes behavior without changing contracts | No | Yes, routine drop-in deploy |
+
+### `major` — Breaking changes
+
+Bump `major` when existing files, links, tokens, database shapes, or admin habits stop working unless something else changes with them. For example, moving from `Vic_0.5.3` to `Vic_1.0.0` (or `Vic_1.4.2` to `Vic_2.0.0`) resets both `heavy` and `patch` to `0`.
+
+- **What qualifies:** Renaming or removing required columns in the teacher/student CSV template, changing claim-code formats so previously emailed activation links stop validating, removing an API endpoint or environment variable the app still requires, or rolling out a password-hashing change that forces active sessions to re-authenticate.
+- **What does not qualify:** A feature that simply feels big or took weeks to write. If yesterday's CSV upload, claim links, and admin screens still work without edits, it is `heavy`, not `major`.
+- **Rollout rule:** Pair every `major` bump with a migration step (database script, updated CSV template, or session notice) and test it on staging first.
+
+### `heavy` — Backward-compatible subsystems and features
+
+Bump `heavy` when you add meaningful new capability or replace internal plumbing while keeping existing contracts intact. Moving from `Vic_0.5.3` to `Vic_0.6.0` resets `patch` to `0`.
+
+- **What qualifies:** Adding the HTTPS email outbox worker, introducing bulk teacher/student offboarding alongside onboarding, adding a new optional CSV column (with a sensible default when omitted), or adding password-reset email delivery behind `ENABLE_PASSWORD_RESET_MAIL`.
+- **Handling small non-breaking additions:** If it adds a new user-facing capability, database table, background worker, or optional input field, bump `heavy` even if the diff is small.
+- **Rollout rule:** Verify the new workflow on staging (such as running sink/plus-addressed bulk CSV batches) before flipping it on for live staff and students.
+
+### `patch` — Fixes, tuning, and safe internal cleanup
+
+Bump `patch` when the app does the same job with the same inputs and outputs, just more reliably or accurately. Moving from `Vic_0.6.0` to `Vic_0.6.1` leaves `major` and `heavy` alone.
+
+- **What qualifies:** Adjusting `429` retry backoff timing in the outbox worker, fixing case-insensitive email deduplication (`Jane.Doe` vs. `jane.doe`), fixing typos or layout issues in activation email HTML, tightening `EMAIL_ALLOWED_RECIPIENTS` normalization, or adding unit tests in `email_service.test.js` and `email_outbox_worker.test.js`.
+- **When a "fix" is actually higher:** If fixing a bug requires admins to re-export CSVs with new headers or invalidates already-sent claim codes, treat it as `major` despite being a bug fix.
+- **Rollout rule:** Safe to deploy right after tests pass, with no migration steps required.
+
+### Tie-breaker rule for mixed pushes
+
+When a single release mixes levels, always bump only the highest level present—for example, shipping the new outbox worker (`heavy`) plus three retry bug fixes (`patch`) in one deploy is `Vic_0.6.0`, not `Vic_0.6.3`. While the app stays on `0.x.y` before `1.0.0`, treat `heavy` as the normal feature milestone and save `1.0.0` for when CSV schemas, claim-code rules, and auth behavior are locked for live school use.
+
 ## 1. Academic School Structure
 
 - [x] Add an independent, reusable school-wide stream catalog and level/stream homeroom links while retaining legacy stream rows.
