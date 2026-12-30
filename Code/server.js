@@ -6789,26 +6789,21 @@ function handleRequest(req, res) {
                 if (table === "school_level_streams") {
                     const levelIds = [...new Set(rows.map((row) => row.level_id).filter(Boolean))];
                     const streamIds = [...new Set(rows.map((row) => row.stream_id).filter(Boolean))];
-                    const [{ data: levels, error: levelsError }, { data: streams, error: streamsError }, { data: homerooms, error: homeroomError }] = await Promise.all([
+                    const [{ data: levels, error: levelsError }, { data: streams, error: streamsError }] = await Promise.all([
                         levelIds.length
                             ? supabase.from("school_levels").select("id").eq("school_id", schoolId).in("id", levelIds)
                             : Promise.resolve({ data: [], error: null }),
                         streamIds.length
                             ? supabase.from("school_stream_definitions").select("id").eq("school_id", schoolId).in("id", streamIds)
                             : Promise.resolve({ data: [], error: null }),
-                        rows.length
-                            ? supabase.from("school_level_streams").select("level_id, stream_id").eq("school_id", schoolId)
-                                .in("level_id", levelIds).in("stream_id", streamIds)
-                            : Promise.resolve({ data: [], error: null })
                     ]);
                     if (levelsError) throw levelsError;
                     if (streamsError) throw streamsError;
-                    if (homeroomError) throw homeroomError;
+                    const submittedPairs = rows.map((row) => `${row.level_id || ""}:${row.stream_id || ""}`);
                     if ((levels || []).length !== levelIds.length || (streams || []).length !== streamIds.length
-                        || rows.some((row) => !row.level_id || !row.stream_id
-                            || !(homerooms || []).some((link) => String(link.level_id) === String(row.level_id)
-                                && String(link.stream_id) === String(row.stream_id)))) {
-                        throw httpError("Choose a level and stream that both belong to this school.", 400);
+                        || rows.some((row) => !row.level_id || !row.stream_id)
+                        || new Set(submittedPairs).size !== submittedPairs.length) {
+                        throw httpError("Choose levels and streams from this school, and link each pair only once.", 400);
                     }
                 }
                 if (table === "school_curricula") {

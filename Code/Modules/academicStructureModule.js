@@ -256,6 +256,28 @@ const AcademicStructure = {
     return result;
   },
 
+  curriculumFromRow(row) {
+    const choicesEnabled = row.querySelector("[data-curriculum-choice-mode]").value === "true";
+    const curriculum = {
+      academic_year_id: row.querySelector("[data-curriculum-year]").value,
+      level_id: row.querySelector("[data-curriculum-level]").value,
+      stream_id: row.querySelector("[data-curriculum-stream]").value,
+      student_choices_enabled: choicesEnabled,
+      required_subject_ids: [...row.querySelectorAll("[data-required-subject]:checked")].map((input) => input.dataset.requiredSubject),
+      choice_groups: choicesEnabled ? [...row.querySelectorAll("[data-choice-group]")].map((group) => ({
+        name: group.querySelector("[data-group-name]").value.trim(),
+        subject_ids: [...group.querySelectorAll("[data-group-subject]:checked")].map((input) => input.dataset.groupSubject),
+        minimum_selections: Number(group.querySelector("[data-group-min]").value || 0),
+        maximum_selections: Number(group.querySelector("[data-group-max]").value || 0)
+      })) : [],
+      minimum_total_subjects: choicesEnabled ? (row.querySelector("[data-curriculum-min]").value || null) : null,
+      maximum_total_subjects: choicesEnabled ? (row.querySelector("[data-curriculum-max]").value || null) : null,
+      active: row.querySelector("[data-curriculum-active]").value === "true"
+    };
+    if (row.dataset.curriculumId) curriculum.id = row.dataset.curriculumId;
+    return curriculum;
+  },
+
   renderCurricula(container) {
     const curricula = Array.isArray(this.data.curricula) ? this.data.curricula : [];
     const academicYears = Array.isArray(this.data.academicYears) ? this.data.academicYears : [];
@@ -269,6 +291,11 @@ const AcademicStructure = {
         .map((link) => String(link.stream_id)));
       return streams.filter((stream) => linkedIds.has(String(stream.id)));
     };
+    const homeroomTargets = levels.flatMap((level) => streamsForLevel(level.id).map((stream) => ({
+      level_id: String(level.id),
+      stream_id: String(stream.id),
+      label: `${level.name || level.code || level.id} - ${stream.name || stream.code || stream.id}`
+    })));
     const renderSubjectOptions = (attribute, selectedIds) => subjects.map((subject) => `
       <label class="academic-subject-option">
         <input type="checkbox" ${attribute}="${this.escapeHtml(subject.id)}" ${selectedIds.has(String(subject.id)) ? "checked" : ""}>
@@ -314,11 +341,22 @@ const AcademicStructure = {
           <label data-curriculum-choice-only${curriculum.student_choices_enabled === false ? " hidden" : ""}>Minimum total subjects<input type="number" min="0" data-curriculum-min value="${this.escapeHtml(curriculum.minimum_total_subjects ?? "")}"></label>
           <label data-curriculum-choice-only${curriculum.student_choices_enabled === false ? " hidden" : ""}>Maximum total subjects<input type="number" min="0" data-curriculum-max value="${this.escapeHtml(curriculum.maximum_total_subjects ?? "")}"></label>
           <label>Status<select data-curriculum-active aria-label="Curriculum active"><option value="true" ${curriculum.active !== false ? "selected" : ""}>Active</option><option value="false" ${curriculum.active === false ? "selected" : ""}>Inactive</option></select></label>
+          <button type="button" class="app-secondary-button" data-curriculum-copy-toggle>${UI.actionIcon("copy")}Copy setup</button>
           <button type="button" class="app-secondary-button app-icon-button" data-curriculum-remove aria-label="Remove curriculum">${UI.actionIcon("trash")}</button>
         </div>
         <section><h4>Required subjects</h4><div class="academic-subject-picker">${renderSubjectOptions("data-required-subject", new Set((curriculum.required_subject_ids || []).map(String))) || '<p>Add subjects to the catalog first.</p>'}</div></section>
         <section data-curriculum-choice-only${curriculum.student_choices_enabled === false ? " hidden" : ""}><div class="academic-choice-groups-heading"><h4>Student choice groups</h4><button type="button" class="app-secondary-button" data-choice-group-add>${UI.actionIcon("plus")}Add choice group</button></div><div data-choice-groups>${(curriculum.choice_groups || []).map(renderChoiceGroup).join("")}</div></section>
         <p data-fixed-subject-note${curriculum.student_choices_enabled === false ? "" : " hidden"}>Students will not be asked to choose. They are automatically enrolled in required subject classes when both their homeroom placement and matching classes are available.</p>
+        <section class="academic-curriculum-copy" data-curriculum-copy-panel hidden>
+          <div><h4>Copy setup to homerooms</h4><p>Choose the level and stream targets for this academic year. Existing target curricula will be replaced. Review the copied rows, then select Save curricula.</p></div>
+          <div class="academic-copy-target-list">${homeroomTargets
+            .filter((target) => String(target.level_id) !== String(curriculum.level_id || "")
+              || String(target.stream_id) !== String(curriculum.stream_id || ""))
+            .map((target) => `<label class="academic-copy-target"><input type="checkbox" data-curriculum-copy-target data-level-id="${this.escapeHtml(target.level_id)}" data-stream-id="${this.escapeHtml(target.stream_id)}"><span>${this.escapeHtml(target.label)}</span></label>`)
+            .join("") || "<p>No other linked homerooms are available.</p>"}</div>
+          <div class="academic-copy-actions"><button type="button" class="app-primary-button" data-curriculum-copy-apply>Apply setup</button><button type="button" class="app-secondary-button" data-curriculum-copy-cancel>Cancel</button></div>
+          <p data-curriculum-copy-status role="status"></p>
+        </section>
       </article>
     `;
     container.innerHTML = `
@@ -341,6 +379,53 @@ const AcademicStructure = {
     rows.addEventListener("click", (event) => {
       if (event.target.closest("[data-curriculum-remove]")) {
         event.target.closest("[data-curriculum-row]").remove();
+      }
+      if (event.target.closest("[data-curriculum-copy-toggle]")) {
+        const panel = event.target.closest("[data-curriculum-row]").querySelector("[data-curriculum-copy-panel]");
+        panel.hidden = !panel.hidden;
+      }
+      if (event.target.closest("[data-curriculum-copy-cancel]")) {
+        event.target.closest("[data-curriculum-copy-panel]").hidden = true;
+      }
+      if (event.target.closest("[data-curriculum-copy-apply]")) {
+        const sourceRow = event.target.closest("[data-curriculum-row]");
+        const panel = sourceRow.querySelector("[data-curriculum-copy-panel]");
+        const source = this.curriculumFromRow(sourceRow);
+        const selectedTargets = [...panel.querySelectorAll("[data-curriculum-copy-target]:checked")];
+        const status = panel.querySelector("[data-curriculum-copy-status]");
+        if (!source.academic_year_id || !source.level_id || !source.stream_id) {
+          status.textContent = "Choose the academic year, level, and stream for this source curriculum first.";
+          return;
+        }
+        if (!selectedTargets.length) {
+          status.textContent = "Select at least one target homeroom.";
+          return;
+        }
+        const assignments = selectedTargets.map((input) => {
+          const levelId = input.dataset.levelId;
+          const streamId = input.dataset.streamId;
+          const matches = [...rows.querySelectorAll("[data-curriculum-row]")].filter((row) => {
+            const current = this.curriculumFromRow(row);
+            return String(current.academic_year_id) === String(source.academic_year_id)
+              && String(current.level_id) === String(levelId)
+              && String(current.stream_id) === String(streamId);
+          });
+          return { levelId, streamId, matches };
+        });
+        if (assignments.some((assignment) => assignment.matches.length > 1)) {
+          status.textContent = "A target has duplicate curriculum rows. Remove the duplicate row before copying.";
+          return;
+        }
+        const settings = { ...source };
+        delete settings.id;
+        assignments.forEach(({ levelId, streamId, matches }) => {
+          const target = { ...settings, level_id: levelId, stream_id: streamId };
+          if (matches[0]?.dataset.curriculumId) target.id = matches[0].dataset.curriculumId;
+          const html = renderCurriculumRow(target);
+          if (matches[0]) matches[0].outerHTML = html;
+          else rows.insertAdjacentHTML("beforeend", html);
+        });
+        status.textContent = `Copied to ${assignments.length} homeroom${assignments.length === 1 ? "" : "s"}. Review the rows and select Save curricula to persist the changes.`;
       }
       if (event.target.closest("[data-choice-group-remove]")) {
         event.target.closest("[data-choice-group]").remove();
@@ -391,27 +476,7 @@ const AcademicStructure = {
   },
 
   async saveCurricula(container) {
-    const curricula = [...container.querySelectorAll("[data-curriculum-row]")].map((row) => {
-      const choiceGroups = [...row.querySelectorAll("[data-choice-group]")].map((group) => ({
-        name: group.querySelector("[data-group-name]").value.trim(),
-        subject_ids: [...group.querySelectorAll("[data-group-subject]:checked")].map((input) => input.dataset.groupSubject),
-        minimum_selections: Number(group.querySelector("[data-group-min]").value || 0),
-        maximum_selections: Number(group.querySelector("[data-group-max]").value || 0)
-      }));
-      const curriculum = {
-        academic_year_id: row.querySelector("[data-curriculum-year]").value,
-        level_id: row.querySelector("[data-curriculum-level]").value,
-        stream_id: row.querySelector("[data-curriculum-stream]").value,
-        student_choices_enabled: row.querySelector("[data-curriculum-choice-mode]").value === "true",
-        required_subject_ids: [...row.querySelectorAll("[data-required-subject]:checked")].map((input) => input.dataset.requiredSubject),
-        choice_groups: row.querySelector("[data-curriculum-choice-mode]").value === "true" ? choiceGroups : [],
-        minimum_total_subjects: row.querySelector("[data-curriculum-choice-mode]").value === "true" ? (row.querySelector("[data-curriculum-min]").value || null) : null,
-        maximum_total_subjects: row.querySelector("[data-curriculum-choice-mode]").value === "true" ? (row.querySelector("[data-curriculum-max]").value || null) : null,
-        active: row.querySelector("[data-curriculum-active]").value === "true"
-      };
-      if (row.dataset.curriculumId) curriculum.id = row.dataset.curriculumId;
-      return curriculum;
-    });
+    const curricula = [...container.querySelectorAll("[data-curriculum-row]")].map((row) => this.curriculumFromRow(row));
     try {
       const result = await this.apiRequest("/api/schools/academic/structure", {
         method: "POST",

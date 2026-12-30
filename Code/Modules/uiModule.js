@@ -12,6 +12,7 @@ const UI = {
       back: "back-svgrepo-com.svg",
       chevronDown: "chevron-down-svgrepo-com.svg",
       close: "close-svgrepo-com.svg",
+      copy: "copy-svgrepo-com.svg",
       download: "download-svgrepo-com.svg",
       drag: "drag-handle-svgrepo-com.svg",
       edit: "edit-svgrepo-com.svg",

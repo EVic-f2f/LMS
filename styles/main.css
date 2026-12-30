@@ -6470,6 +6470,43 @@ body.lms-app .quiz-grade-cell {
   color: var(--app-ink);
 }
 
+.academic-curriculum-copy > div:first-child p {
+  margin: 0;
+  color: var(--app-muted);
+}
+
+.academic-copy-target-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px 14px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.academic-copy-target {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.academic-copy-target input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--app-primary);
+}
+
+.academic-copy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.academic-curriculum-copy [data-curriculum-copy-status] {
+  margin: 0;
+  color: var(--app-muted);
+}
+
 .academic-subject-picker {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
