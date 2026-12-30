@@ -6429,6 +6429,52 @@ body.lms-app .quiz-grade-cell {
   font: inherit;
 }
 
+.academic-offering-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 12px;
+  padding: 18px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+
+.academic-offering-form label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.academic-offering-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font: inherit;
+}
+
+.academic-offering-form > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 42px;
+}
+
+.academic-offering-form + [data-offering-status] {
+  min-height: 1.4em;
+  margin: 0 0 12px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
 .academic-homeroom-actions {
   justify-content: flex-start;
 }
@@ -6674,6 +6720,10 @@ body.lms-app .quiz-grade-cell {
 }
 
 @media (max-width: 640px) {
+  .academic-offering-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .academic-choice-group-heading {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -6974,8 +7024,8 @@ body.lms-app .settings-panel-heading {
 
 .staff-management-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
 }
 
@@ -6985,14 +7035,18 @@ body.lms-app .settings-panel-heading {
 }
 
 .staff-directory {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
-  position: sticky;
-  top: 18px;
+  position: static;
   padding: 16px;
   border: 1px solid var(--app-line);
   border-radius: 14px;
   background: var(--app-surface);
+}
+
+.staff-management-main {
+  grid-column: 1;
+  grid-row: 2;
 }
 
 .staff-directory-heading {
@@ -7042,30 +7096,43 @@ body.lms-app .settings-panel-heading {
 }
 
 .staff-directory-list {
-  max-height: 70vh;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  max-height: 320px;
   overflow: auto;
 }
 
-.staff-directory-item {
+body.lms-app .staff-directory-item {
   display: flex;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  min-height: 58px;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--app-line);
   border-radius: 9px;
-  background: var(--app-surface);
+  background: #ffffff;
+  background-image: none;
+  box-shadow: none;
   color: var(--app-ink);
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.staff-directory-item.active {
+body.lms-app .staff-directory-item:hover {
+  border-color: var(--app-line);
+  background: #f7f8fa;
+  color: var(--app-ink);
+}
+
+body.lms-app .staff-directory-item.active,
+body.lms-app .staff-directory-item.active:hover {
   border-color: var(--app-accent);
-  background: var(--app-surface-subtle);
+  background: #eaf2ff;
+  color: var(--app-ink);
 }
 
 .staff-directory-person {
@@ -7154,35 +7221,38 @@ body.lms-app .settings-panel-heading {
 }
 
 .staff-assignment-options {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   max-height: 270px;
   overflow: auto;
 }
 
-.staff-assignment-option {
+body.lms-app .staff-assignment-option {
   display: flex;
   align-items: flex-start;
   gap: 9px;
   min-width: 0;
   padding: 8px 9px;
-  border: 1px solid transparent;
+  border: 1px solid var(--app-line);
   border-radius: 8px;
-  background: var(--app-surface-subtle);
+  background: #ffffff;
   color: var(--app-ink);
   overflow-wrap: anywhere;
 }
 
-.staff-assignment-option.is-selected {
-  border-color: var(--app-line);
-  background: var(--app-surface);
+body.lms-app .staff-assignment-option.is-selected {
+  border-color: #bfd4fb;
+  background: #f0f5ff;
 }
 
 .staff-assignment-option input {
   flex: 0 0 auto;
   margin-top: 3px;
+  accent-color: var(--app-accent);
 }
 
 .staff-assignment-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;

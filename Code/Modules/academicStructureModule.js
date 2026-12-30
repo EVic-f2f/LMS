@@ -678,22 +678,45 @@ const AcademicStructure = {
   async renderOfferings(container) {
     const levels = this.data.levels || [];
     const streams = this.data.streamDefinitions || [];
+    const levelStreams = this.data.levelStreams || [];
     const subjects = this.data.subjects || [];
     const academicYears = (this.data.academicYears || []).filter((year) => year.status !== "archived");
+    const streamsForLevel = (levelId) => {
+      const linkedIds = new Set(levelStreams
+        .filter((link) => String(link.level_id) === String(levelId))
+        .map((link) => String(link.stream_id)));
+      return streams.filter((stream) => linkedIds.has(String(stream.id)));
+    };
+    const renderStreamOptions = (levelId) => {
+      const options = streamsForLevel(levelId);
+      if (!levelId) return '<option value="">Choose a level first</option>';
+      if (!options.length) return '<option value="">No streams linked to this level</option>';
+      return `<option value="">Choose stream</option>${options.map((stream) =>
+        `<option value="${this.escapeHtml(stream.id)}">${this.escapeHtml(stream.name || stream.code || stream.id)}</option>`
+      ).join("")}`;
+    };
     container.innerHTML = `
-      <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Subject classes</h3><p>Offerings are configured per academic year, level, subject, and stream. Each creates a reusable class workspace named from the configured level-subject-stream codes.</p></div></div>
+      <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Subject classes</h3><p>Create a class workspace for one academic year, level, subject, and assigned stream. Class names use the configured level, subject, and stream codes.</p></div></div>
       ${this.migrationNotice()}
       <form class="academic-offering-form" data-offering-form>
         <label>Academic year<select name="academicYearId" required><option value="">Choose year</option>${academicYears.map((year) => `<option value="${this.escapeHtml(year.id)}">${this.escapeHtml(year.name || year.id)}</option>`).join("")}</select></label>
-        <label>Level<select name="levelId" required><option value="">Choose level</option>${levels.map((row) => `<option value="${this.escapeHtml(row.id)}">${this.escapeHtml(row.name || row.code || row.id)}</option>`).join("")}</select></label>
+        <label>Level<select name="levelId" data-offering-level required><option value="">Choose level</option>${levels.map((row) => `<option value="${this.escapeHtml(row.id)}">${this.escapeHtml(row.name || row.code || row.id)}</option>`).join("")}</select></label>
         <label>Subject<select name="subjectId" required><option value="">Choose subject</option>${subjects.map((row) => `<option value="${this.escapeHtml(row.id)}">${this.escapeHtml(row.name || row.code || row.id)}</option>`).join("")}</select></label>
-        <label>Stream<select name="streamId" required><option value="">Choose stream</option>${streams.map((row) => `<option value="${this.escapeHtml(row.id)}">${this.escapeHtml(row.name || row.code || row.id)}</option>`).join("")}</select></label>
+        <label>Stream<select name="streamId" data-offering-stream required>${renderStreamOptions("")}</select></label>
         <button type="submit" class="app-primary-button">${UI.actionIcon("plus")}Create subject class</button>
       </form>
-      <p data-offering-status></p>
+      <p data-offering-status role="status"></p>
       <div class="academic-editor-table-wrap"><table class="academic-editor-table"><thead><tr><th>Class</th><th>Academic year</th><th>Level</th><th>Subject</th><th>Stream</th></tr></thead><tbody data-offering-rows></tbody></table></div>
     `;
     const form = container.querySelector("[data-offering-form]");
+    form.querySelector("[data-offering-level]").addEventListener("change", (event) => {
+      const streamSelect = form.querySelector("[data-offering-stream]");
+      streamSelect.innerHTML = renderStreamOptions(event.target.value);
+      const status = container.querySelector("[data-offering-status]");
+      status.textContent = event.target.value && !streamsForLevel(event.target.value).length
+        ? "No streams are assigned to this level. Add one in Level + Stream first."
+        : "";
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const values = Object.fromEntries(new FormData(form).entries());

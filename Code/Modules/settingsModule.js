@@ -900,11 +900,18 @@ const Settings = {
 
     container.innerHTML = `
       <div class="staff-management-layout">
+        <aside class="staff-directory" aria-label="Active teachers">
+          <div class="staff-directory-heading">
+            <div><span class="section-eyebrow">SCHOOL STAFF</span><h4>Active teachers</h4><p>Select a teacher to edit their assignments.</p></div>
+            <span class="staff-directory-total">${(data.teachers || []).length}</span>
+          </div>
+          <div class="staff-directory-list">${directory || '<p class="class-detail-empty">No active teachers.</p>'}</div>
+        </aside>
         <div class="staff-management-main">
           ${selectedTeacher ? `
             <div class="staff-selected-heading">
               <div><span class="section-eyebrow">TEACHER ASSIGNMENTS</span><h4>${this.escapeHtml(selectedTeacher.name)}</h4><p>Choose the subjects and classes this teacher can access.</p></div>
-              <span class="staff-selected-status">Active</span>
+              <span class="staff-selected-status">Active teacher</span>
             </div>
             <div class="staff-assignment-grid">
               <section class="staff-assignment-section">
@@ -934,13 +941,6 @@ const Settings = {
             </section>
           ` : '<p class="class-detail-empty">No active teachers are available for this school.</p>'}
         </div>
-        <aside class="staff-directory" aria-label="Active teachers">
-          <div class="staff-directory-heading">
-            <div><span class="section-eyebrow">SCHOOL STAFF</span><h4>Active teachers</h4><p>Select a teacher to edit their assignments.</p></div>
-            <span class="staff-directory-total">${(data.teachers || []).length}</span>
-          </div>
-          <div class="staff-directory-list">${directory || '<p class="class-detail-empty">No active teachers.</p>'}</div>
-        </aside>
       </div>
     `;
 
