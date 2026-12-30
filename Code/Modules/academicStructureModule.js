@@ -360,6 +360,9 @@ const AcademicStructure = {
     const token = localStorage.getItem(Auth.SESSION_KEY);
     const response = await fetch(endpoint, {
       ...options,
+      body: options.body === undefined
+        ? undefined
+        : typeof options.body === "string" ? options.body : JSON.stringify(options.body),
       headers: {
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
