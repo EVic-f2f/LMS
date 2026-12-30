@@ -6409,6 +6409,68 @@ body.lms-app .quiz-grade-cell {
   font: inherit;
 }
 
+.academic-homeroom-actions {
+  justify-content: flex-start;
+}
+
+.academic-homeroom-levels {
+  display: grid;
+  gap: 12px;
+}
+
+.academic-homeroom-level {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+
+.academic-homeroom-level-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.academic-homeroom-level-heading h4,
+.academic-homeroom-level-heading p {
+  margin: 0;
+}
+
+.academic-homeroom-level-heading p {
+  margin-top: 4px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
+.academic-homeroom-streams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.academic-homeroom-stream {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: var(--app-surface-subtle);
+  color: var(--app-ink);
+  cursor: pointer;
+}
+
+.academic-homeroom-stream input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--app-primary);
+}
+
 .academic-help-text {
   color: var(--app-muted);
   font-size: 13px;

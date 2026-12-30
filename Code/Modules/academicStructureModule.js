@@ -159,6 +159,10 @@ const AcademicStructure = {
       this.renderOfferings(container);
       return;
     }
+    if (this.activeTab === "homerooms") {
+      this.renderHomerooms(container);
+      return;
+    }
     if (this.activeTab === "grade-fields") {
       container.innerHTML = `
         <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Grade Fields</h3><p>${helperText}</p></div></div>
@@ -209,6 +213,117 @@ const AcademicStructure = {
       }
     });
     container.querySelector("[data-academic-save]").addEventListener("click", () => this.save(container, key, fields));
+  },
+
+  renderHomerooms(container) {
+    const levels = Array.isArray(this.data.levels) ? this.data.levels : [];
+    const streams = Array.isArray(this.data.streamDefinitions) ? this.data.streamDefinitions : [];
+    const levelStreams = Array.isArray(this.data.levelStreams) ? this.data.levelStreams : [];
+    const existingByPair = new Map(levelStreams.map((link) => [
+      `${link.level_id}:${link.stream_id}`,
+      link
+    ]));
+    const renderLevel = (level) => {
+      const selectedIds = new Set(levelStreams
+        .filter((link) => String(link.level_id) === String(level.id))
+        .map((link) => String(link.stream_id)));
+      const levelName = level.name || level.code || level.id;
+      return `
+        <section class="academic-homeroom-level" data-homeroom-level data-level-id="${this.escapeHtml(level.id)}">
+          <div class="academic-homeroom-level-heading">
+            <div><h4>${this.escapeHtml(levelName)}</h4><p data-homeroom-count>${selectedIds.size} of ${streams.length} streams selected</p></div>
+            <button type="button" class="app-secondary-button" data-homeroom-level-toggle>Select all</button>
+          </div>
+          <div class="academic-homeroom-streams">${streams.map((stream) => `
+            <label class="academic-homeroom-stream">
+              <input type="checkbox" data-homeroom-stream value="${this.escapeHtml(stream.id)}" ${selectedIds.has(String(stream.id)) ? "checked" : ""}>
+              <span>${this.escapeHtml(stream.name || stream.code || stream.id)}${stream.active === false ? " (inactive)" : ""}</span>
+            </label>
+          `).join("") || '<p class="academic-help-text">Add streams in the Streams section first.</p>'}</div>
+        </section>
+      `;
+    };
+    container.innerHTML = `
+      <div class="academic-panel-heading"><div><div class="section-eyebrow">ACADEMIC STRUCTURE</div><h3>Level + Stream</h3><p>Choose which streams are available for each level. Select all first if the same streams apply, then adjust any exceptions.</p></div></div>
+      ${this.migrationNotice()}
+      <div class="academic-editor">
+        <div class="academic-editor-actions academic-homeroom-actions">
+          <button type="button" class="app-secondary-button" data-homeroom-select-all>Select all streams for all levels</button>
+          <button type="button" class="app-secondary-button" data-homeroom-clear>Clear all</button>
+          <button type="button" class="app-primary-button" data-homeroom-save ${!levels.length || !streams.length ? "disabled" : ""}>${UI.actionIcon("save")}Save Level + Stream</button>
+        </div>
+        <div class="academic-homeroom-levels" data-homeroom-levels>${levels.map(renderLevel).join("") || '<p class="academic-help-text">Create levels first, then assign streams here.</p>'}</div>
+        <p class="academic-save-status" data-homeroom-save-status role="status"></p>
+      </div>
+    `;
+    const groups = [...container.querySelectorAll("[data-homeroom-level]")];
+    const updateCount = (group) => {
+      const checkboxes = [...group.querySelectorAll("[data-homeroom-stream]")];
+      const selectedCount = checkboxes.filter((input) => input.checked).length;
+      group.querySelector("[data-homeroom-count]").textContent = `${selectedCount} of ${streams.length} streams selected`;
+      group.querySelector("[data-homeroom-level-toggle]").textContent =
+        selectedCount === checkboxes.length && checkboxes.length ? "Clear" : "Select all";
+    };
+    container.querySelector("[data-homeroom-select-all]").addEventListener("click", () => {
+      groups.forEach((group) => {
+        group.querySelectorAll("[data-homeroom-stream]").forEach((input) => {
+          input.checked = true;
+        });
+        updateCount(group);
+      });
+    });
+    container.querySelector("[data-homeroom-clear]").addEventListener("click", () => {
+      groups.forEach((group) => {
+        group.querySelectorAll("[data-homeroom-stream]").forEach((input) => {
+          input.checked = false;
+        });
+        updateCount(group);
+      });
+    });
+    container.querySelector("[data-homeroom-levels]").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-homeroom-level-toggle]");
+      if (!button) return;
+      const group = button.closest("[data-homeroom-level]");
+      const checkboxes = [...group.querySelectorAll("[data-homeroom-stream]")];
+      const selectAll = checkboxes.some((input) => !input.checked);
+      checkboxes.forEach((input) => {
+        input.checked = selectAll;
+      });
+      updateCount(group);
+    });
+    container.querySelector("[data-homeroom-levels]").addEventListener("change", (event) => {
+      if (event.target.matches("[data-homeroom-stream]")) updateCount(event.target.closest("[data-homeroom-level]"));
+    });
+    container.querySelector("[data-homeroom-save]").addEventListener("click", () => this.saveHomerooms(container, existingByPair));
+  },
+
+  async saveHomerooms(container, existingByPair) {
+    const rows = [...container.querySelectorAll("[data-homeroom-level]")].flatMap((group) => {
+      const levelId = group.dataset.levelId;
+      return [...group.querySelectorAll("[data-homeroom-stream]:checked")].map((input) => {
+        const streamId = input.value;
+        const existing = existingByPair.get(`${levelId}:${streamId}`);
+        return {
+          ...(existing?.id ? { id: existing.id } : {}),
+          level_id: levelId,
+          stream_id: streamId
+        };
+      });
+    });
+    try {
+      const result = await this.apiRequest("/api/schools/academic/structure", {
+        method: "POST",
+        body: {
+          schoolId: this.data.schoolId,
+          structure: { levelStreams: rows }
+        }
+      });
+      this.data.levelStreams = result.structure?.levelStreams || rows;
+      this.renderHomerooms(container);
+      container.querySelector("[data-homeroom-save-status]").textContent = "Level and stream assignments saved.";
+    } catch (error) {
+      await AppDialogs.alert(error.message, { title: "Could not save level and stream assignments", danger: true });
+    }
   },
 
   async saveGradeFields(container) {
