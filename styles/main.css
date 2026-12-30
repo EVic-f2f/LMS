@@ -4391,8 +4391,8 @@ body.lms-app .class-attendance-grid-table {
 
 body.lms-app .class-attendance-grid-table th,
 body.lms-app .class-attendance-grid-table td {
-  min-width: 112px;
-  padding: 7px 8px;
+  min-width: 96px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--app-line);
   vertical-align: middle;
 }
@@ -4401,7 +4401,7 @@ body.lms-app .class-attendance-grid-table thead th {
   position: sticky;
   z-index: 2;
   top: 0;
-  height: 66px;
+  height: 54px;
   background: #faf9f8;
   text-align: center;
 }
@@ -4427,9 +4427,9 @@ body.lms-app .class-attendance-grid-table th:first-child {
   position: sticky;
   z-index: 3;
   left: 0;
-  width: 184px;
-  min-width: 184px;
-  max-width: 184px;
+  width: 160px;
+  min-width: 160px;
+  max-width: 160px;
   background: #fff;
   text-align: left;
 }
@@ -4445,7 +4445,7 @@ body.lms-app .class-attendance-grid-table tbody th:first-child {
 }
 
 body.lms-app .class-attendance-grid-table td {
-  height: 50px;
+  height: 40px;
 }
 
 body.lms-app .class-attendance-grid-table tr:last-child > * {
@@ -4455,7 +4455,7 @@ body.lms-app .class-attendance-grid-table tr:last-child > * {
 body.lms-app .class-attendance-grid-cell-wrap {
   position: relative;
   min-width: 90px;
-  height: 36px;
+  height: 28px;
 }
 
 body.lms-app .class-attendance-grid-cell {
@@ -4463,7 +4463,7 @@ body.lms-app .class-attendance-grid-cell {
   place-items: center;
   width: 100%;
   height: 100%;
-  padding: 5px 25px;
+  padding: 4px 22px;
   border: 0;
   border-radius: 0;
   margin: 0;
@@ -5007,6 +5007,11 @@ body.lms-app .class-grade-table td {
   padding: 12px 14px;
   border-bottom: 1px solid var(--app-line);
   font-size: 0.78rem;
+}
+
+body.lms-app #class-grades-table th,
+body.lms-app #class-grades-table td {
+  padding: 8px 10px;
 }
 
 body.lms-app .class-grade-table th {
@@ -6301,15 +6306,19 @@ body.lms-app .quiz-grade-cell {
 
 .academic-layout {
   display: block;
-  min-height: 480px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid var(--app-line);
   border-radius: 14px;
   overflow: hidden;
   background: var(--app-surface);
 }
 
-
 .academic-content {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   min-width: 0;
   padding: 24px;
 }
@@ -6328,14 +6337,23 @@ body.lms-app .quiz-grade-cell {
 }
 
 .academic-editor {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 
 .academic-editor-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.academic-editor-actions > button {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .academic-save-status {
@@ -6346,9 +6364,12 @@ body.lms-app .quiz-grade-cell {
 }
 
 .academic-editor-table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow: auto;
   border: 1px solid var(--app-line);
   border-radius: 12px;
+  overscroll-behavior-x: contain;
 }
 
 .academic-editor-table {
@@ -6638,19 +6659,30 @@ body.lms-app .quiz-grade-cell {
 }
 
 .academic-offering-form {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: end;
-  flex-wrap: wrap;
   gap: 12px;
   margin: 16px 0;
 }
 
 .academic-offering-form label {
   display: grid;
-  flex: 1 1 180px;
+  min-width: 0;
   gap: 6px;
   color: var(--app-muted);
   font-size: 13px;
+}
+
+.academic-offering-form select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.academic-offering-form > button {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .academic-placeholder {
@@ -6773,6 +6805,9 @@ body.lms-app .settings-csv-import-picker button:hover:not(:disabled) {
 
 body.lms-app .settings-form {
   grid-column: 2;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   min-width: 0;
   padding: clamp(20px, 3vw, 30px);
 }
@@ -6835,7 +6870,39 @@ body.lms-app .settings-panel-heading {
   background: var(--app-surface);
 }
 
-.staff-directory h4,
+.staff-directory-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.staff-directory-heading h4 {
+  margin: 4px 0 0;
+}
+
+.staff-directory-heading p {
+  margin: 5px 0 0;
+  color: var(--app-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.staff-directory-total,
+.staff-assignment-count {
+  display: inline-grid;
+  min-width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--app-surface-subtle);
+  color: var(--app-ink);
+  font-size: 0.75rem;
+  font-weight: 750;
+}
+
 .staff-selected-heading h4,
 .staff-assignment-section h5,
 .staff-timetable-section h5 {
@@ -6856,6 +6923,7 @@ body.lms-app .settings-panel-heading {
 
 .staff-directory-item {
   display: flex;
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   justify-content: space-between;
@@ -6875,9 +6943,19 @@ body.lms-app .settings-panel-heading {
   background: var(--app-surface-subtle);
 }
 
+.staff-directory-person {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
 .staff-directory-item strong,
 .staff-directory-item small {
   overflow-wrap: anywhere;
+}
+
+.staff-directory-item strong {
+  font-size: 0.84rem;
 }
 
 .staff-directory-item small,
@@ -6886,7 +6964,18 @@ body.lms-app .settings-panel-heading {
   font-size: 0.75rem;
 }
 
+.staff-directory-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--app-muted);
+  font-size: 0.72rem;
+}
+
 .staff-selected-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 18px;
 }
 
@@ -6895,10 +6984,33 @@ body.lms-app .settings-panel-heading {
   font-size: 1.25rem;
 }
 
+.staff-selected-heading p {
+  margin: 6px 0 0;
+  color: var(--app-muted);
+  font-size: 0.84rem;
+}
+
+.staff-selected-status {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  color: var(--app-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .staff-assignment-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.staff-assignment-section-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .staff-assignment-section,
@@ -6910,7 +7022,7 @@ body.lms-app .settings-panel-heading {
   background: var(--app-surface);
 }
 
-.staff-assignment-section > p {
+.staff-assignment-section-heading > div > p {
   margin: 6px 0 0;
   color: var(--app-muted);
   font-size: 0.84rem;
@@ -6927,10 +7039,16 @@ body.lms-app .settings-panel-heading {
   gap: 9px;
   min-width: 0;
   padding: 8px 9px;
+  border: 1px solid transparent;
   border-radius: 8px;
   background: var(--app-surface-subtle);
   color: var(--app-ink);
   overflow-wrap: anywhere;
+}
+
+.staff-assignment-option.is-selected {
+  border-color: var(--app-line);
+  background: var(--app-surface);
 }
 
 .staff-assignment-option input {
@@ -7026,17 +7144,32 @@ body.lms-app .settings-panel-heading {
   font-size: 0.78rem;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1000px) {
+  .academic-offering-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .staff-management-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .staff-directory {
+  .staff-management-main {
     grid-column: 1;
-    grid-row: auto;
-    position: static;
+    grid-row: 2;
   }
 
+  .staff-directory {
+    position: static;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .staff-directory-list {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
   .staff-directory-list {
     max-height: 280px;
   }
@@ -7057,6 +7190,16 @@ body.lms-app .settings-panel-heading {
   .staff-assignment-actions {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 560px) {
+  .academic-offering-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-directory-list {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

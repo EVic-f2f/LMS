@@ -121,7 +121,7 @@ const AcademicStructure = {
     const helperText = {
       "academic-years": "Define the academic calendar and choose the active year.",
       "reporting-periods": "Add terms or reporting periods and map them to an academic year.",
-      "levels": "Configure the school's academic levels, short codes, and grouping behavior.",
+      "levels": "Short code is used in generated class names; Level name is the display label; Sort order controls list order; Active levels are available in academic setup. Grouping mode is reserved for future behavior and is not currently used.",
       "streams": "Create reusable school-wide streams with their own short codes.",
       "homerooms": "Link levels and streams to define homerooms such as 4B or 1T.",
       "subjects": "Maintain the school subject catalog and short codes.",
@@ -137,9 +137,9 @@ const AcademicStructure = {
     const fields = this.activeTab === "academic-years"
       ? [["name","Year name"],["calendar_template","Calendar template"],["start_date","Start"],["end_date","End"],["status","Status"]]
       : this.activeTab === "reporting-periods"
-        ? [["name","Period"],["academic_year_id","Academic year ID"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
+        ? [["name","Period"],["academic_year_id","Academic year"],["start_date","Start"],["end_date","End"],["teacher_submission_deadline","Submission deadline"],["status","Status"]]
         : this.activeTab === "levels"
-          ? [["code","Short code"],["name","Level name"],["sort_order","Sort order"],["grouping_mode","Grouping mode"],["active","Active"]]
+          ? [["code","Short code"],["name","Level name"],["sort_order","Sort order"],["active","Active"]]
           : this.activeTab === "streams"
             ? [["code","Short code"],["name","Stream name"],["sort_order","Sort order"],["active","Active"]]
             : this.activeTab === "homerooms"
@@ -579,12 +579,6 @@ const AcademicStructure = {
             const subjects = Array.isArray(this.data.subjects) ? this.data.subjects : [];
             return `<td><select data-academic-field="subject_id"><option value="">Choose subject</option>${subjects.map((subject) =>
               `<option value="${this.escapeHtml(subject.id)}" ${String(value || "") === String(subject.id) ? "selected" : ""}>${this.escapeHtml(subject.name || subject.code || subject.id)}</option>`
-            ).join("")}</select></td>`;
-          }
-          if (field === "grouping_mode") {
-            const options = ["default", "mixed", "separate"];
-            return `<td><select data-academic-field="grouping_mode">${["", ...options].map((option) =>
-              `<option value="${option}" ${String(value || "") === option ? "selected" : ""}>${option || "Choose grouping"}</option>`
             ).join("")}</select></td>`;
           }
           if (field === "requirement") {

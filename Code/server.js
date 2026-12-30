@@ -9,6 +9,7 @@ const EmailOutboxWorker = require("./Helpers/email_outbox_worker");
 const PasswordHash = require("./Helpers/password_hash");
 const RosterImportUtils = require("./Helpers/roster_import_utils");
 const StudentClaimUtils = require("./Helpers/student_claim_utils");
+const { getScheduledTimetableRequirements } = require("./Helpers/timetable_utils");
 
 
 const { createClient } = require("@supabase/supabase-js");
@@ -5714,7 +5715,7 @@ function handleRequest(req, res) {
             }
 
             if (action === "generate") {
-                const [{ data: requirements, error: requirementsError }, { data: periods, error: periodsError }] = await Promise.all([
+                const [{ data: savedRequirements, error: requirementsError }, { data: periods, error: periodsError }] = await Promise.all([
                     supabaseClient.from("class_timetable_requirements")
                         .select("class_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
@@ -5728,7 +5729,11 @@ function handleRequest(req, res) {
                 ]);
                 if (requirementsError) throw requirementsError;
                 if (periodsError) throw periodsError;
-                if (!(requirements || []).length) throw httpError("Save at least one class requirement before generating a timetable.", 400);
+                if (!(savedRequirements || []).length) throw httpError("Save at least one class requirement before generating a timetable.", 400);
+                const requirements = getScheduledTimetableRequirements(savedRequirements);
+                if (!requirements.length) {
+                    throw httpError("Set periods per week for at least one class before generating a timetable.", 400);
+                }
                 if (!(periods || []).length) throw httpError("Add active timetable periods before generating a timetable.", 400);
                 const classIds = [...new Set(requirements.map((row) => String(row.class_id)))];
                 const [
@@ -6037,7 +6042,7 @@ function handleRequest(req, res) {
                     .maybeSingle();
                 if (timetableError) throw timetableError;
                 if (!timetable) throw httpError("Generate a draft timetable before publishing.", 409);
-                const [requirements, entries] = await Promise.all([
+                const [savedRequirements, entries] = await Promise.all([
                     getPagedRows(() => supabaseClient.from("class_timetable_requirements")
                         .select("class_id, periods_per_week, max_periods_per_day")
                         .eq("school_id", schoolId)
@@ -6046,6 +6051,7 @@ function handleRequest(req, res) {
                         .select("id, class_id, teacher_id, time_period_id")
                         .eq("timetable_id", timetable.id), ["id"])
                 ]);
+                const requirements = getScheduledTimetableRequirements(savedRequirements);
                 const classIds = [...new Set([
                     ...(requirements || []).map((row) => String(row.class_id)),
                     ...(entries || []).map((entry) => String(entry.class_id))
@@ -6758,6 +6764,14 @@ function handleRequest(req, res) {
                     rows = rows.map((row) => {
                         const sanitized = { ...row, school_id: schoolId };
                         if (!sanitized.id) sanitized.id = crypto.randomUUID();
+                        return sanitized;
+                    });
+                }
+
+                if (table === "school_levels") {
+                    rows = rows.map((row) => {
+                        const sanitized = { ...row };
+                        delete sanitized.grouping_mode;
                         return sanitized;
                     });
                 }

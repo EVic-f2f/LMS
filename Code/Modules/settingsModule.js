@@ -872,11 +872,11 @@ const Settings = {
     const selectedTeacher = data.selectedTeacher;
     const selectedSubjects = new Set((data.teacherSubjects || []).map((subject) => String(subject.id)));
     const selectedClasses = new Set((data.assignedClasses || []).map((classRow) => String(classRow.id)));
-    const subjects = (data.subjects || []).map((subject) => `<label class="staff-assignment-option">
+    const subjects = (data.subjects || []).map((subject) => `<label class="staff-assignment-option${selectedSubjects.has(String(subject.id)) ? " is-selected" : ""}">
       <input type="checkbox" data-staff-subject value="${this.escapeHtml(subject.id)}" ${selectedSubjects.has(String(subject.id)) ? "checked" : ""} ${subject.active === false && !selectedSubjects.has(String(subject.id)) ? "disabled" : ""}>
       <span>${this.escapeHtml(subject.name)}${subject.code ? ` <small>${this.escapeHtml(subject.code)}</small>` : ""}</span>
     </label>`).join("");
-    const classes = (data.classes || []).map((classRow) => `<label class="staff-assignment-option">
+    const classes = (data.classes || []).map((classRow) => `<label class="staff-assignment-option${selectedClasses.has(String(classRow.id)) ? " is-selected" : ""}">
       <input type="checkbox" data-staff-class value="${this.escapeHtml(classRow.id)}" ${selectedClasses.has(String(classRow.id)) ? "checked" : ""}>
       <span>${this.escapeHtml(classRow.name)}${classRow.subject ? ` <small>${this.escapeHtml(classRow.subject)}</small>` : ""}</span>
     </label>`).join("");
@@ -892,25 +892,33 @@ const Settings = {
     </tr>`).join("");
     const directory = (data.teachers || []).map((teacher) => `<button type="button"
       class="staff-directory-item ${String(teacher.id) === String(selectedTeacher?.id) ? "active" : ""}"
-      data-staff-teacher-id="${this.escapeHtml(teacher.id)}">
-      <strong>${this.escapeHtml(teacher.name)}</strong>
-      <small>${Number(teacher.class_count || 0)} ${Number(teacher.class_count || 0) === 1 ? "class" : "classes"}</small>
+      data-staff-teacher-id="${this.escapeHtml(teacher.id)}"
+      aria-pressed="${String(teacher.id) === String(selectedTeacher?.id)}">
+      <span class="staff-directory-person"><strong>${this.escapeHtml(teacher.name)}</strong><small>Active teacher</small></span>
+      <span class="staff-directory-count">${Number(teacher.class_count || 0)} ${Number(teacher.class_count || 0) === 1 ? "class" : "classes"}</span>
     </button>`).join("");
 
     container.innerHTML = `
       <div class="staff-management-layout">
         <div class="staff-management-main">
           ${selectedTeacher ? `
-            <div class="staff-selected-heading"><div><span class="section-eyebrow">ACTIVE TEACHER</span><h4>${this.escapeHtml(selectedTeacher.name)}</h4></div></div>
+            <div class="staff-selected-heading">
+              <div><span class="section-eyebrow">TEACHER ASSIGNMENTS</span><h4>${this.escapeHtml(selectedTeacher.name)}</h4><p>Choose the subjects and classes this teacher can access.</p></div>
+              <span class="staff-selected-status">Active</span>
+            </div>
             <div class="staff-assignment-grid">
               <section class="staff-assignment-section">
-                <h5>Teaching subjects</h5>
-                <p>Select one or more subjects from the school catalog.</p>
+                <div class="staff-assignment-section-heading">
+                  <div><h5>Teaching subjects</h5><p>Select the subjects this teacher can teach.</p></div>
+                  <span class="staff-assignment-count" data-staff-assignment-count="subjects">${selectedSubjects.size}</span>
+                </div>
                 <div class="staff-assignment-options">${subjects || '<span class="class-detail-empty">Add subjects to the Subject Catalog first.</span>'}</div>
               </section>
               <section class="staff-assignment-section">
-                <h5>Assigned classes</h5>
-                <p>Assigned teachers co-teach and can access these classes in My Classes.</p>
+                <div class="staff-assignment-section-heading">
+                  <div><h5>Assigned classes</h5><p>Teachers can co-teach and access selected classes in My Classes.</p></div>
+                  <span class="staff-assignment-count" data-staff-assignment-count="classes">${selectedClasses.size}</span>
+                </div>
                 <div class="staff-assignment-options">${classes || '<span class="class-detail-empty">No classes are available.</span>'}</div>
               </section>
             </div>
@@ -927,7 +935,10 @@ const Settings = {
           ` : '<p class="class-detail-empty">No active teachers are available for this school.</p>'}
         </div>
         <aside class="staff-directory" aria-label="Active teachers">
-          <h4>Active teachers</h4>
+          <div class="staff-directory-heading">
+            <div><span class="section-eyebrow">SCHOOL STAFF</span><h4>Active teachers</h4><p>Select a teacher to edit their assignments.</p></div>
+            <span class="staff-directory-total">${(data.teachers || []).length}</span>
+          </div>
           <div class="staff-directory-list">${directory || '<p class="class-detail-empty">No active teachers.</p>'}</div>
         </aside>
       </div>
@@ -935,6 +946,16 @@ const Settings = {
 
     container.querySelectorAll("[data-staff-teacher-id]").forEach((button) => {
       button.addEventListener("click", () => this.loadStaff(container, button.dataset.staffTeacherId));
+    });
+    container.querySelectorAll("[data-staff-subject], [data-staff-class]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const isSubject = input.hasAttribute("data-staff-subject");
+        const selector = isSubject ? "[data-staff-subject]" : "[data-staff-class]";
+        const countKind = isSubject ? "subjects" : "classes";
+        const count = container.querySelector(`[data-staff-assignment-count="${countKind}"]`);
+        if (count) count.textContent = String(container.querySelectorAll(`${selector}:checked`).length);
+        input.closest(".staff-assignment-option")?.classList.toggle("is-selected", input.checked);
+      });
     });
     container.querySelector("[data-staff-save]")?.addEventListener("click", async (event) => {
       const saveButton = event.currentTarget;
