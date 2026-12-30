@@ -868,6 +868,49 @@ const Settings = {
     }
   },
 
+  renderSettingsContextSidebar({ id, label, eyebrow, title, description, count, content }) {
+    const sidebarId = String(id || "settings-context-sidebar-panel");
+    const sidebarTitle = String(title || "");
+    const countMarkup = count === undefined
+      ? ""
+      : `<span class="settings-context-sidebar-count">${this.escapeHtml(count)}</span>`;
+    return `
+      <aside class="settings-context-aside" id="${this.escapeHtml(sidebarId)}" aria-label="${this.escapeHtml(label || sidebarTitle)}" data-settings-context-sidebar data-settings-context-sidebar-name="${this.escapeHtml(sidebarTitle)}">
+        <div class="settings-context-sidebar-header">
+          <div class="settings-context-sidebar-copy">
+            <span class="section-eyebrow">${this.escapeHtml(eyebrow || "SETTINGS")}</span>
+            <h4>${this.escapeHtml(sidebarTitle)}</h4>
+            ${description ? `<p>${this.escapeHtml(description)}</p>` : ""}
+          </div>
+          ${countMarkup}
+          <button type="button" class="settings-context-sidebar-toggle" data-settings-context-sidebar-toggle aria-label="Collapse ${this.escapeHtml(sidebarTitle)}" title="Collapse ${this.escapeHtml(sidebarTitle)}" aria-expanded="true" aria-controls="${this.escapeHtml(sidebarId)}-content">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </button>
+        </div>
+        <div class="settings-context-sidebar-content" id="${this.escapeHtml(sidebarId)}-content">${content || ""}</div>
+      </aside>
+    `;
+  },
+
+  bindSettingsContextSidebars(container) {
+    container.querySelectorAll("[data-settings-context-sidebar-toggle]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const sidebar = button.closest("[data-settings-context-sidebar]");
+        const content = sidebar?.querySelector(".settings-context-sidebar-content");
+        const layout = sidebar?.closest(".settings-context-layout");
+        if (!sidebar || !content || !layout) return;
+        const collapsed = sidebar.classList.toggle("is-collapsed");
+        content.hidden = collapsed;
+        layout.classList.toggle("has-collapsed-aside", collapsed);
+        const action = collapsed ? "Expand" : "Collapse";
+        const label = `${action} ${sidebar.dataset.settingsContextSidebarName}`;
+        button.setAttribute("aria-expanded", String(!collapsed));
+        button.setAttribute("aria-label", label);
+        button.title = label;
+      });
+    });
+  },
+
   renderStaff(container, data) {
     const selectedTeacher = data.selectedTeacher;
     const selectedSubjects = new Set((data.teacherSubjects || []).map((subject) => String(subject.id)));
@@ -899,15 +942,17 @@ const Settings = {
     </button>`).join("");
 
     container.innerHTML = `
-      <div class="staff-management-layout">
-        <aside class="staff-directory" aria-label="Active teachers">
-          <div class="staff-directory-heading">
-            <div><span class="section-eyebrow">SCHOOL STAFF</span><h4>Active teachers</h4><p>Select a teacher to edit their assignments.</p></div>
-            <span class="staff-directory-total">${(data.teachers || []).length}</span>
-          </div>
-          <div class="staff-directory-list">${directory || '<p class="class-detail-empty">No active teachers.</p>'}</div>
-        </aside>
-        <div class="staff-management-main">
+      <div class="settings-context-layout">
+        ${this.renderSettingsContextSidebar({
+          id: "staff-directory-sidebar",
+          label: "Active teachers",
+          eyebrow: "SCHOOL STAFF",
+          title: "Active teachers",
+          description: "Select a teacher to edit their assignments.",
+          count: (data.teachers || []).length,
+          content: `<div class="staff-directory-list">${directory || '<p class="class-detail-empty">No active teachers.</p>'}</div>`
+        })}
+        <div class="settings-context-main staff-management-main">
           ${selectedTeacher ? `
             <div class="staff-selected-heading">
               <div><span class="section-eyebrow">TEACHER ASSIGNMENTS</span><h4>${this.escapeHtml(selectedTeacher.name)}</h4><p>Choose the subjects and classes this teacher can access.</p></div>
@@ -944,6 +989,7 @@ const Settings = {
       </div>
     `;
 
+    this.bindSettingsContextSidebars(container);
     container.querySelectorAll("[data-staff-teacher-id]").forEach((button) => {
       button.addEventListener("click", () => this.loadStaff(container, button.dataset.staffTeacherId));
     });

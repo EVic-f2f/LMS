@@ -1,6 +1,6 @@
 {
   "name": "lms",
-  "version": "1.8.7",
+  "version": "1.8.10",
   "private": true,
   "engines": {
     "node": ">=20.0.0"
