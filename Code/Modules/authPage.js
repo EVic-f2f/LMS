@@ -6,14 +6,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   const invitationCode = String(invitationParams.get("invite") || "").trim();
   const invitationEmail = String(invitationParams.get("email") || "").trim();
   const invitationName = String(invitationParams.get("name") || "").trim();
+  const invitationRole = String(invitationParams.get("role") || "").trim().toLowerCase();
   const invitationUrl = (targetPage) => {
     const params = new URLSearchParams();
     if (invitationCode) params.set("invite", invitationCode);
     if (invitationEmail) params.set("email", invitationEmail);
     if (invitationName) params.set("name", invitationName);
+    if (invitationRole) params.set("role", invitationRole);
     const hash = params.toString();
     return `${targetPage}${hash ? `#${hash}` : ""}`;
   };
+  const invitationLandingPage = invitationRole === "student"
+    ? "student-claim.html"
+    : "join-school.html";
   const applyInvitationEmail = (form) => {
     if (!invitationEmail) return;
     form.email.value = invitationEmail;
@@ -23,7 +28,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
 
   if (currentUser && (page === "sign-in.html" || page === "sign-up.html")) {
-    if (invitationCode) window.location.replace(invitationUrl("join-school.html"));
+    if (invitationCode) window.location.replace(invitationUrl(invitationLandingPage));
     else if (typeof IntroVideo !== "undefined") IntroVideo.navigate("vic-home.html");
     else window.location.href = "vic-home.html";
     return;
@@ -36,7 +41,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     applyInvitationEmail(form);
     if (invitationCode) {
       const createAccountLink = document.querySelector('.auth-switch a[href="sign-up.html"]');
-      if (createAccountLink) createAccountLink.href = invitationUrl("sign-up.html");
+      if (createAccountLink) {
+        createAccountLink.href = invitationUrl(invitationRole === "student"
+          ? "student-claim.html"
+          : "sign-up.html");
+      }
     }
 
     form.addEventListener("submit", async (event) => {
@@ -49,7 +58,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       try {
         const user = await Auth.login(email, password, remember);
         Auth.saveCurrentUser(user);
-        if (invitationCode) window.location.replace(invitationUrl("join-school.html"));
+        if (invitationCode) window.location.replace(invitationUrl(invitationLandingPage));
         else if (typeof IntroVideo !== "undefined") IntroVideo.navigate("vic-home.html");
         else window.location.href = "vic-home.html";
       } catch (err) {
@@ -103,7 +112,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const user = await Auth.registerUser(profile);
 
         Auth.saveCurrentUser(user);
-        if (invitationCode) window.location.replace(invitationUrl("join-school.html"));
+        if (invitationCode) window.location.replace(invitationUrl(invitationLandingPage));
         else if (typeof IntroVideo !== "undefined") IntroVideo.navigate("vic-home.html");
         else window.location.href = "vic-home.html";
       } catch (err) {

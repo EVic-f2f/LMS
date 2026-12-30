@@ -57,7 +57,7 @@ async function sendJob(job, dependencies) {
     if (job.email_type === "roster_invitation") {
         const { data: claim, error } = await supabase
             .from("roster_claim_codes")
-            .select("encrypted_code, full_name, account_role, expires_at, used_at")
+            .select("encrypted_code, full_name, account_role, setup_required, expires_at, used_at")
             .eq("id", job.claim_id)
             .maybeSingle();
         if (error) throw error;
@@ -74,17 +74,25 @@ async function sendJob(job, dependencies) {
         const claimCode = decryptClaimCode(claim.encrypted_code);
         const inviteParams = new URLSearchParams({
             invite: claimCode,
-            email: job.recipient_email
+            email: job.recipient_email,
+            role: claim.account_role || "student"
         });
-        const invitePath = existingAccount ? "sign-in.html" : "sign-up.html";
-        if (!existingAccount) inviteParams.set("name", claim.full_name);
+        const accountRole = String(claim.account_role || "student").toLowerCase();
+        const accountSetup = claim.setup_required === true;
+        const invitePath = accountSetup
+            ? "account-setup.html"
+            : existingAccount
+            ? "sign-in.html"
+            : accountRole === "student" ? "student-claim.html" : "sign-up.html";
+        if (!existingAccount || accountSetup) inviteParams.set("name", claim.full_name);
         const payload = job.payload && typeof job.payload === "object" ? job.payload : {};
         await emailService.sendRosterInvitationEmail(job.recipient_email, {
             fullName: claim.full_name,
             schoolName: payload.schoolName,
-            accountRole: claim.account_role,
+            accountRole,
             claimCode,
             accountExists: Boolean(existingAccount),
+            accountSetup,
             inviteUrl: `${baseUrl}/${invitePath}#${inviteParams.toString()}`
         });
     } else if (job.email_type === "announcement") {

@@ -386,6 +386,178 @@ body.public-vic.auth-page {
   color: var(--vic-auth-muted);
 }
 
+.student-claim-card {
+  max-width: 700px !important;
+}
+
+.student-claim-school {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  margin: 20px 0 24px;
+  padding: 10px 13px;
+  border: 1px solid var(--vic-auth-line);
+  border-radius: 7px;
+  background: rgba(193, 208, 242, .045);
+  color: var(--vic-auth-text);
+  font-size: .88rem;
+  font-weight: 600;
+}
+
+.student-claim-school-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #75ddb1;
+  box-shadow: 0 0 0 4px rgba(117, 221, 177, .12);
+}
+
+.student-claim-step-title {
+  margin: 0 0 16px;
+  color: var(--vic-auth-text);
+  font-size: .82rem;
+  font-weight: 650;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.student-claim-invite-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.student-claim-invite-summary > div {
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--vic-auth-line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, .025);
+}
+
+.student-claim-invite-summary span {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--vic-auth-muted);
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .09em;
+}
+
+.student-claim-invite-summary strong {
+  display: block;
+  overflow: hidden;
+  color: var(--vic-auth-text);
+  font-size: .84rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.student-claim-profile-step[hidden],
+.student-claim-switch-account[hidden] {
+  display: none !important;
+}
+
+.student-claim-profile-copy {
+  margin: 0 0 18px;
+  color: var(--vic-auth-muted);
+  font-size: .86rem;
+}
+
+.student-claim-profile-copy strong {
+  color: var(--vic-auth-text);
+}
+
+.student-claim-optional {
+  color: var(--vic-auth-muted);
+  font-size: .78rem;
+  font-weight: 450;
+}
+
+.student-claim-passwords {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.student-claim-passwords[hidden],
+.student-claim-complete[hidden] {
+  display: none !important;
+}
+
+.student-claim-id-note {
+  margin: 14px 0;
+  color: var(--vic-auth-muted);
+  font-size: .78rem;
+  line-height: 1.55;
+}
+
+.student-claim-consent {
+  align-items: flex-start;
+  margin: 18px 0;
+  font-size: .8rem;
+  line-height: 1.55;
+}
+
+.student-claim-consent input {
+  margin-top: 3px;
+}
+
+.student-claim-switch-account {
+  margin-top: 10px;
+  border: 1px solid var(--vic-auth-line);
+  background: transparent;
+  color: var(--vic-auth-text);
+}
+
+.student-claim-card .auth-submit:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.student-claim-complete {
+  padding-top: 12px;
+  text-align: center;
+}
+
+.student-claim-complete-mark {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin: 10px auto 16px;
+  place-items: center;
+  border: 1px solid rgba(117, 221, 177, .35);
+  border-radius: 50%;
+  background: rgba(117, 221, 177, .1);
+  color: #75ddb1;
+  font-size: 1.5rem;
+}
+
+.student-claim-complete h3 {
+  margin: 0 0 8px;
+  color: var(--vic-auth-text);
+  font-size: 1.5rem;
+}
+
+.student-claim-complete p {
+  color: var(--vic-auth-muted);
+  line-height: 1.6;
+}
+
+.student-claim-home-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+  text-decoration: none;
+}
+
 .join-school-dialog-actions .app-secondary-button {
   border-color: var(--vic-auth-line);
   background: transparent;
@@ -473,7 +645,9 @@ body.public-vic.auth-page {
   }
 
   .auth-form-grid,
+  .student-claim-passwords,
   .auth-options,
+  .student-claim-invite-summary,
   .school-form-grid,
   .join-toolbar {
     grid-template-columns: minmax(0, 1fr);

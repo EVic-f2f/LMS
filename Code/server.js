@@ -8,6 +8,7 @@ const EmailService = require("./Helpers/email_service");
 const EmailOutboxWorker = require("./Helpers/email_outbox_worker");
 const PasswordHash = require("./Helpers/password_hash");
 const RosterImportUtils = require("./Helpers/roster_import_utils");
+const StudentClaimUtils = require("./Helpers/student_claim_utils");
 
 
 const { createClient } = require("@supabase/supabase-js");
@@ -546,6 +547,113 @@ function generateTeacherClaimCode() {
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const symbols = Array.from(crypto.randomBytes(32), (byte) => alphabet[byte & 31]).join("");
       return symbols.match(/.{1,4}/g).join("-");
+}
+
+async function createDirectSchoolAccount(supabase, {
+      schoolId,
+      accountRole,
+      fullName,
+      email,
+      studentId
+}) {
+      const { data: existingUser, error: existingUserError } = await supabase
+          .from("users")
+          .select("id")
+          .eq("email", email)
+          .maybeSingle();
+      if (existingUserError) throw existingUserError;
+      if (existingUser) throw httpError("An account with this email already exists.", 409);
+
+      const now = new Date().toISOString();
+      const { data: account, error: accountError } = await supabase
+          .from("users")
+          .insert({
+              email,
+              name: fullName,
+              status: "Student",
+              preferences: { autoLogin: false, notifications: false },
+              passwordHash: "",
+              school_id: schoolId,
+              createdAt: now,
+              lastSignedIn: null
+          })
+          .select("id, email, name")
+          .single();
+      if (accountError) {
+          if (accountError.code === "23505") throw httpError("An account with this email already exists.", 409);
+          throw accountError;
+      }
+
+      try {
+          const { error: membershipError } = await supabase
+              .from("school_memberships")
+              .insert({
+                  user_id: account.id,
+                  school_id: schoolId,
+                  role: accountRole,
+                  status: "active"
+              });
+          if (membershipError) throw membershipError;
+
+          let assignedStudentId = "";
+          if (accountRole === "student") {
+              assignedStudentId = String(studentId || "").trim()
+                  || StudentClaimUtils.generateSchoolStudentId(account.id);
+              if (assignedStudentId.length > 64) {
+                  throw httpError("Student ID must be 64 characters or fewer.", 400);
+              }
+              const { error: assignmentError } = await supabase
+                  .from("roster_student_assignments")
+                  .insert({
+                      school_id: schoolId,
+                      user_id: account.id,
+                      student_id: assignedStudentId,
+                      updated_at: now
+                  });
+              if (assignmentError) throw assignmentError;
+          }
+
+          return { account, studentId: assignedStudentId };
+      } catch (error) {
+          const { error: membershipCleanupError } = await supabase
+              .from("school_memberships")
+              .delete()
+              .eq("user_id", account.id)
+              .eq("school_id", schoolId);
+          if (membershipCleanupError) {
+              console.error("Could not remove a partial direct account membership:", membershipCleanupError.message);
+          }
+          const { error: assignmentCleanupError } = await supabase
+              .from("roster_student_assignments")
+              .delete()
+              .eq("user_id", account.id)
+              .eq("school_id", schoolId);
+          if (assignmentCleanupError) {
+              console.error("Could not remove a partial direct student assignment:", assignmentCleanupError.message);
+          }
+          const { error: accountCleanupError } = await supabase.from("users").delete().eq("id", account.id);
+          if (accountCleanupError) {
+              console.error("Could not remove a partial direct account:", accountCleanupError.message);
+          }
+          throw error;
+      }
+}
+
+async function removeDirectSchoolAccount(supabase, schoolId, accountId) {
+      const { error: assignmentError } = await supabase
+          .from("roster_student_assignments")
+          .delete()
+          .eq("school_id", schoolId)
+          .eq("user_id", accountId);
+      if (assignmentError) throw assignmentError;
+      const { error: membershipError } = await supabase
+          .from("school_memberships")
+          .delete()
+          .eq("school_id", schoolId)
+          .eq("user_id", accountId);
+      if (membershipError) throw membershipError;
+      const { error: userError } = await supabase.from("users").delete().eq("id", accountId);
+      if (userError) throw userError;
 }
 
 function encryptClaimCode(code) {
@@ -3621,6 +3729,215 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/schools/accounts/direct") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+
+        (async () => {
+            const supabase = requireSupabase();
+            const payload = await readJsonBody(req);
+            const user = await getAuthenticatedUser(req);
+            const accountRole = String(payload.accountRole || "").trim().toLowerCase();
+            const fullName = String(payload.fullName || "").trim();
+            const email = String(payload.email || "").trim().toLowerCase();
+            const studentId = String(payload.studentId || "").trim();
+            if (!["student", "teacher"].includes(accountRole)) {
+                throw httpError("Choose student or teacher for the new account.", 400);
+            }
+            if (!fullName || fullName.length > 120) {
+                throw httpError("A name of 1 to 120 characters is required.", 400);
+            }
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254) {
+                throw httpError("Enter a valid email address.", 400);
+            }
+            if (accountRole === "student" && studentId.length > 64) {
+                throw httpError("Student ID must be 64 characters or fewer.", 400);
+            }
+
+            let schoolId = String(payload.schoolId || user.school_id || "").trim();
+            if (!isGlobalAdministratorUser(user)) {
+                schoolId = await getAuthorizedSchoolId(req, user, schoolId);
+                await requireSchoolAdministratorMembership(user, schoolId);
+            }
+            if (!isUuid(schoolId)) throw httpError("A valid school is required.", 400);
+
+            const { data: school, error: schoolError } = await supabase
+                .from("schools")
+                .select("name")
+                .eq("id", schoolId)
+                .maybeSingle();
+            if (schoolError) throw schoolError;
+            if (!school) throw httpError("School not found.", 404);
+            const { data: matchingAccount, error: matchingAccountError } = await supabase
+                .from("users")
+                .select("id")
+                .eq("email", email)
+                .maybeSingle();
+            if (matchingAccountError) throw matchingAccountError;
+            if (matchingAccount) throw httpError("An account with this email already exists.", 409);
+
+            const { data: importRecord, error: importError } = await supabase
+                .from("roster_imports")
+                .insert({
+                    school_id: schoolId,
+                    uploaded_by: user.id,
+                    import_type: accountRole,
+                    creation_mode: "direct",
+                    filename: "manual_account_creation",
+                    status: "processing",
+                    total_count: 1
+                })
+                .select("id")
+                .single();
+            if (importError) throw importError;
+
+            const normalized = {
+                full_name: fullName,
+                email,
+                student_id: accountRole === "student" ? studentId || null : null
+            };
+            const { data: importRow, error: importRowError } = await supabase
+                .from("roster_import_rows")
+                .insert({
+                    import_id: importRecord.id,
+                    row_number: 2,
+                    raw_row: normalized,
+                    normalized_row: normalized,
+                    status: "accepted"
+                })
+                .select("id")
+                .single();
+            if (importRowError) throw importRowError;
+
+            const code = generateTeacherClaimCode();
+            const codeHash = crypto.createHash("sha256").update(normalizeClaimCode(code)).digest("hex");
+            let account;
+            let assignedStudentId = "";
+            let claimCreated = false;
+            try {
+                const created = await createDirectSchoolAccount(supabase, {
+                    schoolId,
+                    accountRole,
+                    fullName,
+                    email,
+                    studentId
+                });
+                account = created.account;
+                assignedStudentId = created.studentId;
+                const { data: claim, error: claimError } = await supabase
+                    .from("roster_claim_codes")
+                    .insert({
+                        import_row_id: importRow.id,
+                        school_id: schoolId,
+                        code_hash: codeHash,
+                        encrypted_code: encryptClaimCode(code),
+                        account_role: accountRole,
+                        full_name: fullName,
+                        email,
+                        student_id: assignedStudentId || null,
+                        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+                        setup_required: true
+                    })
+                    .select("id")
+                    .single();
+                if (claimError) throw claimError;
+                claimCreated = true;
+
+                let emailDelivery = { status: "queue_failed", queued: 0 };
+                try {
+                    const emailConfig = EmailService.getEmailConfig();
+                    if (emailConfig.mode !== "disabled" && !EmailService.isConfigured(emailConfig)) {
+                        emailDelivery = { status: "not_configured", queued: 0 };
+                    } else {
+                        const queued = await queueEmailOutboxJobs([{
+                            school_id: schoolId,
+                            import_id: importRecord.id,
+                            claim_id: claim.id,
+                            email_type: "roster_invitation",
+                            recipient_email: email,
+                            payload: { schoolName: school.name },
+                            dedupe_key: `roster:${claim.id}`
+                        }], emailConfig.mode);
+                        emailDelivery = {
+                            status: queued.queued ? "queued" : "suppressed",
+                            queued: queued.queued
+                        };
+                    }
+                } catch (error) {
+                    console.error("Could not queue direct account setup email:", error.message);
+                }
+
+                const completedAt = new Date().toISOString();
+                const { error: rowUpdateError } = await supabase
+                    .from("roster_import_rows")
+                    .update({
+                        status: "imported",
+                        claim_code_hash: codeHash,
+                        normalized_row: { ...normalized, student_id: assignedStudentId || null }
+                    })
+                    .eq("id", importRow.id);
+                const { error: importUpdateError } = await supabase
+                    .from("roster_imports")
+                    .update({
+                        status: "completed",
+                        processed_count: 1,
+                        accepted_count: 1,
+                        claim_count: 1,
+                        completed_at: completedAt
+                    })
+                    .eq("id", importRecord.id);
+                const auditWarning = rowUpdateError || importUpdateError
+                    ? "The account was created, but the audit record could not be fully updated."
+                    : "";
+                if (rowUpdateError) console.error("Could not update direct account import row:", rowUpdateError.message);
+                if (importUpdateError) console.error("Could not complete the direct account import record:", importUpdateError.message);
+                sendJson(res, 201, {
+                    success: true,
+                    account: { id: account.id, name: fullName, email, accountRole },
+                    studentId: assignedStudentId || null,
+                    emailDelivery,
+                    auditWarning
+                });
+            } catch (error) {
+                if (account && !claimCreated) {
+                    try {
+                        await removeDirectSchoolAccount(supabase, schoolId, account.id);
+                    } catch (cleanupError) {
+                        console.error("Could not roll back a direct account after setup-code failure:", cleanupError.message);
+                    }
+                }
+                if (!claimCreated) {
+                    const { error: rowFailureError } = await supabase
+                        .from("roster_import_rows")
+                        .update({ status: "rejected", errors: [error.message || "Account creation failed."] })
+                        .eq("id", importRow.id);
+                    if (rowFailureError) console.error("Could not mark failed direct account row:", rowFailureError.message);
+                    const { error: importFailureError } = await supabase
+                        .from("roster_imports")
+                        .update({ status: "failed", rejected_count: 1, completed_at: new Date().toISOString() })
+                        .eq("id", importRecord.id);
+                    if (importFailureError) console.error("Could not mark failed direct account import:", importFailureError.message);
+                }
+                throw error;
+            }
+        })().catch((error) => {
+            console.error("Direct school account creation failed:", error.message);
+            sendJson(res, error.statusCode || 500, {
+                success: false,
+                error: error.statusCode ? error.message : "The school account could not be created."
+            });
+        });
+        return;
+    }
+
     if (url.pathname === "/api/schools/roster-import") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -3654,6 +3971,10 @@ function handleRequest(req, res) {
             if (!["student", "teacher"].includes(importType)) {
                 throw httpError("Choose a supported CSV import type.", 400);
             }
+            const creationMode = String(payload.creationMode || "claim").trim().toLowerCase();
+            if (!["claim", "direct"].includes(creationMode)) {
+                throw httpError("Choose claim-code invitations or direct account creation.", 400);
+            }
 
             schoolId = String(payload.schoolId || user.school_id || "").trim();
             if (!isGlobalAdministrator) {
@@ -3678,8 +3999,11 @@ function handleRequest(req, res) {
                 const totalCount = Number(payload.totalCount);
                 const duplicateCount = Number(payload.duplicateCount || 0);
                 if (!Number.isInteger(totalCount) || totalCount < 1 || totalCount > 10000
+                    || (creationMode === "direct" && totalCount > 1000)
                     || !Number.isInteger(duplicateCount) || duplicateCount < 0 || duplicateCount > totalCount) {
-                    throw httpError("The roster import has an invalid row count.", 400);
+                    throw httpError(creationMode === "direct"
+                        ? "Direct account imports must contain 1,000 rows or fewer."
+                        : "The roster import has an invalid row count.", 400);
                 }
                 const { data: importRow, error } = await supabase
                     .from("roster_imports")
@@ -3687,6 +4011,7 @@ function handleRequest(req, res) {
                         school_id: schoolId,
                         uploaded_by: user.id,
                         import_type: importType,
+                        creation_mode: creationMode,
                         filename: String(payload.filename || `${importType}_import.csv`).trim(),
                         status: "processing",
                         total_count: totalCount,
@@ -3784,7 +4109,7 @@ function handleRequest(req, res) {
                     : {};
                 const [existingUsersResult, classesResult, schoolMembershipsResult] = await Promise.all([
                     supabase.from("users").select("id, email, name").limit(10000),
-                    importType === "student"
+                    importType === "student" && creationMode === "claim"
                         ? getPagedRows(() => supabase.from("classes")
                             .select("id, name, subject")
                             .eq("school_id", schoolId), ["id"]).then((data) => ({ data, error: null }))
@@ -3801,6 +4126,9 @@ function handleRequest(req, res) {
                         existingUsersResult.data || [],
                         schoolMembershipsResult.data || []
                     );
+                const allAccountsByEmail = new Map((existingUsersResult.data || [])
+                    .map((account) => [String(account.email || "").trim().toLowerCase(), account])
+                    .filter(([accountEmail]) => Boolean(accountEmail)));
                 const classes = (classesResult.data || []).map((classRow) => ({
                     id: String(classRow.id),
                     name: String(classRow.name || ""),
@@ -3841,7 +4169,9 @@ function handleRequest(req, res) {
                     normalized.class_id = matchedClass?.id || null;
 
                     const existing = normalized.email
-                        ? existingAccountsByEmail.get(normalized.email) || null
+                        ? (creationMode === "direct"
+                            ? allAccountsByEmail.get(normalized.email)
+                            : existingAccountsByEmail.get(normalized.email)) || null
                         : null;
                     const alreadyActiveTeacher = importType === "teacher"
                         && activeTeacherEmails.has(normalized.email);
@@ -3883,6 +4213,9 @@ function handleRequest(req, res) {
             const sourceRows = Array.isArray(payload.rows) ? payload.rows : [];
             if (!sourceRows.length) throw httpError("No roster rows were provided.", 400);
             if (sourceRows.length > 10000) throw httpError("A CSV import cannot contain more than 10,000 rows.", 400);
+            if (creationMode === "direct" && sourceRows.length > 1000) {
+                throw httpError("Direct account imports must contain 1,000 rows or fewer.", 400);
+            }
             if (sourceRows.some((row) => !row || typeof row !== "object" || Array.isArray(row))) {
                 throw httpError("Each CSV row must contain its mapped account details.", 400);
             }
@@ -3890,13 +4223,14 @@ function handleRequest(req, res) {
             if (!isUuid(importId)) throw httpError("A valid roster import is required.", 400);
             const { data: importRecord, error: importRecordError } = await supabase
                 .from("roster_imports")
-                .select("id, status, import_type, total_count, uploaded_by")
+                .select("id, status, import_type, creation_mode, total_count, uploaded_by")
                 .eq("id", importId)
                 .eq("school_id", schoolId)
                 .maybeSingle();
             if (importRecordError) throw importRecordError;
             if (!importRecord || importRecord.status !== "processing"
                 || importRecord.import_type !== importType
+                || String(importRecord.creation_mode || "claim") !== creationMode
                 || String(importRecord.uploaded_by) !== String(user.id)
                 || Number(importRecord.total_count) !== sourceRows.length) {
                 throw httpError("The roster import is unavailable or its row count changed. Start the import again.", 409);
@@ -3937,6 +4271,9 @@ function handleRequest(req, res) {
             }
             const { existingAccountsByEmail, activeTeacherEmails } =
                 RosterImportUtils.getSchoolRosterAccountIndex(existingAccounts, schoolMemberships);
+            const allAccountsByEmail = new Map(existingAccounts
+                .map((account) => [String(account.email || "").trim().toLowerCase(), account])
+                .filter(([accountEmail]) => Boolean(accountEmail)));
 
             const requestedClassIds = [...new Set(sourceRows.map((source) =>
                 String(source.normalized?.class_id || "").trim()
@@ -3969,30 +4306,44 @@ function handleRequest(req, res) {
                     const fullName = String(normalized.full_name || "").trim();
                     const errors = [
                         ...(!fullName ? ["Full name is required."] : []),
-                        ...(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? ["A valid email is required."] : []),
+                        ...(creationMode === "direct" && fullName.length > 120
+                            ? ["Full name must be 120 characters or fewer."]
+                            : []),
+                        ...(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
+                            || (creationMode === "direct" && email.length > 254)
+                            ? ["A valid email is required."]
+                            : []),
+                        ...(creationMode === "direct" && importType === "student"
+                            && String(normalized.student_id || "").trim().length > 64
+                            ? ["Student ID must be 64 characters or fewer."]
+                            : []),
                         ...(email && seenEmails.has(email) ? ["This email appears more than once in the CSV."] : [])
                     ];
                     if (email) seenEmails.add(email);
                     const classId = String(normalized.class_id || "").trim();
-                    if (importType === "student" && normalized.class_code
+                    if (creationMode === "claim" && importType === "student" && normalized.class_code
                         && !source.classAssignmentReviewed) {
                         errors.push("Choose a class assignment or explicitly leave the student unassigned.");
                     }
-                    if (classId && !validClassIds.has(classId)) {
+                    if (creationMode === "claim" && classId && !validClassIds.has(classId)) {
                         errors.push("The selected class does not belong to this school.");
                     }
-                    const isDuplicate = source.status === "duplicate" || existingAccountsByEmail.has(email);
-                    const duplicateDecision = isDuplicate
+                    const isDuplicate = creationMode === "direct"
+                        ? allAccountsByEmail.has(email)
+                        : existingAccountsByEmail.has(email);
+                    const duplicateDecision = isDuplicate && creationMode === "claim"
                         ? String(source.duplicateDecision || "skip")
-                        : null;
+                        : isDuplicate ? "skip" : null;
                     const alreadyActiveTeacher = importType === "teacher" && activeTeacherEmails.has(email);
                     const shouldImport = errors.length === 0
                         && !alreadyActiveTeacher
-                        && (!isDuplicate || duplicateDecision === "replace");
+                        && (!isDuplicate || (creationMode === "claim" && duplicateDecision === "replace"));
                     if (isDuplicate && !shouldImport && !errors.length) errors.push("Duplicate row skipped by administrator.");
                     if (alreadyActiveTeacher) errors.push("This person is already an active teacher in the school.");
                     const code = shouldImport
-                        ? importType === "teacher" ? generateTeacherClaimCode() : generateClaimCode()
+                        ? creationMode === "direct" || importType === "teacher"
+                            ? generateTeacherClaimCode()
+                            : generateClaimCode()
                         : null;
                     const codeHash = code
                         ? crypto.createHash("sha256").update(normalizeClaimCode(code)).digest("hex")
@@ -4003,7 +4354,7 @@ function handleRequest(req, res) {
                         normalized,
                         email,
                         fullName,
-                        classId: importType === "student" && classId ? classId : null,
+                        classId: creationMode === "claim" && importType === "student" && classId ? classId : null,
                         rowNumber,
                         errors,
                         isDuplicate,
@@ -4053,61 +4404,127 @@ function handleRequest(req, res) {
                 }
 
                 const claimItems = batch.filter((item) => item.shouldImport && item.storedRow?.id);
-                const claimPayload = claimItems.map((item) => ({
-                    import_row_id: item.storedRow.id,
-                    school_id: schoolId,
-                    code_hash: item.codeHash,
-                    encrypted_code: encryptClaimCode(item.code),
-                    account_role: importType,
-                    full_name: item.fullName,
-                    email: item.email,
-                    student_id: String(item.normalized.student_id || "").trim() || null,
-                    form: String(item.normalized.form || "").trim() || null,
-                    stream: String(item.normalized.stream || "").trim() || null,
-                    subjects: Array.isArray(item.normalized.subjects) ? item.normalized.subjects : [],
-                    class_code: String(item.normalized.class_code || "").trim() || null,
-                    class_id: item.classId,
-                    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-                }));
-                let claimInsertError = null;
-                if (claimPayload.length) {
-                    const { data: insertedClaims, error } = await supabase.from("roster_claim_codes")
-                        .insert(claimPayload)
-                        .select("id, import_row_id");
-                    claimInsertError = error;
-                    if (!claimInsertError) {
-                        const claimIdByRowId = new Map((insertedClaims || [])
-                            .map((claim) => [String(claim.import_row_id), claim.id]));
-                        for (const item of claimItems) {
-                            item.claimId = claimIdByRowId.get(String(item.storedRow.id)) || null;
-                        }
-                    }
-                }
-                if (!claimPayload.length || claimInsertError) {
-                    for (let index = 0; index < claimItems.length; index += 1) {
-                        const item = claimItems[index];
-                        if (!claimInsertError) break;
-                        const { data: insertedClaim, error } = await supabase.from("roster_claim_codes")
-                            .insert(claimPayload[index])
-                            .select("id")
-                            .single();
-                        if (error) {
-                            item.errors.push(`Could not create claim code: ${error.message}`);
-                            const { error: rowUpdateError } = await supabase.from("roster_import_rows")
-                                .update({ status: "rejected", errors: item.errors })
-                                .eq("id", item.storedRow.id);
-                            if (rowUpdateError) item.errors.push(`Could not update import history: ${rowUpdateError.message}`);
-                            failures.push({ rowNumber: item.rowNumber, email: item.email, errors: item.errors });
-                            continue;
-                        }
-                        item.claimId = insertedClaim.id;
-                        item.imported = true;
+                if (creationMode === "direct") {
+                    for (let directOffset = 0; directOffset < claimItems.length; directOffset += 10) {
+                        await Promise.all(claimItems.slice(directOffset, directOffset + 10).map(async (item) => {
+                            let createdAccount = null;
+                            try {
+                                const created = await createDirectSchoolAccount(supabase, {
+                                    schoolId,
+                                    accountRole: importType,
+                                    fullName: item.fullName,
+                                    email: item.email,
+                                    studentId: item.normalized.student_id
+                                });
+                                createdAccount = created.account;
+                                const { data: claim, error: claimError } = await supabase
+                                    .from("roster_claim_codes")
+                                    .insert({
+                                        import_row_id: item.storedRow.id,
+                                        school_id: schoolId,
+                                        code_hash: item.codeHash,
+                                        encrypted_code: encryptClaimCode(item.code),
+                                        account_role: importType,
+                                        full_name: item.fullName,
+                                        email: item.email,
+                                        student_id: created.studentId || null,
+                                        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+                                        setup_required: true
+                                    })
+                                    .select("id")
+                                    .single();
+                                if (claimError) throw claimError;
+                                item.claimId = claim.id;
+                                item.assignedStudentId = created.studentId;
+                                item.imported = true;
+                                const { error: rowUpdateError } = await supabase
+                                    .from("roster_import_rows")
+                                    .update({
+                                        status: "imported",
+                                        normalized_row: {
+                                            ...item.normalized,
+                                            student_id: created.studentId || null
+                                        }
+                                    })
+                                    .eq("id", item.storedRow.id);
+                                if (rowUpdateError) {
+                                    console.error("Could not save generated direct account student ID:", rowUpdateError.message);
+                                }
+                            } catch (error) {
+                                if (createdAccount) {
+                                    try {
+                                        await removeDirectSchoolAccount(supabase, schoolId, createdAccount.id);
+                                    } catch (cleanupError) {
+                                        console.error("Could not roll back a direct account after claim creation failed:", cleanupError.message);
+                                    }
+                                }
+                                item.errors.push(error.statusCode ? error.message : "Could not create the direct account or setup code.");
+                                const { error: rowUpdateError } = await supabase
+                                    .from("roster_import_rows")
+                                    .update({ status: "rejected", errors: item.errors, claim_code_hash: null })
+                                    .eq("id", item.storedRow.id);
+                                if (rowUpdateError) item.errors.push(`Could not update import history: ${rowUpdateError.message}`);
+                                failures.push({ rowNumber: item.rowNumber, email: item.email, errors: item.errors });
+                            }
+                        }));
                     }
                 } else {
-                    claimItems.forEach((item) => {
-                        item.imported = Boolean(item.claimId);
-                        if (!item.imported) item.errors.push("Claim code record could not be confirmed.");
-                    });
+                    const claimPayload = claimItems.map((item) => ({
+                        import_row_id: item.storedRow.id,
+                        school_id: schoolId,
+                        code_hash: item.codeHash,
+                        encrypted_code: encryptClaimCode(item.code),
+                        account_role: importType,
+                        full_name: item.fullName,
+                        email: item.email,
+                        student_id: String(item.normalized.student_id || "").trim() || null,
+                        form: String(item.normalized.form || "").trim() || null,
+                        stream: String(item.normalized.stream || "").trim() || null,
+                        subjects: Array.isArray(item.normalized.subjects) ? item.normalized.subjects : [],
+                        class_code: String(item.normalized.class_code || "").trim() || null,
+                        class_id: item.classId,
+                        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+                    }));
+                    let claimInsertError = null;
+                    if (claimPayload.length) {
+                        const { data: insertedClaims, error } = await supabase.from("roster_claim_codes")
+                            .insert(claimPayload)
+                            .select("id, import_row_id");
+                        claimInsertError = error;
+                        if (!claimInsertError) {
+                            const claimIdByRowId = new Map((insertedClaims || [])
+                                .map((claim) => [String(claim.import_row_id), claim.id]));
+                            for (const item of claimItems) {
+                                item.claimId = claimIdByRowId.get(String(item.storedRow.id)) || null;
+                            }
+                        }
+                    }
+                    if (!claimPayload.length || claimInsertError) {
+                        for (let index = 0; index < claimItems.length; index += 1) {
+                            const item = claimItems[index];
+                            if (!claimInsertError) break;
+                            const { data: insertedClaim, error } = await supabase.from("roster_claim_codes")
+                                .insert(claimPayload[index])
+                                .select("id")
+                                .single();
+                            if (error) {
+                                item.errors.push(`Could not create claim code: ${error.message}`);
+                                const { error: rowUpdateError } = await supabase.from("roster_import_rows")
+                                    .update({ status: "rejected", errors: item.errors })
+                                    .eq("id", item.storedRow.id);
+                                if (rowUpdateError) item.errors.push(`Could not update import history: ${rowUpdateError.message}`);
+                                failures.push({ rowNumber: item.rowNumber, email: item.email, errors: item.errors });
+                                continue;
+                            }
+                            item.claimId = insertedClaim.id;
+                            item.imported = true;
+                        }
+                    } else {
+                        claimItems.forEach((item) => {
+                            item.imported = Boolean(item.claimId);
+                            if (!item.imported) item.errors.push("Claim code record could not be confirmed.");
+                        });
+                    }
                 }
                 for (const item of batch) {
                     if (item.imported) {
@@ -6765,6 +7182,205 @@ function handleRequest(req, res) {
         return;
     }
 
+    if (url.pathname === "/api/auth/account-setup/verify") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const payload = await readJsonBody(req);
+            const email = String(payload.email || "").trim().toLowerCase();
+            const submittedCode = String(payload.claimCode || "").trim();
+            const claimCode = normalizeClaimCode(submittedCode);
+            if (email.length > 254 || submittedCode.length > 48
+                || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !claimCode) {
+                sendJson(res, 200, { success: true, verified: false });
+                return;
+            }
+            const address = String(req.socket?.remoteAddress || "unknown");
+            if (!isPasswordResetRequestAllowed(`direct-account-setup-ip:${address}`)
+                || !isPasswordResetRequestAllowed(`direct-account-setup-email:${email}`)) {
+                sendJson(res, 429, {
+                    success: false,
+                    error: "Too many verification attempts. Wait 15 minutes and try again."
+                });
+                return;
+            }
+
+            const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
+            const { data: claim, error: claimError } = await requireSupabase()
+                .from("roster_claim_codes")
+                .select("id, school_id, full_name, email, account_role")
+                .eq("email", email)
+                .eq("code_hash", codeHash)
+                .eq("setup_required", true)
+                .is("used_at", null)
+                .gt("expires_at", new Date().toISOString())
+                .maybeSingle();
+            if (claimError) throw claimError;
+            if (!claim || !["student", "teacher"].includes(String(claim.account_role || ""))) {
+                sendJson(res, 200, { success: true, verified: false });
+                return;
+            }
+            const { data: school, error: schoolError } = await requireSupabase()
+                .from("schools")
+                .select("name")
+                .eq("id", claim.school_id)
+                .maybeSingle();
+            if (schoolError) throw schoolError;
+            if (!school) {
+                sendJson(res, 200, { success: true, verified: false });
+                return;
+            }
+            sendJson(res, 200, {
+                success: true,
+                verified: true,
+                fullName: claim.full_name,
+                email: claim.email,
+                accountRole: claim.account_role,
+                schoolName: school.name
+            });
+        })().catch((error) => {
+            console.error("Direct account setup verification failed:", error.message);
+            sendJson(res, error.statusCode || 500, {
+                success: false,
+                error: error.statusCode ? error.message : "Account setup could not be verified."
+            });
+        });
+        return;
+    }
+
+    if (url.pathname === "/api/auth/account-setup/complete") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            const payload = await readJsonBody(req);
+            const email = String(payload.email || "").trim().toLowerCase();
+            const submittedCode = String(payload.claimCode || "").trim();
+            const claimCode = normalizeClaimCode(submittedCode);
+            const password = String(payload.password || "");
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254
+                || submittedCode.length > 48 || !claimCode) {
+                throw httpError("This account setup code is invalid or expired.", 400);
+            }
+            if (password.length < 12 || password.length > 1024) {
+                throw httpError("Choose a password with at least 12 characters.", 400);
+            }
+            const address = String(req.socket?.remoteAddress || "unknown");
+            if (!isPasswordResetRequestAllowed(`direct-account-complete-ip:${address}`)
+                || !isPasswordResetRequestAllowed(`direct-account-complete-email:${email}`)) {
+                throw httpError("Too many setup attempts. Wait 15 minutes and try again.", 429);
+            }
+            const passwordHash = await PasswordHash.hashPassword(password);
+            const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
+            const { data: completed, error } = await requireSupabase().rpc("complete_direct_account_setup", {
+                p_email: email,
+                p_code_hash: codeHash,
+                p_password_hash: passwordHash
+            });
+            if (error) throw error;
+            if (completed !== true) {
+                throw httpError("This account setup code is invalid, expired, or already used.", 400);
+            }
+            sendJson(res, 200, { success: true });
+        })().catch((error) => {
+            console.error("Direct account password setup failed:", error.message);
+            sendJson(res, error.statusCode || 500, {
+                success: false,
+                error: error.statusCode ? error.message : "Your account password could not be set."
+            });
+        });
+        return;
+    }
+
+    if (url.pathname === "/api/schools/verify-student-invitation") {
+        setCorsHeaders(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        if (req.method !== "POST") {
+            sendJson(res, 405, { error: "Method not allowed" });
+            return;
+        }
+        (async () => {
+            requireSupabase();
+            const payload = await readJsonBody(req);
+            const email = String(payload.email || "").trim().toLowerCase();
+            const submittedCode = String(payload.claimCode || "").trim();
+            const claimCode = normalizeClaimCode(submittedCode);
+            if (email.length > 254 || submittedCode.length > 48
+                || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !claimCode) {
+                sendJson(res, 200, { success: true, verified: false });
+                return;
+            }
+            const address = String(req.socket?.remoteAddress || "unknown");
+            if (!isPasswordResetRequestAllowed(`student-claim-ip:${address}`)
+                || !isPasswordResetRequestAllowed(`student-claim-email:${email}`)) {
+                sendJson(res, 429, {
+                    success: false,
+                    error: "Too many verification attempts. Wait 15 minutes and try again."
+                });
+                return;
+            }
+
+            const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
+            const { data: claim, error: claimError } = await supabase
+                .from("roster_claim_codes")
+                .select("school_id, full_name, email, account_role")
+                .eq("email", email)
+                .eq("code_hash", codeHash)
+                .is("used_at", null)
+                .gt("expires_at", new Date().toISOString())
+                .maybeSingle();
+            if (claimError) throw claimError;
+            if (!claim || (claim.account_role
+                && String(claim.account_role).toLowerCase() !== "student")) {
+                sendJson(res, 200, { success: true, verified: false });
+                return;
+            }
+            const { data: school, error: schoolError } = await supabase
+                .from("schools")
+                .select("id, name")
+                .eq("id", claim.school_id)
+                .maybeSingle();
+            if (schoolError) throw schoolError;
+            if (!school) {
+                sendJson(res, 200, { success: true, verified: false });
+                return;
+            }
+            sendJson(res, 200, {
+                success: true,
+                verified: true,
+                schoolId: school.id,
+                schoolName: school.name,
+                fullName: claim.full_name,
+                email: claim.email,
+                accountRole: "student"
+            });
+        })().catch((error) => sendJson(res, error.statusCode || 500, {
+            success: false,
+            error: error.message
+        }));
+        return;
+    }
+
     if (url.pathname === "/api/schools/import-match") {
         setCorsHeaders(res);
         if (req.method === "OPTIONS") {
@@ -6787,7 +7403,12 @@ function handleRequest(req, res) {
                 .eq("email", email)
                 .is("used_at", null)
                 .gt("expires_at", new Date().toISOString());
-            const claimCode = normalizeClaimCode(payload.claimCode);
+            const submittedClaimCode = String(payload.claimCode || "").trim();
+            const claimCode = normalizeClaimCode(submittedClaimCode);
+            if (submittedClaimCode && !claimCode) {
+                sendJson(res, 200, { success: true, matched: false });
+                return;
+            }
             if (claimCode) {
                 const codeHash = crypto.createHash("sha256").update(claimCode).digest("hex");
                 claimQuery = claimQuery.eq("code_hash", codeHash);
@@ -6909,9 +7530,20 @@ function handleRequest(req, res) {
                             return;
                         }
                         if (accountRole !== "student") throw httpError("This invitation has an unsupported account type.", 400);
+                        if (payload.termsAccepted !== true || payload.privacyAccepted !== true) {
+                            throw httpError("Confirm the Terms of Service and Privacy Policy before claiming this invitation.", 400);
+                        }
+                        const importedStudentId = String(claim.student_id || "").trim();
+                        const preferredName = String(payload.preferredName || "").trim();
+                        const phone = String(payload.phone || "").trim();
+                        if (preferredName.length > 100 || phone.length > 40) {
+                            throw httpError("Preferred name or phone number is too long.", 400);
+                        }
                         if (existingMembership && existingMembership.role !== "student") {
                             throw httpError("This account already has a different role in the school and cannot claim a student invitation.", 409);
                         }
+                        const studentId = importedStudentId || StudentClaimUtils.generateSchoolStudentId(user.id);
+                        const acceptedAt = new Date().toISOString();
                         if (!existingMembership) {
                             const { error: membershipError } = await supabase
                                 .from("school_memberships")
@@ -6928,12 +7560,16 @@ function handleRequest(req, res) {
                             .upsert({
                                 school_id: school.id,
                                 user_id: user.id,
-                                student_id: claim.student_id,
+                                student_id: studentId,
                                 form: claim.form,
                                 stream: claim.stream,
                                 subjects: claim.subjects || [],
                                 class_id: claim.class_id,
-                                updated_at: new Date().toISOString()
+                                preferred_name: preferredName || null,
+                                phone: phone || null,
+                                terms_accepted_at: acceptedAt,
+                                privacy_accepted_at: acceptedAt,
+                                updated_at: acceptedAt
                             }, { onConflict: "school_id,user_id" });
                         if (assignmentError) throw assignmentError;
                         if (claim.class_id) {
@@ -6965,6 +7601,7 @@ function handleRequest(req, res) {
                             alreadyMember: Boolean(existingMembership),
                             accountRole,
                             schoolRole: "student",
+                            studentId,
                             school_id: school.id
                         });
                         return;

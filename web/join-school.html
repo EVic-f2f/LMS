@@ -67,6 +67,10 @@
       <label class="auth-field" id="roster-code-wrap" hidden>Claim code
         <input id="roster-code" type="text" autocomplete="off" spellcheck="false" maxlength="48" placeholder="Enter your claim code">
       </label>
+      <label class="auth-checkbox" id="roster-consent-wrap" hidden>
+        <input id="roster-consent" type="checkbox">
+        <span>I confirm my details are accurate and agree to the VIC Systems Terms of Service and Privacy Policy.</span>
+      </label>
       <p class="message join-message" id="roster-dialog-message" role="status"></p>
       <div class="join-school-dialog-actions">
         <button type="button" class="app-secondary-button" id="roster-no">No</button>
@@ -103,6 +107,8 @@
       const rosterCopy = document.getElementById('roster-school-copy');
       const rosterCodeWrap = document.getElementById('roster-code-wrap');
       const rosterCodeInput = document.getElementById('roster-code');
+      const rosterConsentWrap = document.getElementById('roster-consent-wrap');
+      const rosterConsent = document.getElementById('roster-consent');
       const rosterDialogMessage = document.getElementById('roster-dialog-message');
       const rosterYes = document.getElementById('roster-yes');
       const rosterNo = document.getElementById('roster-no');
@@ -200,6 +206,8 @@
           importedSchoolMatch = result;
           rosterQuestion.textContent = `Is this your school: ${result.schoolName}?`;
           const isTeacherInvitation = result.accountRole === 'teacher';
+          rosterConsentWrap.hidden = isTeacherInvitation;
+          rosterConsent.checked = false;
           rosterInvitationType.textContent = isTeacherInvitation ? 'TEACHER INVITATION' : 'STUDENT INVITATION';
           rosterCopy.textContent = isTeacherInvitation
             ? 'We found a teacher invitation for your email. Your account will not be assigned to classes until the invitation is claimed.'
@@ -221,6 +229,8 @@
         rosterDialog.close();
         importedSchoolMatch = null;
         rosterCodeWrap.hidden = true;
+        rosterConsentWrap.hidden = true;
+        rosterConsent.checked = false;
         joinButton.textContent = ['Administrator', 'School Administrator'].includes(user?.status)
           ? 'Join School'
           : 'Request to Join';
@@ -241,6 +251,11 @@
           rosterCodeInput.focus();
           return;
         }
+        if (importedSchoolMatch.accountRole !== 'teacher' && !rosterConsent.checked) {
+          rosterDialogMessage.textContent = 'Confirm the Terms of Service and Privacy Policy to continue.';
+          rosterConsent.focus();
+          return;
+        }
         rosterYes.disabled = true;
         rosterDialogMessage.textContent = 'Verifying claim code...';
         try {
@@ -253,7 +268,9 @@
             body: JSON.stringify({
               schoolId: importedSchoolMatch.schoolId,
               schoolConfirmed: true,
-              claimCode: code
+              claimCode: code,
+              termsAccepted: importedSchoolMatch.accountRole === 'teacher' || rosterConsent.checked,
+              privacyAccepted: importedSchoolMatch.accountRole === 'teacher' || rosterConsent.checked
             })
           });
           const result = await response.json().catch(() => ({}));
@@ -261,6 +278,8 @@
           rosterDialog.close();
           importedSchoolMatch = null;
           rosterCodeInput.value = '';
+          rosterConsent.checked = false;
+          rosterConsentWrap.hidden = true;
           if (result.userStatus && user) {
             user.status = result.userStatus;
             user.school_id = result.school_id || user.school_id;

@@ -255,28 +255,41 @@ async function sendRosterInvitationEmail(email, invitation) {
     const claimCode = String(invitation.claimCode || "");
     const inviteUrl = String(invitation.inviteUrl || "");
     const accountExists = invitation.accountExists === true;
-    const actionLabel = accountExists ? "Sign in and accept invitation" : "Create your account and accept invitation";
-    const accountInstructions = accountExists
+    const accountSetup = invitation.accountSetup === true;
+    const actionLabel = accountSetup
+        ? "Set your VIC systems password"
+        : accountExists ? "Sign in and accept invitation" : "Create your account and accept invitation";
+    const accountInstructions = accountSetup
+        ? "Your school account is ready. Use the one-time code to set your password and access your account."
+        : accountExists
         ? "Sign in with the invited email address to continue."
         : "Create an account from the link below. Your name and email address will be filled in for you.";
     const text = [
         `Hello ${fullName},`,
         "",
-        `${schoolName} invited you to join VIC systems as a ${roleLabel}.`,
+        accountSetup
+            ? `${schoolName} created your VIC systems ${roleLabel} account.`
+            : `${schoolName} invited you to join VIC systems as a ${roleLabel}.`,
         accountInstructions,
-        `Invitation link: ${inviteUrl}`,
+        `${accountSetup ? "Password setup" : "Invitation"} link: ${inviteUrl}`,
         "",
-        "If needed, enter this one-time claim code after signing in:",
+        accountSetup
+            ? "Enter this one-time code to set your password:"
+            : "If needed, enter this one-time claim code after signing in:",
         "",
         claimCode,
         "",
-        "The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email."
+        `This code expires in 7 days. If you did not expect this ${accountSetup ? "account" : "invitation"}, you can ignore this email.`
     ].join("\n");
     await sendEmail({
         to: email,
-        subject: `${schoolName} invited you to VIC systems`,
+        subject: accountSetup
+            ? `Your ${schoolName} VIC systems account is ready`
+            : `${schoolName} invited you to VIC systems`,
         text,
-        html: `<p>Hello ${escapeHtml(fullName)},</p><p>${escapeHtml(schoolName)} invited you to join VIC systems as a ${roleLabel}.</p><p>${escapeHtml(accountInstructions)}</p><p><a href="${escapeHtml(inviteUrl)}">${escapeHtml(actionLabel)}</a></p><p>If needed, enter this one-time claim code after signing in:</p><p><strong>${escapeHtml(claimCode)}</strong></p><p>The invitation expires in 7 days. If you did not expect this invitation, you can ignore this email.</p>`
+        html: `<p>Hello ${escapeHtml(fullName)},</p><p>${escapeHtml(accountSetup
+            ? `${schoolName} created your VIC systems ${roleLabel} account.`
+            : `${schoolName} invited you to join VIC systems as a ${roleLabel}.`)}</p><p>${escapeHtml(accountInstructions)}</p><p><a href="${escapeHtml(inviteUrl)}">${escapeHtml(actionLabel)}</a></p><p>${accountSetup ? "Enter this one-time code to set your password:" : "If needed, enter this one-time claim code after signing in:"}</p><p><strong>${escapeHtml(claimCode)}</strong></p><p>This code expires in 7 days. If you did not expect this ${accountSetup ? "account" : "invitation"}, you can ignore this email.</p>`
     });
 }
 

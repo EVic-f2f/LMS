@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Set Up Account | VIC systems</title>
+  <meta name="description" content="Set the password for your school-created VIC systems account.">
+  <style>html, body { background: #080a0f; }</style>
+  <link rel="stylesheet" href="/styles/main.css">
+  <link rel="stylesheet" href="/styles/vicAuth.css">
+</head>
+<body class="auth-page public-vic student-claim-page">
+  <header class="auth-topbar">
+    <a class="auth-brand" href="vic-home.html" aria-label="VIC systems home">
+      <img src="/Storage/Image_assets/VIC-logo.svg" alt="">
+    </a>
+    <a class="auth-home-link auth-icon-link" href="vic-home.html" aria-label="VIC Home" title="VIC Home">
+      <img src="/Storage/Image_assets/home-smile-angle-svgrepo-com.svg" alt="">
+    </a>
+  </header>
+
+  <main class="auth-layout student-claim-layout">
+    <section class="auth-intro" aria-labelledby="account-setup-intro-title">
+      <p class="auth-eyebrow"><span aria-hidden="true"></span> YOUR SCHOOL ACCOUNT</p>
+      <h1 id="account-setup-intro-title">Your account<br>is ready.</h1>
+      <p class="auth-intro-copy">Verify the one-time code from your school and choose a password to access VIC systems.</p>
+      <div class="auth-principles" aria-label="Account setup">
+        <div><span>01</span><strong>Verify your code</strong></div>
+        <div><span>02</span><strong>Choose a password</strong></div>
+        <div><span>03</span><strong>Sign in</strong></div>
+      </div>
+    </section>
+
+    <section class="auth-card student-claim-card" aria-labelledby="account-setup-title">
+      <p class="auth-card-eyebrow">ACCOUNT SETUP</p>
+      <h2 id="account-setup-title">Set your password</h2>
+      <p class="auth-card-copy" id="account-setup-copy">Verify the code emailed to you by your school.</p>
+      <div class="student-claim-invite-summary" aria-label="Account details">
+        <div><span>ACCOUNT NAME</span><strong id="account-setup-name">Loading account details…</strong></div>
+        <div><span>ACCOUNT EMAIL</span><strong id="account-setup-email"></strong></div>
+      </div>
+
+      <section id="account-setup-verify-step" aria-labelledby="account-setup-verify-title">
+        <h3 id="account-setup-verify-title" class="student-claim-step-title">01 / Verify your code</h3>
+        <form id="account-setup-verify-form">
+          <label class="auth-field">
+            Claim code
+            <input id="account-setup-code" name="claimCode" type="text" autocomplete="off" spellcheck="false" maxlength="48" required>
+          </label>
+          <button class="auth-submit" id="account-setup-verify" type="submit">Verify code <span aria-hidden="true">→</span></button>
+        </form>
+      </section>
+
+      <section id="account-setup-password-step" hidden aria-labelledby="account-setup-password-title">
+        <h3 id="account-setup-password-title" class="student-claim-step-title">02 / Choose a password</h3>
+        <p class="student-claim-profile-copy">Verified for <strong id="account-setup-school"></strong> as <strong id="account-setup-role"></strong>.</p>
+        <form id="account-setup-password-form">
+          <div class="auth-form-grid">
+            <label class="auth-field">
+              Password
+              <input id="account-setup-password" name="password" type="password" autocomplete="new-password" minlength="12" required>
+            </label>
+            <label class="auth-field">
+              Confirm password
+              <input id="account-setup-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" required>
+            </label>
+          </div>
+          <button class="auth-submit" id="account-setup-submit" type="submit">Save password <span aria-hidden="true">→</span></button>
+        </form>
+      </section>
+
+      <p id="account-setup-message" class="message auth-message" role="status" aria-live="polite"></p>
+      <section id="account-setup-complete" class="student-claim-complete" hidden aria-live="polite">
+        <span class="student-claim-complete-mark" aria-hidden="true">✓</span>
+        <h3>Your password is set.</h3>
+        <p>Your school account is active. Sign in with your email and new password to continue.</p>
+        <a class="auth-submit student-claim-home-button" id="account-setup-sign-in" href="sign-in.html">Go to sign in <span aria-hidden="true">→</span></a>
+      </section>
+    </section>
+  </main>
+
+  <footer class="auth-footer">
+    <span>VIC systems <span aria-hidden="true">·</span> Software designed around organizations</span>
+    <a href="mailto:peters.matthewjay@gmail.com">peters.matthewjay@gmail.com</a>
+  </footer>
+
+  <script src="/Code/Modules/accountSetupPage.js"></script>
+</body>
+</html>

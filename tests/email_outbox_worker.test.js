@@ -78,11 +78,12 @@ test("outbox worker sends a roster invitation and marks it sent", async () => {
     assert.equal(sentInvitations[0].email, "student@example.com");
     assert.equal(sentInvitations[0].invitation.claimCode, "claim-code");
     assert.equal(sentInvitations[0].invitation.accountExists, false);
-    assert.equal(sentInvitations[0].invitation.inviteUrl.split("#")[0], "https://myvic.me/sign-up.html");
+    assert.equal(sentInvitations[0].invitation.inviteUrl.split("#")[0], "https://myvic.me/student-claim.html");
     const signupParams = new URLSearchParams(sentInvitations[0].invitation.inviteUrl.split("#")[1]);
     assert.equal(signupParams.get("invite"), "claim-code");
     assert.equal(signupParams.get("email"), "student@example.com");
     assert.equal(signupParams.get("name"), "Student Name");
+    assert.equal(signupParams.get("role"), "student");
     assert.equal(supabase.updates[0].status, "sent");
 });
 
@@ -121,7 +122,48 @@ test("outbox worker sends existing accounts to sign-in with their invitation", a
     const signInParams = new URLSearchParams(sentInvitations[0].invitation.inviteUrl.split("#")[1]);
     assert.equal(signInParams.get("invite"), "teacher-claim");
     assert.equal(signInParams.get("email"), "teacher@example.com");
+    assert.equal(signInParams.get("role"), "teacher");
     assert.equal(signInParams.has("name"), false);
+});
+
+test("outbox worker sends direct accounts to first-password setup", async () => {
+    const supabase = createSupabaseMock([{
+        id: "job-account-setup",
+        email_type: "roster_invitation",
+        recipient_email: "student@example.com",
+        claim_id: "claim-account-setup",
+        payload: { schoolName: "Example School" },
+        attempt_count: 1
+    }], {
+        full_name: "Student Name",
+        account_role: "student",
+        setup_required: true,
+        encrypted_code: "encrypted",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        used_at: null
+    }, { id: "user-direct" });
+    const sentInvitations = [];
+    const summary = await EmailOutboxWorker.processEmailOutboxBatch({
+        supabase,
+        emailService: {
+            getEmailMode: () => "production",
+            isRecipientAllowed: () => true,
+            async sendRosterInvitationEmail(email, invitation) {
+                sentInvitations.push({ email, invitation });
+            }
+        },
+        decryptClaimCode: () => "setup-code",
+        getAppBaseUrl: () => "https://myvic.me"
+    });
+
+    assert.equal(summary.sent, 1);
+    assert.equal(sentInvitations[0].invitation.accountSetup, true);
+    assert.equal(sentInvitations[0].invitation.accountExists, true);
+    assert.equal(sentInvitations[0].invitation.inviteUrl.split("#")[0], "https://myvic.me/account-setup.html");
+    const setupParams = new URLSearchParams(sentInvitations[0].invitation.inviteUrl.split("#")[1]);
+    assert.equal(setupParams.get("invite"), "setup-code");
+    assert.equal(setupParams.get("email"), "student@example.com");
+    assert.equal(setupParams.get("name"), "Student Name");
 });
 
 test("outbox worker sends an announcement using its queued snapshot", async () => {

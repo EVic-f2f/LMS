@@ -161,12 +161,16 @@ When a single release mixes levels, always bump only the highest level presentâ€
 - [x] Configure secure email delivery and implement one-time password reset links.
 - [x] Add durable queued delivery with retries for roster invitations and explicitly opted-in school announcement emails.
 - [x] Apply `Code/Database/email_outbox.sql` after `roster_imports.sql` and `school_announcements.sql` before deploying roster and announcement email delivery.
-- [ ] Verify roster invitation delivery and per-save announcement email opt-in in staging.
+- [x] Verify roster invitation delivery and per-save announcement email opt-in in staging.
 - [x] Process roster rows and claim codes in batches with progress and per-row failure reports.
 - [x] Apply `roster_batch_assignments.sql` after `roster_imports.sql` and `teacher_claim_import.sql`.
 - [x] Apply `teacher_claim_import.sql` in Supabase.
 - [x] Validate teacher invite, activation, and class assignment in Supabase.
-- [ ] Build the student claim page.
+- [x] Build the student claim page.
+- [ ] Apply `Code/Database/student_claim_profile.sql` before enabling the student claim page.
+- [x] Add School Administrator direct account creation for students and teachers, with one-time first-password setup codes.
+- [x] Add direct account CSV creation alongside the single-account form.
+- [ ] Apply `Code/Database/direct_account_creation.sql` after `roster_imports.sql`, `teacher_claim_import.sql`, `roster_batch_assignments.sql`, `email_outbox.sql`, and `password_reset_email.sql` before enabling direct account creation.
 - [x] Restricted roster-import tables from `PUBLIC`, `anon`, and `authenticated`.
 - [x] Granted server access through `service_role`.
 - [x] Run the finalized roster-import SQL in Supabase.
@@ -197,8 +201,10 @@ When a single release mixes levels, always bump only the highest level presentâ€
 - School Administrators can regenerate unused codes.
 - Codes are available through email invitations, printable/exportable lists, and administrator copy actions.
 - Students may also be provisioned through a claim flow tied to the school roster.
-- Student claiming requires full name, email, student ID, and claim code.
-- The claim page collects password, preferred name, phone number, terms/privacy confirmation.
+- Student claiming verifies the imported name, email, and claim code before collecting the account profile.
+- Student IDs come from the school roster or are assigned by VIC; students cannot choose them.
+- If an imported student has no student ID, assign a school-friendly ID during claim.
+- After verification, the claim page collects a new-account password, display name, phone number, and terms/privacy confirmation; existing accounts sign in.
 - Claim mismatches allow repeated retries.
 - The wizard UI should follow the existing quiz full-page/dialog style and presentation pattern.
 - Onboarding should be available from both School Settings and Administration.

@@ -100,6 +100,7 @@ const Settings = {
     if (!canManageTimetable && this.activeTab === "timetable") this.activeTab = "edit";
     if (!canManageTimetable && this.activeTab === "staff") this.activeTab = "edit";
     if (!canManageTimetable && this.activeTab === "students") this.activeTab = "edit";
+    if (!canManageTimetable && this.activeTab === "direct-accounts") this.activeTab = "edit";
     if (this.settingsExpandedSection === null) {
       this.settingsExpandedSection = ["academic", "imports"].includes(this.activeTab) ? this.activeTab : "";
     }
@@ -129,7 +130,7 @@ const Settings = {
         </section>
         <div class="settings-intro">
           <div><div class="section-eyebrow">PREFERENCES</div><h2>School settings</h2></div>
-          <p>Manage your school's identity, academic structure, timetable, student CSV imports, grade weights, and API connection. <a class="docs-inline-link" href="/Docs/doc.html#school-settings" target="_blank" rel="noopener" aria-label="Read settings documentation" title="Read settings documentation"><span class="icon-mask icon-info" aria-hidden="true"></span></a></p>
+          <p>Manage your school's identity, academic structure, timetable, student CSV imports, direct account creation, grade weights, and API connection. <a class="docs-inline-link" href="/Docs/doc.html#school-settings" target="_blank" rel="noopener" aria-label="Read settings documentation" title="Read settings documentation"><span class="icon-mask icon-info" aria-hidden="true"></span></a></p>
         </div>
         <aside class="class-workspace-sidebar settings-context-sidebar${this.settingsSidebarCollapsed ? " is-collapsed" : ""}${this.settingsDrawerOpen ? " is-open" : ""}" id="settings-context-sidebar" aria-label="Settings sections">
           <div class="class-workspace-sidebar-header">
@@ -145,6 +146,7 @@ const Settings = {
             <div class="settings-nav-group">
               <span class="settings-nav-label">School</span>
               <button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "edit" ? " active" : ""}" data-settings-tab="edit" aria-label="Edit School" title="Edit School"${this.activeTab === "edit" ? ' aria-current="page"' : ""}>${UI.workspaceIcon("edit-school")}<span class="class-workspace-nav-label">Edit School</span></button>
+              ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "direct-accounts" ? " active" : ""}" data-settings-tab="direct-accounts" aria-label="Create accounts" title="Create accounts">${UI.workspaceIcon("live-accounts")}<span class="class-workspace-nav-label">Create accounts</span></button>` : ""}
               ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "staff" ? " active" : ""}" data-settings-tab="staff" aria-label="Staff" title="Staff">${UI.workspaceIcon("staff")}<span class="class-workspace-nav-label">Staff</span></button>` : ""}
               ${canManageTimetable ? `<button type="button" class="settings-tab class-tab-btn class-workspace-nav-button${this.activeTab === "students" ? " active" : ""}" data-settings-tab="students" aria-label="Students" title="Students">${UI.workspaceIcon("live-accounts")}<span class="class-workspace-nav-label">Students</span></button>` : ""}
             </div>
@@ -223,6 +225,9 @@ const Settings = {
           <section class="settings-panel ${this.activeTab === "imports" ? "active" : ""}" data-settings-panel="imports">
             <div data-csv-import-panel></div>
           </section>
+          ${canManageTimetable ? `<section class="settings-panel ${this.activeTab === "direct-accounts" ? "active" : ""}" data-settings-panel="direct-accounts">
+            <div data-direct-account-panel></div>
+          </section>` : ""}
           <section class="settings-panel ${this.activeTab === "gradeweights" ? "active" : ""}" data-settings-panel="gradeweights">
             <div class="settings-panel-heading"><h3>Grade weights</h3><p>Set the school default and add scoped weight rules for reporting periods, forms, subjects, or form-and-subject combinations.</p></div>
             <div class="grade-weight-grid">
@@ -315,8 +320,8 @@ const Settings = {
       AcademicStructure.load(academicContent);
     }
     this.applySettingsDisclosureState();
-    const settingsActions = container.querySelector(".settings-actions");
-    if (settingsActions) settingsActions.hidden = ["timetable", "staff", "students"].includes(this.activeTab);
+    const settingsActions = container.querySelector("#settings-form > .settings-actions");
+    if (settingsActions) settingsActions.hidden = ["timetable", "staff", "students", "direct-accounts"].includes(this.activeTab);
     if (this.activeTab === "timetable") {
       this.loadTimetable(container.querySelector("[data-timetable-content]"));
     }
@@ -338,6 +343,7 @@ const Settings = {
       activeAcademicSection.setAttribute("aria-current", "page");
     }
     this.renderImportPanel(container);
+    this.renderDirectAccountsPanel(container);
     container.dataset.settingsLoaded = "true";
     UI.finishAsyncUpdate(container);
   },
@@ -480,6 +486,102 @@ const Settings = {
         importingTeachers ? "teacher" : "student"
       );
     }
+  },
+
+  renderDirectAccountsPanel(container) {
+    const panel = container.querySelector("[data-direct-account-panel]");
+    if (!panel) return;
+    panel.innerHTML = `
+      <div class="settings-panel-heading">
+        <h3>Create school accounts</h3>
+        <p>Accounts and school roles are created immediately. A one-time code is emailed so the user can set their first password. Student placement and teacher class assignments can be done later.</p>
+      </div>
+      <section class="settings-panel-heading" aria-labelledby="direct-account-single-title">
+        <h4 id="direct-account-single-title">Create one account</h4>
+        <p>Enter the account name and email. Student IDs may be supplied by the school or generated by VIC.</p>
+      </section>
+      <div class="grade-weight-grid" data-direct-account-form>
+        <label class="settings-field"><span>Account type</span>
+          <select class="settings-input" data-direct-role>
+            <option value="student">Student</option>
+            <option value="teacher">Teacher</option>
+          </select>
+        </label>
+        <label class="settings-field"><span>Full name</span><input class="settings-input" data-direct-name type="text" maxlength="120" required></label>
+        <label class="settings-field"><span>Email</span><input class="settings-input" data-direct-email type="email" maxlength="254" required></label>
+        <label class="settings-field" data-direct-student-id-field><span>School student ID (optional)</span><input class="settings-input" data-direct-student-id type="text" maxlength="64"></label>
+      </div>
+      <div class="settings-actions">
+        <p class="settings-save-status" data-direct-account-status role="status" aria-live="polite"></p>
+        <button type="button" class="app-primary-button" data-direct-create> Create account &amp; email setup code</button>
+      </div>
+      <section class="settings-panel-heading" aria-labelledby="direct-account-csv-title">
+        <h4 id="direct-account-csv-title">Create accounts from CSV</h4>
+        <p>Bulk creation accepts a full name and email for both roles. Student CSVs may also include a school-issued student ID.</p>
+        <div class="settings-actions">
+          <button type="button" class="app-secondary-button" data-direct-csv="student">Create student accounts from CSV</button>
+          <button type="button" class="app-secondary-button" data-direct-csv="teacher">Create teacher accounts from CSV</button>
+        </div>
+      </section>
+    `;
+    const roleInput = panel.querySelector("[data-direct-role]");
+    const studentIdField = panel.querySelector("[data-direct-student-id-field]");
+    const status = panel.querySelector("[data-direct-account-status]");
+    roleInput.addEventListener("change", () => {
+      studentIdField.hidden = roleInput.value !== "student";
+    });
+    panel.querySelector("[data-direct-create]").addEventListener("click", async () => {
+      status.textContent = "";
+      status.classList.remove("is-error", "is-success");
+      const name = panel.querySelector("[data-direct-name]");
+      const email = panel.querySelector("[data-direct-email]");
+      const studentId = panel.querySelector("[data-direct-student-id]");
+      if (!name.reportValidity() || !email.reportValidity()) return;
+
+      const button = panel.querySelector("[data-direct-create]");
+      button.disabled = true;
+      status.textContent = "Creating account and setup code...";
+      try {
+        const token = localStorage.getItem(Auth.SESSION_KEY);
+        const response = await fetch("/api/schools/accounts/direct", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            schoolId: App.currentSchoolId || Auth.getCurrentUser()?.school_id,
+            accountRole: roleInput.value,
+            fullName: name.value.trim(),
+            email: email.value.trim(),
+            studentId: roleInput.value === "student" ? studentId.value.trim() : ""
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) {
+          throw new Error(result.error || "Could not create the account.");
+        }
+        name.value = "";
+        email.value = "";
+        studentId.value = "";
+        status.textContent = result.emailDelivery?.status === "queued"
+          ? `Account created. A password setup code was queued for ${result.account.email}.`
+          : `Account created, but setup email status is ${result.emailDelivery?.status || "unknown"}. Check Unverified Accounts to retrieve the code.`;
+        if (result.auditWarning) status.textContent += ` ${result.auditWarning}`;
+        status.classList.add(result.emailDelivery?.status === "queued" ? "is-success" : "is-error");
+        if (result.studentId) status.textContent += ` Student ID: ${result.studentId}.`;
+      } catch (error) {
+        status.textContent = error.message || "Could not create the account.";
+        status.classList.add("is-error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+    panel.querySelectorAll("[data-direct-csv]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (typeof RosterImport !== "undefined") RosterImport.open(button.dataset.directCsv, "direct");
+      });
+    });
   },
 
   async requestTimetable(payload = null, queryYearId = "") {

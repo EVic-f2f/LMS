@@ -8,6 +8,7 @@ const RosterImport = {
   columnMap: {},
   preview: null,
   importType: "student",
+  creationMode: "claim",
 
   escapeHtml(value) {
     return String(value || "").replace(/[&<>"']/g, (character) => ({
@@ -39,6 +40,7 @@ const RosterImport = {
       body: JSON.stringify({
         action,
         importType: this.importType,
+        creationMode: this.creationMode,
         schoolId,
         ...payload
       })
@@ -94,7 +96,7 @@ const RosterImport = {
     return dialog;
   },
 
-  open(importType = "student") {
+  open(importType = "student", creationMode = "claim") {
     if (window.innerWidth < 900) {
       AppDialogs.alert("CSV imports are desktop-only. Open VIC Systems on a wider desktop window.", {
         title: "Desktop required"
@@ -102,6 +104,7 @@ const RosterImport = {
       return;
     }
     this.importType = importType === "teacher" ? "teacher" : "student";
+    this.creationMode = creationMode === "direct" ? "direct" : "claim";
     this.step = 1;
     this.filename = "";
     this.csv = "";
@@ -110,9 +113,9 @@ const RosterImport = {
     this.preview = null;
     this.previewResult = null;
     const dialog = this.createDialog();
-    dialog.querySelector("#roster-import-title").textContent = this.importType === "teacher"
-      ? "Import teacher invitations"
-      : "Import student roster";
+    dialog.querySelector("#roster-import-title").textContent = this.creationMode === "direct"
+      ? `Create ${this.importType} accounts from CSV`
+      : this.importType === "teacher" ? "Import teacher invitations" : "Import student roster";
     this.goToStep(1);
     dialog.showModal();
   },
@@ -125,6 +128,11 @@ const RosterImport = {
   },
 
   getCanonicalHeaders() {
+    if (this.creationMode === "direct") {
+      return this.importType === "teacher"
+        ? [["full_name", "Full name"], ["email", "Email"]]
+        : [["full_name", "Full name"], ["email", "Email"], ["student_id", "Student ID (optional)"]];
+    }
     if (this.importType === "teacher") {
       return [
         ["full_name", "Full name"],
@@ -191,7 +199,9 @@ const RosterImport = {
     back.hidden = step === 1 || step === 5;
     next.hidden = step === 5;
     next.textContent = step === 4
-      ? (this.importType === "teacher" ? "Create teacher invitations" : "Import roster")
+      ? this.creationMode === "direct"
+        ? "Create accounts"
+        : (this.importType === "teacher" ? "Create teacher invitations" : "Import roster")
       : "Next";
     this.setStatus("");
 
@@ -205,16 +215,19 @@ const RosterImport = {
   renderUpload() {
     const body = this.dialog.querySelector("[data-roster-body]");
     const isTeacher = this.importType === "teacher";
+    const direct = this.creationMode === "direct";
     body.innerHTML = `
       <section class="roster-import-page">
         <div class="roster-import-heading">
-          <div><div class="section-eyebrow">STEP 1</div><h3>${isTeacher ? "Upload teacher CSV" : "Upload roster CSV"}</h3></div>
+          <div><div class="section-eyebrow">STEP 1</div><h3>${direct
+            ? `Upload ${isTeacher ? "teacher" : "student"} accounts CSV`
+            : isTeacher ? "Upload teacher CSV" : "Upload roster CSV"}</h3></div>
           <span class="roster-import-required">Desktop upload</span>
         </div>
         <label class="roster-import-drop">
           <input type="file" accept=".csv,text/csv" data-roster-file>
           <strong>Choose CSV file</strong>
-          <span>Maximum 2 MB · comma-separated values</span>
+          <span>Maximum 2 MB · comma-separated values${direct ? " · up to 1,000 accounts, created immediately" : ""}</span>
         </label>
         ${this.filename ? `<p class="roster-import-file">Selected: <strong>${this.escapeHtml(this.filename)}</strong></p>` : ""}
       </section>
@@ -335,10 +348,11 @@ const RosterImport = {
     const body = this.dialog.querySelector("[data-roster-body]");
     const rows = this.preview?.rows || [];
     const isTeacher = this.importType === "teacher";
+    const direct = this.creationMode === "direct";
     body.innerHTML = `
       <section class="roster-import-page">
         <div class="roster-import-heading">
-          <div><div class="section-eyebrow">STEP 3</div><h3>Preview and resolve rows</h3></div>
+          <div><div class="section-eyebrow">STEP 3</div><h3>${direct ? "Preview accounts to create" : "Preview and resolve rows"}</h3></div>
           <div class="roster-import-summary">
             <span>${this.preview.summary.accepted} accepted</span>
             <span>${this.preview.summary.duplicates} duplicates</span>
@@ -347,14 +361,18 @@ const RosterImport = {
         </div>
         <div class="roster-import-table-wrap">
           <table class="roster-import-table">
-            <thead><tr><th>Row</th><th>Name</th><th>Email</th>${isTeacher ? "" : "<th>Form</th><th>Stream</th><th>Subjects</th><th>Class assignment</th>"}<th>Status</th><th>Duplicate</th></tr></thead>
+            <thead><tr><th>Row</th><th>Name</th><th>Email</th>${direct && !isTeacher
+              ? "<th>Student ID</th>"
+              : !direct && !isTeacher ? "<th>Form</th><th>Stream</th><th>Subjects</th><th>Class assignment</th>" : ""}<th>Status</th><th>Duplicate</th></tr></thead>
             <tbody>
               ${rows.map((row, index) => `
                 <tr data-roster-row="${index}">
                   <td>${row.rowNumber}</td>
                   <td><input data-roster-field="full_name" value="${this.escapeHtml(row.normalized.full_name)}"></td>
                   <td><input data-roster-field="email" value="${this.escapeHtml(row.normalized.email)}"></td>
-                  ${isTeacher ? "" : `<td><input data-roster-field="form" value="${this.escapeHtml(row.normalized.form)}"></td>
+                  ${direct && !isTeacher
+                    ? `<td><input data-roster-field="student_id" value="${this.escapeHtml(row.normalized.student_id || "")}" aria-label="Optional student ID"></td>`
+                    : !direct && !isTeacher ? `<td><input data-roster-field="form" value="${this.escapeHtml(row.normalized.form)}"></td>
                   <td><input data-roster-field="stream" value="${this.escapeHtml(row.normalized.stream)}"></td>
                   <td><input data-roster-field="subjects" value="${this.escapeHtml(row.normalized.subjects.join(", "))}"></td>
                   <td><select data-roster-class="${index}">
@@ -364,13 +382,15 @@ const RosterImport = {
                     ${(this.preview.classOptions || []).map((classOption) =>
                       `<option value="${this.escapeHtml(classOption.id)}" ${String(row.normalized.class_id || "") === String(classOption.id) ? "selected" : ""}>${this.escapeHtml(classOption.label)}</option>`
                     ).join("")}
-                  </select></td>`}
+                  </select></td>` : ""}
                   <td data-roster-status>${this.renderRowStatus(row)}</td>
                   <td>
                     ${row.alreadyActiveTeacher
                       ? '<span class="roster-import-ready">Already an active teacher</span>'
                       : row.duplicate
-                      ? `<select data-roster-duplicate><option value="skip">Skip</option><option value="replace">${isTeacher ? "Create teacher invitation" : "Generate replacement claim"}</option></select>`
+                      ? direct
+                        ? '<span class="roster-import-warning">Account already exists; skipped</span>'
+                        : `<select data-roster-duplicate><option value="skip">Skip</option><option value="replace">${isTeacher ? "Create teacher invitation" : "Generate replacement claim"}</option></select>`
                       : "—"}
                   </td>
                 </tr>
@@ -391,11 +411,27 @@ const RosterImport = {
           const key = input.dataset.rosterField;
           if (key === "subjects") rows[index].normalized.subjects = input.value.split(",").map((value) => value.trim()).filter(Boolean);
           else rows[index].normalized[key] = input.value.trim();
+          if (key === "email") {
+            rows[index].duplicate = null;
+            rows[index].alreadyActiveTeacher = false;
+            if (tr.lastElementChild) tr.lastElementChild.textContent = "—";
+          }
           const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rows[index].normalized.email);
           rows[index].errors = [];
           if (!rows[index].normalized.full_name) rows[index].errors.push("Full name is required.");
           if (!emailValid) rows[index].errors.push("A valid email is required.");
-          const missingEmailWarning = "Email is missing; this row cannot receive an invitation.";
+          if (direct && rows[index].normalized.full_name.length > 120) {
+            rows[index].errors.push("Full name must be 120 characters or fewer.");
+          }
+          if (direct && rows[index].normalized.email.length > 254) {
+            rows[index].errors.push("Email must be 254 characters or fewer.");
+          }
+          if (direct && !isTeacher && String(rows[index].normalized.student_id || "").length > 64) {
+            rows[index].errors.push("Student ID must be 64 characters or fewer.");
+          }
+              const missingEmailWarning = direct
+                ? "Email is missing; this row cannot receive an account setup code."
+                : "Email is missing; this row cannot receive an invitation.";
           rows[index].warnings = (rows[index].warnings || []).filter((warning) => warning !== missingEmailWarning);
           if (!rows[index].normalized.email) rows[index].warnings.push(missingEmailWarning);
           rows[index].status = rows[index].errors.length ? "rejected" : rows[index].duplicate ? "duplicate" : "accepted";
@@ -412,14 +448,17 @@ const RosterImport = {
     const accepted = rows.filter((row) => row.status === "accepted").length;
     const duplicates = rows.filter((row) => row.status === "duplicate").length;
     const rejected = rows.filter((row) => row.status === "rejected").length;
+    const direct = this.creationMode === "direct";
     body.innerHTML = `
       <section class="roster-import-page roster-import-confirm">
         <div><div class="section-eyebrow">STEP 4</div><h3>Confirm import</h3></div>
-        <p>${this.importType === "teacher"
-          ? "Teacher codes are one-time, high-entropy invitations. A teacher is not assigned to a class until claiming the invitation and activating their account."
-        : "Review the resolved form, stream, subject, and class assignments. Students are enrolled in the selected class when they claim their invitation."}</p>
+        <p>${direct
+          ? "Accounts and school roles are created immediately. A one-time code is emailed so each person can set their first password. Students without a school-provided ID receive a friendly VIC ID."
+          : this.importType === "teacher"
+            ? "Teacher codes are one-time, high-entropy invitations. A teacher is not assigned to a class until claiming the invitation and activating their account."
+            : "Review the resolved form, stream, subject, and class assignments. Students are enrolled in the selected class when they claim their invitation."}</p>
         <div class="roster-import-confirm-grid">
-          <article><strong>${accepted}</strong><span>${this.importType === "teacher" ? "Teacher invitations" : "Accounts to claim"}</span></article>
+          <article><strong>${accepted}</strong><span>${direct ? "Accounts created now" : this.importType === "teacher" ? "Teacher invitations" : "Accounts to claim"}</span></article>
           <article><strong>${duplicates}</strong><span>Duplicate decisions</span></article>
           <article><strong>${rejected}</strong><span>Rows skipped</span></article>
         </div>
@@ -430,7 +469,9 @@ const RosterImport = {
   async confirmImport() {
     const next = this.dialog.querySelector("[data-roster-next]");
     next.disabled = true;
-    this.setStatus(this.importType === "teacher" ? "Preparing teacher invitations..." : "Preparing roster import...");
+    this.setStatus(this.creationMode === "direct"
+      ? "Preparing direct account creation..."
+      : this.importType === "teacher" ? "Preparing teacher invitations..." : "Preparing roster import...");
     const rows = (this.preview?.rows || []).map((row, index) => {
       const tr = this.dialog.querySelector(`[data-roster-row="${index}"]`);
       return {
@@ -534,8 +575,8 @@ const RosterImport = {
       dialog.querySelector("[data-roster-progress-close]").addEventListener("click", () => dialog.close());
     }
     this.progressDialog.querySelector("[data-roster-progress-title]").textContent = this.importType === "teacher"
-      ? "Creating teacher invitations"
-      : "Importing student roster";
+      ? this.creationMode === "direct" ? "Creating teacher accounts" : "Creating teacher invitations"
+      : this.creationMode === "direct" ? "Creating student accounts" : "Importing student roster";
     this.progressDialog.dataset.importId = importId;
     this.progressDialog.showModal();
     this.updateProgressDialog({
@@ -563,15 +604,17 @@ const RosterImport = {
     dialog.querySelector("[role='progressbar']").setAttribute("aria-valuenow", String(percentage));
     dialog.querySelector("[data-roster-progress-rows]").textContent = String(processed);
     dialog.querySelector("[data-roster-progress-accounts]").textContent = String(accepted);
-    dialog.querySelector("[data-roster-progress-account-label]").textContent = this.importType === "teacher"
-      ? "Invitations created"
-      : "Accounts/claims created";
+    dialog.querySelector("[data-roster-progress-account-label]").textContent = this.creationMode === "direct"
+      ? "Accounts created"
+      : this.importType === "teacher" ? "Invitations created" : "Accounts/claims created";
     dialog.querySelector("[data-roster-progress-claims]").textContent = String(claimCount);
     dialog.querySelector("[data-roster-progress-rejected]").textContent = String(rejected);
     dialog.querySelector("[data-roster-progress-elapsed]").textContent = `${minutes}:${seconds}`;
     let progressMessage = update.complete
       ? rejected ? `Import complete with ${rejected} row${rejected === 1 ? "" : "s"} skipped or failed.` : "Import complete."
-      : (this.importType === "teacher" ? "Preparing secure teacher invitations..." : "Creating accounts and claim codes...");
+      : this.creationMode === "direct"
+        ? "Creating accounts and first-access codes..."
+        : (this.importType === "teacher" ? "Preparing secure teacher invitations..." : "Creating accounts and claim codes...");
     if (update.complete && update.emailDelivery) {
       const delivery = update.emailDelivery;
       if (delivery.status === "queued") {
@@ -668,7 +711,9 @@ const RosterImport = {
       <section class="roster-import-page">
         <div class="roster-import-success">
           <span class="roster-import-success-icon">✓</span>
-          <div><div class="section-eyebrow">STEP 5</div><h3>${this.importType === "teacher" ? "Teacher invitations ready" : "Roster import complete"}</h3></div>
+          <div><div class="section-eyebrow">STEP 5</div><h3>${this.creationMode === "direct"
+            ? `${this.importType === "teacher" ? "Teacher" : "Student"} accounts created`
+            : this.importType === "teacher" ? "Teacher invitations ready" : "Roster import complete"}</h3></div>
         </div>
         <div class="roster-import-confirm-grid">
           <article><strong>${result.summary?.accepted || 0}</strong><span>Accepted</span></article>
