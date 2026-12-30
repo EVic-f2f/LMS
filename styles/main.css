@@ -2614,12 +2614,22 @@ body.lms-app .settings-color {
 
 body.lms-app .settings-actions {
   display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   margin: 0;
   padding-top: 18px;
   border-top: 1px solid var(--app-line);
+}
+
+body.lms-app .settings-actions > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 body.lms-app .settings-action-buttons {
@@ -6344,6 +6354,10 @@ body.lms-app .quiz-grade-cell {
 
 .academic-editor-actions {
   display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
@@ -6352,6 +6366,7 @@ body.lms-app .quiz-grade-cell {
 }
 
 .academic-editor-actions > button {
+  white-space: normal;
   min-width: 0;
   max-width: 100%;
 }
@@ -6364,16 +6379,21 @@ body.lms-app .quiz-grade-cell {
 }
 
 .academic-editor-table-wrap {
+  display: block;
   width: 100%;
   max-width: 100%;
-  overflow: auto;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--app-line);
   border-radius: 12px;
   overscroll-behavior-x: contain;
 }
 
 .academic-editor-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -6914,6 +6934,12 @@ body.lms-app .settings-form {
 body.lms-app .settings-panel {
   width: 100%;
   max-width: none;
+  min-width: 0;
+}
+
+body.lms-app #academic-structure-content {
+  max-width: 100%;
+  min-width: 0;
 }
 
 body.lms-app .settings-panel-heading {
