@@ -7045,7 +7045,7 @@ body.lms-app .settings-panel-heading {
   position: fixed;
   z-index: 850;
   top: var(--topbar-height);
-  right: calc(clamp(20px, 4vw, 56px) + clamp(20px, 3vw, 30px));
+  right: 0;
   bottom: 0;
   display: flex;
   width: 244px;
