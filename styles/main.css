@@ -7024,7 +7024,7 @@ body.lms-app .settings-panel-heading {
 
 .settings-context-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  grid-template-columns: minmax(0, 1fr) 244px;
   gap: 22px;
   align-items: start;
 }
@@ -7042,19 +7042,28 @@ body.lms-app .settings-panel-heading {
 .settings-context-aside {
   grid-column: 2;
   grid-row: 1;
-  position: sticky;
-  top: 18px;
-  padding: 16px;
-  border: 1px solid var(--app-line);
-  border-radius: 14px;
+  position: fixed;
+  z-index: 850;
+  top: var(--topbar-height);
+  right: calc(clamp(20px, 4vw, 56px) + clamp(20px, 3vw, 30px));
+  bottom: 0;
+  display: flex;
+  width: 244px;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 10px;
+  border-left: 1px solid var(--app-line);
   background: #faf9f8;
+  transition: width 180ms ease, padding 180ms ease;
 }
 
 .settings-context-sidebar-header {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 10px;
-  padding-bottom: 12px;
+  padding: 0 2px 8px;
   border-bottom: 1px solid var(--app-line);
 }
 
@@ -7066,6 +7075,7 @@ body.lms-app .settings-panel-heading {
 .settings-context-sidebar-copy h4 {
   margin: 4px 0 0;
   color: var(--app-ink);
+  font-size: 0.92rem;
 }
 
 .settings-context-sidebar-copy p {
@@ -7095,16 +7105,17 @@ body.lms-app .settings-panel-heading {
   height: 32px;
   flex: 0 0 32px;
   place-items: center;
-  border: 1px solid var(--app-line);
+  padding: 0;
+  border: 0;
   border-radius: 8px;
-  background: #ffffff;
+  background: transparent;
   color: var(--app-muted);
   cursor: pointer;
 }
 
 .settings-context-sidebar-toggle:hover,
 .settings-context-sidebar-toggle:focus-visible {
-  background: #ffffff;
+  background: transparent;
   color: var(--app-ink);
 }
 
@@ -7115,6 +7126,7 @@ body.lms-app .settings-panel-heading {
 }
 
 .settings-context-aside.is-collapsed {
+  width: 58px;
   padding: 8px;
 }
 
@@ -7134,7 +7146,10 @@ body.lms-app .settings-panel-heading {
 }
 
 .settings-context-sidebar-content {
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
 }
 
 .settings-context-sidebar-content[hidden] {
@@ -7161,6 +7176,10 @@ body.lms-app .settings-panel-heading {
 .staff-directory-list {
   max-height: min(70vh, 560px);
   overflow: auto;
+}
+
+.settings-context-aside .staff-directory-list {
+  max-height: none;
 }
 
 body.lms-app .staff-directory-item {
@@ -7407,31 +7426,23 @@ body.lms-app .staff-assignment-option.is-selected {
   }
 
   .settings-context-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settings-context-layout.has-collapsed-aside {
-    grid-template-columns: minmax(0, 1fr);
+    display: block;
   }
 
   .settings-context-main {
-    grid-column: 1;
-    grid-row: 2;
+    width: 100%;
   }
 
   .settings-context-aside {
-    position: static;
-    grid-column: 1;
-    grid-row: 1;
+    top: var(--topbar-height);
+    right: 0;
+    width: min(300px, calc(100vw - var(--sidebar-collapsed)));
+    border-radius: 0;
+    box-shadow: -8px 0 30px rgba(23, 32, 51, 0.2);
   }
 
   .staff-directory-list {
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  }
-
-  .settings-context-layout.has-collapsed-aside .settings-context-aside.is-collapsed {
-    width: 58px;
-    justify-self: end;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
